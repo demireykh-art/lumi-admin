@@ -12835,7 +12835,10 @@
                 _handoverUnsub=db.collection('handovers').onSnapshot(snap=>{
                     _handovers=snap.docs.map(d=>({id:d.id, ...d.data()}));
                     try{ localStorage.setItem(HANDOVER_LS_KEY,JSON.stringify(_handovers)); }catch(_){}
-                    if(document.getElementById('tab-handover')?.classList.contains('active')) renderHandoverList();
+                    const active=document.getElementById('tab-handover')?.classList.contains('active');
+                    // ⚠️ 수정(인라인 편집) 중엔 다시 그리지 않음 — 입력창이 사라지며 작아지거나 닫히고,
+                    //    한글 입력(조합)이 깨지는 문제 방지. 저장·취소 시 정상 렌더됨.
+                    if(active && !_handoverEditId) renderHandoverList();
                 }, err=>console.error('handovers 스냅샷 실패:', err));
             }catch(e){ console.error('handovers 실시간 구독 초기화 실패:',e); }
         }
@@ -13047,6 +13050,11 @@
             _handoverEditImgs=(h&&Array.isArray(h.images))?h.images.slice():[];
             renderHandoverList();
             _handoverRenderImgs('edit');
+            // 수정창을 내용 길이에 맞게 키우고 스크롤 이동 (작게 뜨는 문제 방지)
+            setTimeout(()=>{
+                const ta=document.getElementById('handoverEditBody_'+id);
+                if(ta){ ta.style.height='auto'; ta.style.height=Math.max(ta.scrollHeight,150)+'px'; try{ ta.scrollIntoView({block:'center',behavior:'smooth'}); }catch(_){} }
+            },0);
         }
         function handoverCancelEdit(){ _handoverEditId=null; _handoverEditImgs=[]; renderHandoverList(); }
         async function handoverSaveEdit(id){
@@ -13109,10 +13117,10 @@
                         <button type="button" onclick="_handoverFmt('hr','handoverEditBody_${h.id}')" style="${bs}">— 선</button>
                         <button type="button" onclick="_handoverPickImg('edit')" style="padding:.28rem .55rem;font-size:.78rem;background:#eef2ff;border:1px solid #c7d2fe;color:#4338ca;border-radius:var(--r-sm);cursor:pointer;font-weight:700">📷 이미지</button>
                     </div>
-                    <textarea id="handoverEditBody_${h.id}" rows="4"
+                    <textarea id="handoverEditBody_${h.id}" rows="6"
                         oninput="this.style.height='auto';this.style.height=(this.scrollHeight)+'px'"
                         onkeydown="_handoverKey(event)"
-                        style="display:block;width:100%;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box;resize:vertical;min-height:64px;font-family:inherit;line-height:1.45;margin-bottom:.4rem">${_esc(h.body||'')}</textarea>
+                        style="display:block;width:100%;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box;resize:vertical;min-height:150px;font-family:inherit;line-height:1.45;margin-bottom:.4rem">${_esc(h.body||'')}</textarea>
                     <div id="handoverEditImgs" style="display:flex;flex-wrap:wrap;margin-bottom:.3rem"></div>
                     <input type="url" id="handoverEditNotion_${h.id}" value="${_esc(h.notionUrl||'')}" placeholder="🔗 노션 링크 (선택)"
                         style="display:block;width:100%;padding:.4rem .55rem;font-size:.85rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box;margin-bottom:.4rem">
