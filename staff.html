@@ -3407,6 +3407,8 @@
         }
         
         let currentUser=null;
+        let _interactiveLogin=false;  // 방금 사용자가 직접 로그인(비번 입력)했는지 — 관리자 자동로그인 차단용
+        let _adminReauthId='';        // 관리자 자동로그인 차단 후 로그인창에 채울 ID
         let attendance=[];
         let lunchOT=[];
         let mealRecords=[];
@@ -4720,9 +4722,11 @@
             try{
                 // 영속성 설정을 로그인 직전에 확정 (setPersistence 경합으로 첫 로그인 실패 방지)
                 try{ await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); }catch(_){}
+                _interactiveLogin=true;   // 사용자가 직접 비번을 넣어 로그인 — 관리자여도 이번엔 통과
                 await auth.signInWithEmailAndPassword(email,pw);
                 // 후속 처리(화이트리스트, currentUser 세팅, showApp)는 onAuthStateChanged가 담당
             }catch(e){
+                _interactiveLogin=false;
                 console.error('로그인 오류:',e);
                 const code=e&&e.code;
                 if(code==='auth/wrong-password'||code==='auth/user-not-found'||code==='auth/invalid-credential'){
@@ -4783,6 +4787,7 @@
         }
 
         async function showApp(){
+            _interactiveLogin=false;  // 로그인 완료 — 플래그 소비
             document.getElementById('loginScreen').classList.add('hidden');
             document.getElementById('appContainer').classList.add('active');
             document.getElementById('userName').textContent=currentUser.name||currentUser.id;
@@ -4956,9 +4961,18 @@
                 if(!user){
                     currentUser=null;
                     _staffAppInitialized=false;
+                    _interactiveLogin=false;
                     localStorage.removeItem('lumi_staff_user');
                     document.getElementById('appContainer').classList.remove('active');
                     document.getElementById('loginScreen').classList.remove('hidden');
+                    // 관리자 자동로그인 차단 후: ID 채우고 비번 입력 안내
+                    if(_adminReauthId){
+                        const idEl=document.getElementById('empIdInput'); if(idEl) idEl.value=_adminReauthId;
+                        const pwEl=document.getElementById('empPwInput'); if(pwEl) pwEl.value='';
+                        const errEl=document.getElementById('loginError'); if(errEl) errEl.textContent='🔒 관리자 계정은 보안을 위해 매번 비밀번호를 입력해야 합니다.';
+                        _adminReauthId='';
+                        setTimeout(()=>{ try{ document.getElementById('empPwInput')?.focus(); }catch(_){} },60);
+                    }
                     return;
                 }
                 const errEl=document.getElementById('loginError');
@@ -4995,6 +5009,14 @@
                 }
                 localStorage.setItem('lumi_staff_user',JSON.stringify(currentUser));
                 await refreshBizAdminStatus(email);
+                // 🔒 관리자(bizAdmin·adminHigh)는 '로그인 유지'로 자동 로그인 금지 — 매번 비밀번호 입력.
+                //   · 방금 직접 로그인(_interactiveLogin)한 경우만 통과, 세션 복원(앱 재오픈)은 차단.
+                if(!_staffAppInitialized && !_interactiveLogin && (isBizAdmin || isAdminHigh)){
+                    _adminReauthId=email;
+                    try{ await auth.signOut(); }catch(_){}   // null 분기에서 로그인 화면 + 안내
+                    return;
+                }
+                _interactiveLogin=false;  // 1회 소비
                 if(_staffAppInitialized) return;
                 // 첫 로그인(또는 admin 초기화) 시 비밀번호 변경 강제
                 if(role==='employee'&&currentUser.mustChangePassword===true){
