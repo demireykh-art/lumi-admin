@@ -965,7 +965,7 @@
                             </span>
                             <span class="home-row-arrow">↗</span>
                         </a>
-                        <button type="button" class="home-row" onclick="showTop('proctime')">
+                        <button type="button" class="home-row" style="display:none" onclick="showTop('proctime')">
                             <span class="home-row-icon">⏱️</span>
                             <span class="home-row-body">
                                 <span class="home-row-title">시술시간</span>
@@ -973,7 +973,7 @@
                             </span>
                             <span class="home-row-arrow">›</span>
                         </button>
-                        <button type="button" class="home-row" onclick="showTop('consult')">
+                        <button type="button" class="home-row" style="display:none" onclick="showTop('consult')">
                             <span class="home-row-icon">🩺</span>
                             <span class="home-row-body">
                                 <span class="home-row-title">상담</span>
@@ -1003,7 +1003,7 @@
                             </span>
                             <span class="home-row-arrow">›</span>
                         </button>
-                        <button type="button" class="home-row" onclick="showTop('rating')">
+                        <button type="button" class="home-row" style="display:none" onclick="showTop('rating')">
                             <span class="home-row-icon">⭐</span>
                             <span class="home-row-body">
                                 <span class="home-row-title">제품 평점</span>
@@ -3612,7 +3612,7 @@
             if(dsBtn) dsBtn.style.display=(isBizAdmin||isAdminHigh||canDailySales)?'flex':'none';
             // 📣 SNS(촬영 슬레이트·영상 대장): 관리자 + ⚙ 관리자 설정에서 켠 계정
             const snsBtn=document.getElementById('topHomeSnsBtn');
-            if(snsBtn) snsBtn.style.display=isSnsAdmin()?'flex':'none';
+            if(snsBtn) snsBtn.style.display='none';  // SNS 탭 전체 숨김(요청·미활용) — 재노출하려면 isSnsAdmin()?'flex':'none' 로 복구
             if(typeof _homeSyncSections==='function') _homeSyncSections();
         }
 
