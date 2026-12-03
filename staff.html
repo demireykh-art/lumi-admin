@@ -1244,15 +1244,15 @@
                             <button type="button" onclick="_handoverFmt('hr','handoverBodyInput')" title="구분선" style="padding:.28rem .5rem;font-size:.78rem;background:#fff;border:1px solid #cbd5e1;border-radius:var(--r-sm);cursor:pointer">— 선</button>
                             <button type="button" onclick="_handoverPickImg('compose')" title="이미지 첨부" style="padding:.28rem .55rem;font-size:.78rem;background:#eef2ff;border:1px solid #c7d2fe;color:#4338ca;border-radius:var(--r-sm);cursor:pointer;font-weight:700">📷 이미지</button>
                         </div>
-                        <textarea id="handoverBodyInput" placeholder="메모 내용 — **굵게**, - 목록, # 제목 · 캡처는 본문에서 Ctrl+V 또는 📷" rows="3"
+                        <textarea id="handoverBodyInput" placeholder="메모 내용 — **굵게**, - 목록, # 제목 · 캡처는 Ctrl+V 또는 📷 · Enter로 번호/목록 자동" rows="3"
                             oninput="this.style.height='auto';this.style.height=(this.scrollHeight)+'px'"
-                            onpaste="_handoverPaste(event,'compose')"
+                            onkeydown="_handoverKey(event)"
                             style="display:block;width:100%;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box;resize:vertical;min-height:64px;font-family:inherit;line-height:1.45;margin-bottom:.4rem"></textarea>
                         <div id="handoverComposeImgs" style="display:flex;flex-wrap:wrap;margin-bottom:.3rem"></div>
                         <input type="url" id="handoverNotionInput" placeholder="🔗 노션 링크 (긴 내용·이미지, 선택)"
                             style="display:block;width:100%;padding:.45rem .6rem;font-size:.85rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box;margin-bottom:.4rem">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem">
-                            <span style="font-size:.67rem;color:#6b7280">💡 캡처 후 본문에 <b>Ctrl+V</b> · 또는 📷로 사진</span>
+                            <span style="font-size:.67rem;color:#6b7280">💡 캡처 후 <b>Ctrl+V</b>(또는 📷) · 번호/목록은 <b>Enter</b>로 자동</span>
                             <button type="button" onclick="addHandover()" style="display:inline-block;padding:.45rem 1.1rem;font-size:.85rem;font-weight:700;background:#2563eb;color:#fff;border:none;border-radius:var(--r-sm);cursor:pointer">+ 추가</button>
                         </div>
                     </div>
@@ -12953,6 +12953,35 @@
             for(const it of items){ if(it.type&&it.type.indexOf('image')===0){ const f=it.getAsFile(); if(f) imgs.push(f); } }
             if(imgs.length){ e.preventDefault(); _handoverAddImageFiles(imgs, where); }
         }
+        // 인계 탭 어디서든 캡처 붙여넣기(Ctrl+V) 감지 — 글상자에 포커스 없어도 동작
+        function _handoverDocPaste(e){
+            const tab=document.getElementById('tab-handover');
+            if(!tab || !tab.classList.contains('active')) return;        // 인계 탭일 때만
+            const items=(e.clipboardData&&e.clipboardData.items)||[];
+            let hasImg=false; for(const it of items){ if(it.type&&it.type.indexOf('image')===0){ hasImg=true; break; } }
+            if(!hasImg) return;                                          // 이미지 아닐 땐 일반 붙여넣기 유지
+            _handoverPaste(e, _handoverEditId?'edit':'compose');
+        }
+        if(!window._handoverDocPasteBound){ document.addEventListener('paste', _handoverDocPaste); window._handoverDocPasteBound=true; }
+        // Enter로 번호/목록/체크 자동 이어쓰기 (채팅처럼). 표시는 어차피 <ol>로 자동번호.
+        function _handoverKey(e){
+            if(e.key!=='Enter' || e.shiftKey || e.isComposing || e.keyCode===229) return;  // Shift+Enter·한글조합중 제외
+            const ta=e.target; if(!ta || ta.tagName!=='TEXTAREA') return;
+            const val=ta.value, pos=ta.selectionStart;
+            if(pos!==ta.selectionEnd) return;                            // 선택영역 있으면 기본
+            const lineStart=val.lastIndexOf('\n',pos-1)+1;
+            const line=val.slice(lineStart,pos);
+            const apply=(ins,exit)=>{
+                e.preventDefault();
+                if(exit){ ta.value=val.slice(0,lineStart)+val.slice(pos); ta.selectionStart=ta.selectionEnd=lineStart; }
+                else{ ta.value=val.slice(0,pos)+ins+val.slice(pos); const c=pos+ins.length; ta.selectionStart=ta.selectionEnd=c; }
+                ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px';
+            };
+            let m;
+            if((m=/^(\s*)(\d+)\.\s+(.*)$/.exec(line))){ apply('\n'+m[1]+(parseInt(m[2],10)+1)+'. ', m[3].trim()===''); return; }
+            if((m=/^(\s*)[-*]\s+\[[ xX]\]\s+(.*)$/.exec(line))){ apply('\n'+m[1]+'- [ ] ', m[2].trim()===''); return; }
+            if((m=/^(\s*)[-*]\s+(.*)$/.exec(line))){ apply('\n'+m[1]+'- ', m[2].trim()===''); return; }
+        }
         function _handoverPickImg(where){
             const inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.multiple=true;
             inp.onchange=()=>{ if(inp.files&&inp.files.length) _handoverAddImageFiles(Array.from(inp.files), where); };
@@ -13082,7 +13111,7 @@
                     </div>
                     <textarea id="handoverEditBody_${h.id}" rows="4"
                         oninput="this.style.height='auto';this.style.height=(this.scrollHeight)+'px'"
-                        onpaste="_handoverPaste(event,'edit')"
+                        onkeydown="_handoverKey(event)"
                         style="display:block;width:100%;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box;resize:vertical;min-height:64px;font-family:inherit;line-height:1.45;margin-bottom:.4rem">${_esc(h.body||'')}</textarea>
                     <div id="handoverEditImgs" style="display:flex;flex-wrap:wrap;margin-bottom:.3rem"></div>
                     <input type="url" id="handoverEditNotion_${h.id}" value="${_esc(h.notionUrl||'')}" placeholder="🔗 노션 링크 (선택)"
