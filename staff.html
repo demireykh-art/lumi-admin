@@ -7749,10 +7749,10 @@
                 
                 items.docs.forEach(doc=>{
                     const data=doc.data();
-                    if(data.locations&&data.locations[locId]){
+                    if(data.locations&&data.locations[locId]!=null){   // 수량 0인 장소 키도 정리(!=null 로 0 포함)
                         const newLocs={...data.locations};
                         delete newLocs[locId];
-                        const newTotal=Object.values(newLocs).reduce((sum,qty)=>sum+qty,0);
+                        const newTotal=Object.values(newLocs).reduce((sum,qty)=>sum+(Number(qty)||0),0);
                         batch.update(doc.ref,{
                             locations:newLocs,
                             totalStock:newTotal,
@@ -18675,9 +18675,10 @@
                 const loc = locSelect?.value;
                 const qty = parseFloat(qtyInput?.value || 0);
 
-                if(loc && qty > 0){
-                    locations[loc] = qty;
-                    totalStock += qty;
+                if(loc){
+                    const addQty = (qty > 0) ? qty : 0;   // 수량 0이어도 장소 지정 시 보관 — 재고 0 품목도 위치 유지
+                    locations[loc] = (locations[loc]||0) + addQty;
+                    totalStock += addQty;
                 }
             });
 
@@ -19375,10 +19376,8 @@
             
             if(item.locations && Object.keys(item.locations).length > 0){
                 Object.entries(item.locations).forEach(([loc, qty]) => {
-                    console.log('🔍 장소 로드:', loc, '수량:', qty);
-                    if(qty > 0){
-                        addEditLocationRow(loc, qty);
-                    }
+                    // 수량 0 장소도 표시 — 위치가 지워지지 않도록(재고 0 품목 위치 유지)
+                    addEditLocationRow(loc, Number(qty)||0);
                 });
             }else if(item.location){
                 // 기존 단일 location 필드 처리
@@ -19501,10 +19500,9 @@
                 const qty = parseFloat(qtyInput?.value || 0);
                 if(loc){
                     hasAnyLoc = true;
-                    if(qty > 0){
-                        locations[loc] = (locations[loc]||0) + qty;
-                        totalStock += qty;
-                    }
+                    const addQty = (qty > 0) ? qty : 0;   // 수량 0이어도 장소는 보관 — 재고 0(단종·소진) 품목도 위치 유지
+                    locations[loc] = (locations[loc]||0) + addQty;
+                    totalStock += addQty;
                 }else if(qty > 0){
                     missingLoc = true;
                 }
