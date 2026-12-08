@@ -3133,7 +3133,7 @@
                 <div class="form-group">
                     <label class="form-label">로그인 ID <span style="font-size:.75rem;color:var(--text-muted)">(영문/숫자)</span></label>
                     <input type="text" class="form-input" id="seEmpStaffId" placeholder="예: kim01">
-                    <p style="font-size:.75rem;color:var(--text-muted);margin-top:.25rem">신규 등록 시 Firebase Auth 계정 자동 생성 (이메일: <code>&lt;ID&gt;@lumi.local</code>)</p>
+                    <p style="font-size:.75rem;color:var(--text-muted);margin-top:.25rem">신규 등록 시 Firebase Auth 계정 자동 생성 (이메일: <code>&lt;ID&gt;@lumi.local</code>). 오타 시 <b>수정에서 ID를 바꾸면</b> 로그인 계정이 새 ID로 이관됩니다(비밀번호 유지).</p>
                 </div>
                 <div class="form-group">
                     <label class="form-label">초기 비밀번호 <span style="font-size:.75rem;color:var(--text-muted)">(신규 등록 시만)</span></label>
@@ -15599,8 +15599,8 @@
             if(id){
                 const emp=(_staffAdminEmployees||[]).find(e=>e.id===id);
                 if(emp){
-                    g('seEmpStaffId').value=emp.staffId||(emp.email?String(emp.email).split('@')[0]:'');
-                    g('seEmpStaffId').disabled=!!g('seEmpStaffId').value;
+                    g('seEmpStaffId').value=emp.staffId||((emp.email&&String(emp.email).endsWith('@lumi.local'))?String(emp.email).split('@')[0]:'');
+                    g('seEmpStaffId').disabled=false;   // 로그인 ID 수정 허용 — 변경 시 Auth 이메일 이관(비번 유지)
                     g('seEmpInitPw').disabled=!!(emp.staffId||emp.email);
                     const cur=String(emp.email||'');
                     g('seEmpEmail').value=(cur&&!cur.endsWith('@lumi.local'))?cur:'';
@@ -15758,17 +15758,35 @@
                     catch(authErr){
                         const code=authErr&&authErr.code;
                         if(code==='auth/email-already-in-use'){
-                            if(!confirm(`Firebase Auth에 이미 ${email} 계정이 존재합니다.\n그대로 직원 정보만 저장하시겠습니까?`)) return;
+                            // 삭제된 직원 등으로 남아있는 Auth 계정(고아) → 이번 초기 비밀번호로 재설정해 로그인 복구
+                            if(!confirm(`이미 ${email} 로그인 계정이 존재합니다.\n(이전에 삭제했던 계정일 수 있습니다.)\n\n이 초기 비밀번호로 다시 로그인할 수 있게 재설정할까요?`)) return;
+                            if(!functions){ alert('비밀번호 재설정에는 서버 함수 연결이 필요합니다. 새로고침 후 다시 시도해주세요.'); return; }
+                            try{ const fn=functions.httpsCallable('resetUserPassword'); await fn({email, newPassword:initialPw, createIfMissing:true}); }
+                            catch(rErr){ alert('기존 계정 비밀번호 재설정 실패: '+(rErr.message||rErr.code||rErr)); return; }
                         }else{ alert('Firebase Auth 계정 생성 실패: '+(authErr.message||code)); return; }
                     }
                 }else if(emailMigrate){
                     if(!functions){ alert('서버 함수(functions) 연결이 필요합니다. 새로고침 후 다시 시도해주세요.'); return; }
                     try{ const fn=functions.httpsCallable('updateUserEmail'); await fn({oldEmail:oldEmail,newEmail:email}); }
-                    catch(mErr){ alert('로그인 이메일 변경 실패: '+(mErr.message||mErr.code||mErr)+'\n\n(Cloud Function 배포 확인: firebase deploy --only functions:updateUserEmail)'); return; }
+                    catch(mErr){
+                        const mc=String((mErr&&(mErr.code||mErr.message))||'');
+                        // 기존 Auth 이메일을 못 찾으면(고아 불일치 등) 새 이메일로 계정을 만들고 초기비번을 받는다
+                        if(/not-?found|no-?user|없/i.test(mc)){
+                            const npw=prompt(`기존 로그인 계정(${oldEmail})을 찾을 수 없습니다.\n새 로그인(${email})의 초기 비밀번호를 입력하세요 (6자 이상):`);
+                            if(npw===null) return;
+                            if(npw.length<6){ alert('비밀번호는 6자 이상이어야 합니다.'); return; }
+                            try{ const fn2=functions.httpsCallable('resetUserPassword'); await fn2({email, newPassword:npw, createIfMissing:true}); data.mustChangePassword=true; }
+                            catch(cErr){ alert('새 로그인 계정 생성 실패: '+(cErr.message||cErr.code||cErr)); return; }
+                        }else{ alert('로그인 이메일 변경 실패: '+(mErr.message||mErr.code||mErr)+'\n\n(Cloud Function 배포 확인: firebase deploy --only functions:updateUserEmail)'); return; }
+                    }
                 }
                 await db.collection('employees').doc(empId).set(data,{merge:true});
-                if(needNewAuth&&email){
+                // 화이트리스트 반영 — 로그인 이메일이 있으면 항상 등록(멱등). 이관 시 옛 이메일 제거.
+                if(email){
                     try{ await db.collection('settings').doc('employees').set({emails:firebase.firestore.FieldValue.arrayUnion(email)},{merge:true}); }catch(_){}
+                }
+                if(emailMigrate && oldEmail && oldEmail!==email){
+                    try{ await db.collection('settings').doc('employees').set({emails:firebase.firestore.FieldValue.arrayRemove(oldEmail)},{merge:true}); }catch(_){}
                 }
                 let leaveCleanupMsg='';
                 if(data.status==='inactive'&&data.resignDate){
@@ -15822,8 +15840,11 @@
             if(!confirm(`${who} 님의 비밀번호를 아래 값으로 초기화합니다.\n\n${pw}\n\n· 직원은 이 비밀번호로 로그인 후 비밀번호 변경을 안내받습니다.\n계속하시겠습니까?`)) return;
             try{
                 const fn=functions.httpsCallable('resetUserPassword');
-                await fn({email, newPassword:pw});
-                alert(`✅ ${who} 님의 비밀번호가 초기화되었습니다.\n\n새 비밀번호: ${pw}\n\n직원에게 전달해 주세요.`);
+                // createIfMissing: Auth 계정이 없으면 새로 만들어 비번 설정(삭제 후 재등록 등 복구용)
+                await fn({email, newPassword:pw, createIfMissing:true});
+                // 로그인 권한(화이트리스트)도 보장 — 이관/누락으로 빠져 있어도 복구
+                try{ await db.collection('settings').doc('employees').set({emails:firebase.firestore.FieldValue.arrayUnion(email)},{merge:true}); }catch(_){}
+                alert(`✅ ${who} 님의 비밀번호가 설정되었습니다.\n\n새 비밀번호: ${pw}\n\n(계정이 없었으면 새로 만들고, 로그인 권한도 보장했습니다.)\n직원에게 전달해 주세요.`);
             }catch(e){
                 console.error('직원 비번 초기화 실패:',e);
                 const msg=e?.message||e?.code||'알 수 없는 오류';
