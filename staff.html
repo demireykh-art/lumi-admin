@@ -8147,6 +8147,9 @@
                             oninput="onInvInputLive('${item.id}','__total__',this.value)"
                             inputmode="decimal">
                         <span class="inv-stock-unit">${item.unit||'개'}</span>
+                    </div>
+                    <div style="text-align:right;margin-top:.3rem">
+                        <button onclick="assignItemLocation('${item.id}')" style="background:#92400e;color:#fff;border:none;font-size:.72rem;font-weight:700;padding:.32rem .75rem;border-radius:var(--r-sm);cursor:pointer">📍 위치 지정하기</button>
                     </div>`;
                 }
                 // '+ 다른 장소에도 있음' 버튼 (실사 중 새 위치 추가)
@@ -8241,6 +8244,40 @@
 
         // 개별 품목 즉시 저장 (onchange 시 Firebase 트랜잭션)
         // ===== 실사 중 새 장소 추가 =====
+        // 📍 '위치 미지정' 품목에 보관 위치를 직접 지정 — 현재고(있으면)를 그 위치로 귀속.
+        async function assignItemLocation(itemId){
+            const item=invItems.find(i=>i.id===itemId);
+            if(!item){ alert('품목을 찾을 수 없습니다.'); return; }
+            const opts=(receivingLocations||[]).map(l=>locDisplayName(l)).filter(Boolean);
+            if(!opts.length){ alert('등록된 장소가 없습니다. 상단 [장소 관리]에서 먼저 장소를 추가하세요.'); return; }
+            const cur=Number(item.currentStock)||0;
+            const picked=window.prompt(
+                `"${item.name}" 보관 위치를 지정하세요.`
+                +(cur>0?`\n(현재고 ${cur}${item.unit||'개'}이 이 위치로 들어갑니다)`:'')
+                +`\n\n아래 중 하나를 입력:\n\n${opts.join(', ')}`,
+                opts[0]);
+            if(picked==null) return;
+            const loc=picked.trim();
+            if(!opts.includes(loc)){ alert('목록에 없는 장소입니다. 정확히 입력해주세요.'); return; }
+            try{
+                const ref=db.collection('inventory').doc(itemId);
+                await db.runTransaction(async tx=>{
+                    const doc=await tx.get(ref); if(!doc.exists) throw new Error('품목이 존재하지 않습니다.');
+                    const d=doc.data()||{};
+                    const locs=Object.assign({}, d.locations||{});
+                    const hasAny=Object.keys(locs).length>0;
+                    const curStock=Number(d.currentStock)||0;
+                    if(!hasAny){ locs[loc]=curStock; }          // 위치가 전혀 없으면 현재고를 이 위치로 귀속
+                    else if(locs[loc]==null){ locs[loc]=0; }     // 이미 다른 위치가 있으면 0으로 추가 등록
+                    const newTotal=Object.values(locs).reduce((s,q)=>s+(Number(q)||0),0);
+                    tx.update(ref,{locations:locs, currentStock:newTotal, totalStock:newTotal, updatedAt:new Date().toISOString(), updatedBy:currentUser?.name||'staff'});
+                });
+                // legacy 단일 location 필드가 있으면 정리
+                await loadInventoryForStaff();
+                renderInvAuditList();
+                alert(`✅ '${item.name}' 위치를 '${loc}'(으)로 지정했습니다.`);
+            }catch(e){ alert('위치 지정 실패: '+(e?.message||e)); }
+        }
         // 품목에 아직 장소 지정이 없거나 다른 장소에도 있을 때 즉시 등록.
         function openAddAuditLocationModal(itemId){
             const item=invItems.find(i=>i.id===itemId);
