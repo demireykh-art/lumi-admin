@@ -8000,6 +8000,10 @@
             if(typeof _invForceDiscontinued!=='undefined' && _invForceDiscontinued){
                 items=items.filter(i=>!!i.discontinued);
             }
+            // 위치 미지정 강제 필터 — 홈 '위치 미지정' 카드 진입 시
+            if(typeof _invForceUnassigned!=='undefined' && _invForceUnassigned){
+                items=items.filter(i=>_invIsUnassigned(i));
+            }
             // 30일+ 미사용 필터
             if(showInvUnusedOnly){
                 const cutoff=Date.now()-30*24*60*60*1000;
@@ -8045,8 +8049,9 @@
             }
             
             if(!items.length){
-                const msg=searchTerm ? '검색 결과가 없습니다.' : 
-                          currentAuditLocation ? '선택한 장소에 품목이 없습니다.' : 
+                const msg=searchTerm ? '검색 결과가 없습니다.' :
+                          (typeof _invForceUnassigned!=='undefined'&&_invForceUnassigned) ? '🎉 위치 미지정 품목이 없습니다. 모두 위치가 지정됐어요.' :
+                          currentAuditLocation ? '선택한 장소에 품목이 없습니다.' :
                           '등록된 품목이 없습니다.';
                 container.innerHTML=`<div style="text-align:center;color:var(--text-muted);padding:2rem">${msg}</div>`;
                 return;
@@ -18058,6 +18063,7 @@
             common:()=>showInvList('common','공용'),
             low:()=>showInvListLowStock(),
             unused:()=>showInvListUnused(),
+            unassigned:()=>showInvListUnassigned(),
             buy:()=>openSuppliesCatalog(),
             mix:()=>openMixManager(),
             requests:()=>openPurchaseRequestsView(),
@@ -18072,6 +18078,7 @@
                 {act:'desk',label:'데스크',icon:'🖥️',color:'#7c2d12',count:_invCatCount('desk')},
                 {act:'common',label:'공용',icon:'📎',color:'#4b5563',count:_invCatCount('common')},
                 {act:'low',label:'발주 필요',icon:'⚠️',color:'#dc2626',count:_invLowStockCount()},
+                {act:'unassigned',label:'위치 미지정',icon:'📍',color:'#b45309',count:_invUnassignedCount()},
                 {act:'unused',label:'안쓰는 제품',icon:'😴',color:'#7c3aed',count:_invUnusedCountCard()},
                 {act:'buy',label:'비품 구입',icon:'🛍️',color:'#16a34a',count:''},
                 {act:'mix',label:'주사제 믹스',icon:'🧪',color:'#7c3aed',count:''},
@@ -18114,6 +18121,7 @@
             showInvUnusedOnly=false;
             _invForceLowStock=false;
             _invForceDiscontinued=false;
+            if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='📦 '+(title||'재고 실사');
             document.getElementById('invHomeView').style.display='none';
@@ -18127,6 +18135,7 @@
         function showInvListLowStock(){
             currentInvCat='';
             showInvUnusedOnly=false;
+            if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
             _invForceLowStock=true;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='⚠️ 발주 필요 품목';
@@ -18142,6 +18151,7 @@
             currentInvParent='';
             showInvUnusedOnly=false;
             _invForceLowStock=false;
+            if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
             _invForceDiscontinued=true;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='🏳️ 단종 예정 품목';
@@ -18155,6 +18165,7 @@
         function showInvListUnused(){
             currentInvCat='';
             _invForceLowStock=false;
+            if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
             showInvUnusedOnly=true;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='😴 30일+ 미사용 품목';
@@ -18165,6 +18176,29 @@
             renderInvCatButtons();
             renderInvParentButtons();
             renderInvAuditList();
+        }
+
+        // ===== 📍 위치 미지정 품목 =====
+        let _invForceUnassigned=false;
+        function _invIsUnassigned(i){
+            return !(i && i.locations && typeof i.locations==='object' && Object.keys(i.locations).length>0);
+        }
+        function _invUnassignedCount(){ return (invItems||[]).filter(_invIsUnassigned).length; }
+        function showInvListUnassigned(){
+            currentInvCat='';
+            currentInvParent='';
+            showInvUnusedOnly=false;
+            _invForceLowStock=false;
+            _invForceDiscontinued=false;
+            _invForceUnassigned=true;
+            const t=document.getElementById('invListTitle');
+            if(t) t.textContent='📍 위치 미지정 품목';
+            document.getElementById('invHomeView').style.display='none';
+            document.getElementById('invListView').style.display='';
+            renderInvCatButtons();
+            renderInvParentButtons();
+            renderInvAuditList();
+            if(typeof _updateInvParentDropdown==='function') _updateInvParentDropdown();
         }
 
         // ===== 발주 필요 알림 =====
