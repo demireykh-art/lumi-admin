@@ -2359,3 +2359,130 @@ exports.ocrDailySales = onCall(
    }
   }
 );
+
+// ══════════════════════════════════════════════════════════════════
+//  🩺 홈페이지 진료 캘린더용 — 원장 휴진(승인 연차) 읽기 전용 피드 (.ics / JSON)
+//  목적: 홈페이지(정적 HTML·Vercel)가 매일 새벽 GitHub Actions 로 pull →
+//        "○○ 원장 휴진" 표시. 단방향·읽기 전용(쓰기·새 컬렉션 없음).
+//  원천: leaveRequests(승인된 건) + employees. admin SDK 로 읽기만 함.
+//  대상: config/publicFeed.doctors(직원ID 배열) 지정 시 그 원장만,
+//        없으면 employees.role === 'doctor' 전원.
+//  보안(선택): config/publicFeed.token 이 설정돼 있으면 ?key=<token> 필요
+//             (미설정 시 공개 — 데이터는 '이름+휴진날짜'뿐).
+//  유형: 전일 부재(연차·병가·경조사·오프 등)만 '휴진'. 반차는 기본 제외
+//        (half=1 또는 config.includeHalf=true 로 포함). 오프 제외는
+//        config.excludeOff=true.
+//  형식: ?format=json → JSON, 그 외 → text/calendar(.ics)
+//  URL:  https://asia-northeast3-lumiclinic-c1a95.cloudfunctions.net/doctorClosures
+// ══════════════════════════════════════════════════════════════════
+function _shiftYmd(ymd, days) {
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+function _icsEsc(s) {
+  return String(s).replace(/([\;,])/g, '\\$1').replace(/\n/g, '\\n');
+}
+function _serveClosures(req, res, items) {
+  const fmt = String((req.query && req.query.format) || '').toLowerCase();
+  res.set('Cache-Control', 'public, max-age=1800');
+  if (fmt === 'json') {
+    res.set('Content-Type', 'application/json; charset=utf-8');
+    res.status(200).send(JSON.stringify({
+      updatedAt: new Date().toISOString(),
+      closures: items.map((it) => ({
+        date: it.date,
+        doctor: it.name,
+        label: it.name + ' 원장 휴진' + (it.half ? ' (반차)' : ''),
+        half: it.half,
+      })),
+    }));
+    return;
+  }
+  const dtstamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LUMI Clinic//Doctor Closures//KO',
+    'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:루미의원 원장 휴진',
+    'X-WR-TIMEZONE:Asia/Seoul',
+  ];
+  items.forEach((it) => {
+    const start = it.date.replace(/-/g, '');
+    const end = _shiftYmd(it.date, 1).replace(/-/g, ''); // all-day DTEND is exclusive
+    const uid = 'lumi-' + it.date + '-' + Buffer.from(it.name).toString('hex') + '@lumiclinic.co.kr';
+    const summary = it.name + ' 원장 휴진' + (it.half ? ' (반차)' : '');
+    lines.push('BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + dtstamp,
+      'DTSTART;VALUE=DATE:' + start, 'DTEND;VALUE=DATE:' + end,
+      'SUMMARY:' + _icsEsc(summary), 'TRANSP:TRANSPARENT', 'END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  res.set('Content-Type', 'text/calendar; charset=utf-8');
+  res.status(200).send(lines.join('\r\n'));
+}
+exports.doctorClosures = onRequest(
+  {region: 'asia-northeast3', cors: true},
+  async (req, res) => {
+    try {
+      const db = admin.firestore();
+      const cfgSnap = await db.collection('config').doc('publicFeed').get();
+      const cfg = (cfgSnap.exists && cfgSnap.data()) || {};
+      // 토큰 보호(설정된 경우에만)
+      if (cfg.token) {
+        const key = String((req.query && req.query.key) || req.get('x-feed-key') || '');
+        if (key !== String(cfg.token)) { res.status(401).send('unauthorized'); return; }
+      }
+      // 대상 원장 ID + 이름
+      const nameOf = {};
+      let doctorIds = Array.isArray(cfg.doctors) ? cfg.doctors.filter(Boolean) : [];
+      if (doctorIds.length) {
+        const snaps = await Promise.all(doctorIds.map((id) => db.collection('employees').doc(id).get()));
+        snaps.forEach((d) => { if (d.exists) nameOf[d.id] = (d.data().name) || d.id; });
+      } else {
+        const empSnap = await db.collection('employees').where('role', '==', 'doctor').get();
+        empSnap.forEach((d) => { doctorIds.push(d.id); nameOf[d.id] = (d.data().name) || d.id; });
+      }
+      if (!doctorIds.length) { _serveClosures(req, res, []); return; }
+
+      const includeHalf = String((req.query && req.query.half) || '') === '1' || cfg.includeHalf === true;
+      const excludeOff = cfg.excludeOff === true;
+      const today = _kstToday();
+      const lo = _shiftYmd(today, -30);
+      const hi = _shiftYmd(today, 400);
+
+      const items = [];
+      for (let i = 0; i < doctorIds.length; i += 10) {
+        const chunk = doctorIds.slice(i, i + 10);
+        const snap = await db.collection('leaveRequests').where('employeeId', 'in', chunk).get();
+        snap.forEach((doc) => {
+          const r = doc.data();
+          if (!r || !Array.isArray(r.dates)) return;
+          const type = String(r.type || '');
+          const half = type.includes('반차');
+          if (half && !includeHalf) return;
+          if (type === '오프' && excludeOff) return;
+          const name = nameOf[r.employeeId] || r.employeeName || r.employeeId;
+          r.dates.forEach((d) => {
+            const dateStr = String(d);
+            const st = (r.dateStatuses && r.dateStatuses[dateStr] && r.dateStatuses[dateStr].status) || r.status || 'pending';
+            if (st !== 'approved') return;
+            if (dateStr < lo || dateStr > hi) return;
+            items.push({date: dateStr, name, half});
+          });
+        });
+      }
+      items.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+      const seen = new Set();
+      const dedup = [];
+      items.forEach((it) => {
+        const k = it.name + '|' + it.date;
+        if (seen.has(k)) return;
+        seen.add(k);
+        dedup.push(it);
+      });
+      _serveClosures(req, res, dedup);
+    } catch (e) {
+      logger.error('doctorClosures error', e);
+      res.status(500).send('error');
+    }
+  }
+);
