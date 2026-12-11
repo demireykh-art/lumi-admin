@@ -4978,16 +4978,22 @@
                 const errEl=document.getElementById('loginError');
                 const email=(user.email||'').toLowerCase();
                 // 인증 토큰이 Firestore에 붙은 뒤 조회하도록 보장 (로그인 첫 시도 실패·데이터 공백 방지)
-                try{ await user.getIdToken(); }catch(_){}
-                // 화이트리스트 조회 — 콜드 스타트 토큰 전파 지연 대비 백오프 재시도(최대 5회)
+                //   강제 갱신(true)으로 방금 로그인한 새 토큰을 확실히 받음
+                try{ await user.getIdToken(true); }catch(_){}
+                // 화이트리스트 조회 — 콜드 스타트/토큰 전파 지연 대비 백오프 재시도(최대 8회·약 12초)
+                //   느린 모바일·인앱 브라우저에서 성급하게 '네트워크 불안정'으로 포기하지 않도록 넉넉히.
                 let role=null, readOk=false;
-                for(let i=0;i<5 && !readOk;i++){
-                    if(i>0) await new Promise(r=>setTimeout(r, 400+i*400));
+                for(let i=0;i<8 && !readOk;i++){
+                    if(i>0) await new Promise(r=>setTimeout(r, Math.min(2000, 500+i*500)));
                     try{ role=await resolveRole(email); readOk=true; }
-                    catch(err){ console.warn('화이트리스트 조회 재시도',i,err); }
+                    catch(err){
+                        console.warn('화이트리스트 조회 재시도',i,err);
+                        // 토큰 전파 전 permission-denied 대비: 중간에 토큰을 강제 갱신
+                        if(i===2||i===4){ try{ await user.getIdToken(true); }catch(_){} }
+                    }
                 }
                 if(!readOk){
-                    if(errEl) errEl.textContent='네트워크가 불안정합니다. 다시 시도해주세요.';
+                    if(errEl) errEl.textContent='서버 연결이 지연되고 있어요. 네트워크 확인 후 로그인을 다시 눌러주세요.';
                     try{await auth.signOut();}catch(_){}
                     return;
                 }
