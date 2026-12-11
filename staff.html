@@ -3352,6 +3352,17 @@
         const firebaseConfig={apiKey:"AIzaSyDnkKNXNnDVlcPd5Y1fl59YysdeEZi7uJU",authDomain:"lumiclinic-c1a95.firebaseapp.com",projectId:"lumiclinic-c1a95",storageBucket:"lumiclinic-c1a95.firebasestorage.app",messagingSenderId:"901456209944",appId:"1:901456209944:web:f287418cd0541f324d3b6d"};
         firebase.initializeApp(firebaseConfig);
         const db=firebase.firestore();
+        // 🔌 Firestore 연결 우회 — 일부 망·인앱 브라우저·보안앱이 기본 연결(WebChannel 스트리밍)을 막아
+        //   로그인 직후 권한목록 읽기가 계속 실패('서버 연결 지연')하는 기기가 있다.
+        //   그런 기기는 로그인 실패 때 플래그를 남기고 새로고침 → 여기서 long polling 으로 강제 전환.
+        //   (기기별 localStorage 플래그라 다른 직원에게는 영향 없음)
+        const FS_LONGPOLL_KEY='lumi_fs_longpoll';
+        try{
+            if(localStorage.getItem(FS_LONGPOLL_KEY)==='1'){
+                db.settings({experimentalForceLongPolling:true, merge:true});
+                console.info('Firestore: long polling 강제 모드');
+            }
+        }catch(e){ console.warn('Firestore long polling 설정 실패',e); }
         const auth=firebase.auth();
         const functions=(typeof firebase.functions==='function')?firebase.app().functions('asia-northeast3'):null;
         const storage=(typeof firebase.storage==='function')?firebase.storage():null;
@@ -4996,7 +5007,18 @@
                 if(!readOk){
                     // 진단용: 실제 원인 코드 노출 (permission-denied=권한/규칙, unavailable/offline=연결 차단)
                     const _c=(lastErr&&(lastErr.code||lastErr.message))||'unknown';
-                    if(errEl) errEl.textContent='서버 연결 지연 ['+_c+']. 네트워크 확인 후 로그인을 다시 눌러주세요.';
+                    // 연결 차단형 오류면(권한 오류 제외) 이 기기만 long polling 으로 바꿔 1회 자동 재시도.
+                    //   로그인 세션은 유지한 채 새로고침 → onAuthStateChanged 가 우회 연결로 다시 읽는다.
+                    let _lp=false; try{ _lp=localStorage.getItem(FS_LONGPOLL_KEY)==='1'; }catch(_){}
+                    if(_c!=='permission-denied' && !_lp){
+                        try{ localStorage.setItem(FS_LONGPOLL_KEY,'1'); }catch(_){}
+                        if(errEl) errEl.textContent='연결 방식을 바꿔 다시 시도하는 중입니다…';
+                        setTimeout(()=>location.reload(), 600);
+                        return;
+                    }
+                    if(errEl) errEl.textContent=(_c==='permission-denied'
+                        ? '권한 확인 실패 ['+_c+']. 관리자에게 이 문구를 알려주세요.'
+                        : '서버 연결 지연 ['+_c+(_lp?'·LP':'')+']. 와이파이↔데이터를 바꾸거나 크롬/사파리로 열어 다시 로그인해 주세요.');
                     try{await auth.signOut();}catch(_){}
                     return;
                 }
