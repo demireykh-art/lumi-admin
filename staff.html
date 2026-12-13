@@ -8108,7 +8108,7 @@
                 let primaryAction='';
                 if(method==='phone'&&phoneClean) primaryAction=`<a href="tel:${phoneClean}" style="background:#3b82f6;color:#fff;font-size:.6rem;padding:1px 6px;border-radius:3px;text-decoration:none">📞 전화</a>`;
                 else if(method==='sms'&&phoneClean) primaryAction=`<a href="sms:${phoneClean}" style="background:#0ea5e9;color:#fff;font-size:.6rem;padding:1px 6px;border-radius:3px;text-decoration:none">💬 문자</a>`;
-                else if(item.purchaseLink) primaryAction=`<a href="${item.purchaseLink}" target="_blank" style="background:#f97316;color:#fff;font-size:.6rem;padding:1px 6px;border-radius:3px;text-decoration:none">🛒 구매</a>`;
+                else if(item.purchaseLink) primaryAction=`<a href="${item.purchaseLink}" target="_blank" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="background:#f97316;color:#fff;font-size:.6rem;padding:1px 6px;border-radius:3px;text-decoration:none">🛒 구매</a>`;
                 // 낱개당 단가: unitPrice 저장값 우선, 없으면 purchasePrice / purchaseQty
                 const _pQty=Number(item.purchaseQty)||0;
                 const _pPrice=Number(item.purchasePrice)||0;
@@ -8136,7 +8136,7 @@
                         }
                     }
                 }
-                const buyLink=item.purchaseLink?`<a href="${item.purchaseLink}" target="_blank" style="display:inline-block;background:#f0f0f0;color:#333;font-size:.65rem;padding:2px 6px;border-radius:3px;text-decoration:none;margin-left:4px;vertical-align:middle">🛒</a>`:'';
+                const buyLink=item.purchaseLink?`<a href="${item.purchaseLink}" target="_blank" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="display:inline-block;background:#f0f0f0;color:#333;font-size:.65rem;padding:2px 6px;border-radius:3px;text-decoration:none;margin-left:4px;vertical-align:middle">🛒</a>`:'';
                 const lowBg=isLow?'background:rgba(255,152,0,0.08);border-left:3px solid #ff9800':'';
 
                 // 장소별 실사 입력 rows 생성
@@ -17910,7 +17910,7 @@
                 const phoneClean=String(v.contactPhone||'').replace(/[^0-9+]/g,'');
                 const action = method==='phone'&&phoneClean?`<a href="tel:${phoneClean}" style="background:#3b82f6;color:#fff;font-size:.7rem;padding:.2rem .5rem;border-radius:var(--r-sm);text-decoration:none">📞</a>`
                     : method==='sms'&&phoneClean?`<a href="sms:${phoneClean}" style="background:#0ea5e9;color:#fff;font-size:.7rem;padding:.2rem .5rem;border-radius:var(--r-sm);text-decoration:none">💬</a>`
-                    : v.purchaseLink?`<a href="${v.purchaseLink}" target="_blank" style="background:#f97316;color:#fff;font-size:.7rem;padding:.2rem .5rem;border-radius:var(--r-sm);text-decoration:none">🛒</a>`
+                    : v.purchaseLink?`<a href="${v.purchaseLink}" target="_blank" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="background:#f97316;color:#fff;font-size:.7rem;padding:.2rem .5rem;border-radius:var(--r-sm);text-decoration:none">🛒</a>`
                     : '';
                 return `<div style="padding:.7rem .85rem;border:1px solid #e5e7eb;border-radius:var(--r-sm);margin-bottom:.4rem;display:flex;justify-content:space-between;align-items:center;gap:.5rem;background:#fff">
                     <div style="flex:1;min-width:0">
@@ -18406,7 +18406,7 @@
                     const url=_normalizeCatalogUrl(rawLink);
                     // URL 이 유효할 때만 실제 구매 링크로 노출 (텍스트 메모는 없는 페이지로 이동하므로 링크 처리 안 함)
                     const linkBtn=url
-                        ? `<a href="${_esc(url)}" target="_blank" rel="noopener" style="background:#f97316;color:#fff;padding:.35rem .75rem;border-radius:var(--r-sm);text-decoration:none;font-size:.75rem;font-weight:600;white-space:nowrap">🛒 구매</a>`
+                        ? `<a href="${_esc(url)}" target="_blank" rel="noopener" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="background:#f97316;color:#fff;padding:.35rem .75rem;border-radius:var(--r-sm);text-decoration:none;font-size:.75rem;font-weight:600;white-space:nowrap">🛒 구매</a>`
                         : '<span style="color:#9ca3af;font-size:.75rem">링크 없음</span>';
                     const editBtn=`<button onclick="openCatalogLinkEdit('${nameEnc}')" style="background:none;border:1px solid #94a3b8;color:#475569;padding:.3rem .6rem;border-radius:var(--r-sm);font-size:.72rem;font-weight:600;cursor:pointer;white-space:nowrap">✏️ 수정</button>`;
                     const wishBtn=`<button onclick="addSupplyToWishlist('${nameEnc}')" style="background:none;border:1px solid #6366f1;color:#6366f1;padding:.3rem .65rem;border-radius:var(--r-sm);font-size:.72rem;font-weight:600;cursor:pointer;white-space:nowrap">📝 요청</button>`;
@@ -19995,7 +19995,7 @@
                     const statusMap={pending:'⏳ 대기중',ordered:'📦 주문됨',received:'✅ 입고완료',purchased:'✅ 구매완료',approved:'✅ 승인됨',rejected:'❌ 거절됨'};
                     const statusColor={pending:'#f57f17',ordered:'#2563eb',received:'#16a34a',purchased:'#16a34a',approved:'#2e7d32',rejected:'#c62828'};
                     const st=r.status||'pending';
-                    const linkBtn=r.purchaseLink?`<a href="${r.purchaseLink}" target="_blank" style="font-size:.7rem;color:#1976d2;text-decoration:none;margin-left:4px">🔗 링크</a>`:'';
+                    const linkBtn=r.purchaseLink?`<a href="${r.purchaseLink}" target="_blank" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="font-size:.7rem;color:#1976d2;text-decoration:none;margin-left:4px">🔗 링크</a>`:'';
                     const dateStr=r.createdAt?new Date(r.createdAt).toLocaleDateString('ko'):'-';
                     return `<div style="padding:10px;border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:6px;background:#fff">
                         <div style="display:flex;justify-content:space-between;align-items:center">
@@ -20178,6 +20178,30 @@
             }
             box.innerHTML=html;
         }
+        // 구매 링크 열기 — iOS는 크롬으로(미설치 시 기본 브라우저로 자동 폴백), 그 외는 새 창.
+        function _openPurchaseUrl(url){
+            try{
+                let u=String(url||'').trim();
+                if(!u) return false;
+                if(!/^https?:\/\//i.test(u)) u='https://'+u;
+                const ua=navigator.userAgent||'';
+                const isIOS=/iPad|iPhone|iPod/.test(ua) || (navigator.platform==='MacIntel' && (navigator.maxTouchPoints||0)>1);
+                if(isIOS){
+                    const chromeUrl=u.replace(/^https:\/\//i,'googlechromes://').replace(/^http:\/\//i,'googlechrome://');
+                    let left=false;
+                    const onHide=()=>{ left=true; };
+                    document.addEventListener('visibilitychange', onHide, {once:true});
+                    window.location.href=chromeUrl;          // 크롬 설치 시 크롬으로 전환
+                    setTimeout(()=>{
+                        document.removeEventListener('visibilitychange', onHide);
+                        if(!left){ try{ window.open(u,'_blank','noopener'); }catch(_){ window.location.href=u; } }  // 크롬 미설치 → 기본 브라우저
+                    }, 700);
+                }else{
+                    window.open(u,'_blank','noopener');
+                }
+            }catch(e){ try{ window.open(url,'_blank','noopener'); }catch(_){ } }
+            return false;
+        }
         function _renderReqGroup(g){
             const {info,items}=g;
             const links=[...new Set(items.map(r=>r.purchaseLink).filter(Boolean))];
@@ -20189,13 +20213,13 @@
             }else if(info.method==='phone'&&info.target){
                 groupBtn=`<a href="tel:${info.target}" style="background:#3b82f6;color:#fff;padding:.35rem .7rem;border-radius:var(--r-sm);text-decoration:none;font-size:.75rem;font-weight:700;white-space:nowrap">📞 전화</a>`;
             }else if(info.method==='link'&&sharedLink){
-                groupBtn=`<a href="${_esc(sharedLink)}" target="_blank" rel="noopener" style="background:#f97316;color:#fff;padding:.35rem .7rem;border-radius:var(--r-sm);text-decoration:none;font-size:.75rem;font-weight:700;white-space:nowrap">🛒 ${_esc(info.label)} 열기</a>`;
+                groupBtn=`<a href="${_esc(sharedLink)}" target="_blank" rel="noopener" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="background:#f97316;color:#fff;padding:.35rem .7rem;border-radius:var(--r-sm);text-decoration:none;font-size:.75rem;font-weight:700;white-space:nowrap">🛒 ${_esc(info.label)} 열기</a>`;
             }
             const multiHint=(info.method==='link'&&!sharedLink)
                 ? `<div style="font-size:.7rem;color:#b45309;background:#fffbeb;border:1px solid #fde68a;padding:.35rem .55rem;border-radius:var(--r-sm);margin:.35rem 0">각 품목의 <strong>🛒 열기</strong>로 사이트를 열어 장바구니에 담고, 주문을 넣은 뒤 <strong>📦 주문완료</strong>를 눌러주세요.</div>` : '';
             const rows=items.map(r=>{
                 const own=(r.purchaseLink&&r.purchaseLink!==sharedLink)
-                    ? `<a href="${_esc(r.purchaseLink)}" target="_blank" rel="noopener" style="background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;padding:.25rem .55rem;border-radius:var(--r-sm);text-decoration:none;font-size:.7rem;font-weight:600;white-space:nowrap">🛒 열기</a>` : '';
+                    ? `<a href="${_esc(r.purchaseLink)}" target="_blank" rel="noopener" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;padding:.25rem .55rem;border-radius:var(--r-sm);text-decoration:none;font-size:.7rem;font-weight:600;white-space:nowrap">🛒 열기</a>` : '';
                 const reason=r.reason?`<div style="font-size:.68rem;color:#9ca3af;margin-top:1px">${_esc(r.reason)}</div>`:'';
                 return `<div style="display:flex;justify-content:space-between;align-items:center;gap:.4rem;padding:.5rem .1rem;border-top:1px solid #f1f5f9">
                     <div style="flex:1;min-width:0">
@@ -20282,7 +20306,7 @@
             const statusColor={pending:'#f57f17',ordered:'#2563eb',received:'#16a34a',purchased:'#16a34a',approved:'#2e7d32',rejected:'#c62828'};
             container.innerHTML=items.map(r=>{
                 const st=r.status||'pending';
-                const linkBtn=r.purchaseLink?`<a href="${_esc(r.purchaseLink)}" target="_blank" rel="noopener" style="font-size:.7rem;color:#1976d2;text-decoration:none;margin-left:4px">🔗 링크</a>`:'';
+                const linkBtn=r.purchaseLink?`<a href="${_esc(r.purchaseLink)}" target="_blank" rel="noopener" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="font-size:.7rem;color:#1976d2;text-decoration:none;margin-left:4px">🔗 링크</a>`:'';
                 const dateStr=r.createdAt?new Date(r.createdAt).toLocaleDateString('ko'):'-';
                 return `<div style="padding:10px;border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:6px;background:#fff">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:.4rem">
@@ -20600,7 +20624,7 @@
                 const item = d.item;
                 const catLabel = INV_CATEGORIES[item.category] || '';
                 const buyLink = item.purchaseLink
-                    ? `<a href="${item.purchaseLink}" target="_blank" style="font-size:.72rem;background:#f0f0f0;color:#333;padding:2px 7px;border-radius:3px;text-decoration:none;display:inline-block">🛒 구매링크</a>`
+                    ? `<a href="${item.purchaseLink}" target="_blank" onclick="return _openPurchaseUrl(this.getAttribute('href'))" style="font-size:.72rem;background:#f0f0f0;color:#333;padding:2px 7px;border-radius:3px;text-decoration:none;display:inline-block">🛒 구매링크</a>`
                     : '';
 
                 // 소비 바 (현재고 / 월소비량 × 3개월 기준)
