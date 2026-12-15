@@ -21,7 +21,7 @@ service cloud.firestore {
               'clinic.lumi@gmail.com', 'kim@lumi.local', 'ok@lumi.local', 'park@lumi.local',
               'kyu@lumi.local', 'yang@lumi.local', 'yoon@lumi.local', 'lee@lumi.local',
               'jungmihyun@lumi.local', 'jung@lumi.local', 'consult_1@lumi.local',
-              'synlee8024@naver.com', '6kk@naver.com'
+              'synlee8024@naver.com', '6kk@naver.com', 'kimsh@lumi.local'
             ]
             || staffListed('employees') || staffListed('staff'));
     }
