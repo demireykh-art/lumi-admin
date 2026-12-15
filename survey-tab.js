@@ -40,6 +40,7 @@
     if ($('svStyle')) return;
     var css = ''
       + '#tab-survey .sv-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;margin-bottom:.7rem}'
+      + '@media (max-width:420px){#tab-survey .sv-sum{grid-template-columns:repeat(2,1fr)}}'
       + '#tab-survey .sv-stat{background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:.5rem .45rem;text-align:center}'
       + '#tab-survey .sv-stat b{display:block;font-size:1.02rem;font-weight:700;letter-spacing:-.4px;color:var(--text)}'
       + '#tab-survey .sv-stat span{display:block;font-size:.6rem;color:var(--text-secondary);margin-top:.15rem;letter-spacing:-.2px;line-height:1.3}'
