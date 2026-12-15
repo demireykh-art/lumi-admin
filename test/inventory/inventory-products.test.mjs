@@ -68,3 +68,8 @@ test('기본 구매제품 변경 감지', () => {
   assert.equal(L.defaultChange({ productName: 'A', vendorName: 'v' }, { productName: 'A', vendorName: 'v' }), null);
   assert.ok(L.defaultChange({ productName: 'A' }, { productName: 'B' }));
 });
+
+test('증정품(isFreeGift)은 단가 이상치에서 제외', () => {
+  const o = L.findPriceOutliers([{ id: 'x', name: '덴써티 가스', unitPrice: 1, isFreeGift: true }, { id: 'y', name: '거즈', unitPrice: 1 }]);
+  assert.ok(!o.some(r => r.id === 'x')); assert.ok(o.some(r => r.id === 'y'));
+});
