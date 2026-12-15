@@ -1,4 +1,4 @@
-// 2026-12-16 규칙 통합 회귀 테스트 — 직원 판별(signedIn) + 홈페이지 컬렉션 복구
+// 2026-12-16 규칙 회귀 테스트 — 직원 판별(signedIn) 강화
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
@@ -23,8 +23,7 @@ await t('settings/employees 등록 신규 직원 → 읽기(규칙 수정 없이
 await t('settings/staff 등록 계정 → 읽기', () => assertSucceeds(getDoc(doc(as('desk2@lumi.local'), 'inventory/i1'))));
 await t('외부 계정 → settings/employees 읽기 거부', () => assertFails(getDoc(doc(as('random@gmail.com'), 'settings/employees'))));
 await t('신규 직원 → settings/employees 읽기(로그인 직후 권한 확인)', () => assertSucceeds(getDoc(doc(as('newbie@lumi.local'), 'settings/employees'))));
-await t('consultRequests — 외부 계정 목록 조회 거부(단건 get 은 설계상 공개)', () => assertFails(getDocs(collection(as('random@gmail.com'), 'consultRequests'))));
-await t('consultRequests — 데스크(ceo@) 읽기 허용', () => assertSucceeds(getDoc(doc(as('ceo@lumiclinic.co.kr'), 'consultRequests/x'))));
-await t('bookings 규칙 존재 — 데스크 읽기 허용', () => assertSucceeds(getDoc(doc(as('ceo@lumiclinic.co.kr'), 'bookings/x'))));
+await t('쓰지 않는 홈페이지 컬렉션(consultRequests) — 직원도 기본 거부', () => assertFails(getDoc(doc(as('ceo@lumiclinic.co.kr'), 'consultRequests/x'))));
+await t('쓰지 않는 홈페이지 컬렉션(bookings) — 비로그인 쓰기 거부', () => assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'bookings/x'), { a: 1 })));
 console.log(`\n${pass} passed, ${fail} failed`);
 await env.cleanup(); process.exit(fail ? 1 : 0);
