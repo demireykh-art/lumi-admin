@@ -89,6 +89,36 @@ service cloud.firestore {
       allow write: if request.auth != null && request.auth.uid == uid;
     }
 
+    // ══════════════════════════════════════════════════════════════════
+    //  📝 만족도 설문 (2026-12-15)
+    //  · 환자 설문 페이지(www.lumiclinic.co.kr/survey.html, 비로그인)가 익명으로 create
+    //  · 원본 응답은 불변 — update/delete 전면 차단(통계 원본 보호)
+    //  · 무기명 원칙: 이름·차트번호는 여기 저장하지 않는다.
+    //    직원이 붙이는 매칭 정보(이름·차트번호·메모)는 surveyLinks/{surveyId} 에만.
+    //  · 아래 검증식은 lumiclinic/survey-core.js 의 validate() 와 같은 조건을 본다
+    //    (version 2 · satisfaction/skill 1~5 정수 · revisit yes|maybe|no · comment 200자 이하)
+    // ══════════════════════════════════════════════════════════════════
+    function surveyCreateOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['version','satisfaction','skill','revisit','comment','createdAt'])
+        && d.keys().hasAll(['version','satisfaction','skill','revisit','createdAt'])
+        && d.version == 2
+        && d.satisfaction is int && d.satisfaction >= 1 && d.satisfaction <= 5
+        && d.skill is int && d.skill >= 1 && d.skill <= 5
+        && d.revisit in ['yes','maybe','no']
+        && (!('comment' in d.keys()) || (d.comment is string && d.comment.size() <= 200))
+        && d.createdAt == request.time;
+    }
+
+    match /surveys/{id} {
+      allow create:          if surveyCreateOk();   // 환자 익명 제출
+      allow read:            if signedIn();         // 직원(통합앱 상담 탭)만
+      allow update, delete:  if false;              // 원본 불변
+    }
+
+    // 이름·차트번호·메모 매칭 — 직원만 읽고 쓴다
+    match /surveyLinks/{id}                    { allow read, write: if signedIn(); }
+
     // ── 상담 차팅 v2 (신규 포함) ──
     match /visits/{id}                        { allow read, write: if signedIn(); }
     match /visits/{visitId}/followups/{fu}    { allow read, write: if signedIn(); }

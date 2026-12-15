@@ -29,6 +29,33 @@
 - 통합앱(`staff.html`)은 큰 단일 HTML 파일이며, 대부분의 로직이 인라인 `<script>`에 들어 있습니다
   (일부만 `supplies-catalog.js` 등 외부 파일). 탭 추가 등은 이 인라인 스크립트에 함께 작성합니다.
 
+## 📝 만족도 설문 탭 (QR 응답 · 이름/차트번호 매칭)
+
+- 위치: 통합앱 홈 → `상담` 섹션 → **만족도 설문** (`tab-survey`, `showTop('survey')`).
+  상담 화면(`tab-consult`) 우상단 `📝 설문` 버튼으로도 들어간다.
+  홈 줄은 개인계정·관리자에만 보인다(`_chartVisible` 과 같은 조건 — 공용 재고계정은 숨김).
+- 화면 코드는 **`survey-lib.js`**(집계·검색, 화면 없음) + **`survey-tab.js`**(탭 UI) 두 파일이고,
+  `staff.html` 은 `#tab-survey` 마운트 지점과 스크립트 태그만 갖는다(인라인 스크립트 비대화 방지).
+- 환자가 보는 페이지는 **다른 저장소** `demireykh-art/lumiclinic` 의 `lumiclinic/survey.html`
+  (+ `survey-core.js`) 이고 주소는 `https://www.lumiclinic.co.kr/survey.html` (QR·인쇄 카드가 이 주소).
+  그 페이지는 검색에 노출하지 않는다(`noindex` + `robots.txt Disallow: /survey.html`).
+- 데이터
+  - `surveys/{autoId}` — 환자가 남긴 원본. `{version, satisfaction(1~5 int), skill(1~5 int),
+    revisit('yes'|'maybe'|'no'), comment(선택·200자), createdAt=serverTimestamp}`.
+    **이름·차트번호는 절대 여기 저장하지 않는다(무기명).** 규칙이 `create` 만 허용하고
+    `update`/`delete` 는 막는다 — 통계 원본이 나중에 바뀌지 않게.
+  - `surveyLinks/{= surveys 문서 id}` — 직원이 붙이는 매칭. `{name, chartNo, memo, surveyCreatedAt,
+    updatedAt, updatedBy}`. 직원만 읽고 쓴다. 원본은 건드리지 않고 여기에만 붙이는 구조라
+    "응답은 익명, 상담 기록은 이름으로" 둘 다 지켜진다.
+- 요약 카드의 평균은 **최근 30일 · `version === 2` 응답만** 센다. 예전 3문항 이전 응답(`version` 없음/1)은
+  "이전 문항" 배지로 표시하고 평균에서 뺀다(문항이 달라 평균이 왜곡된다).
+- 문항 문구는 `lumiclinic` 저장소의 `survey.html` 과 `survey-core.js` 가 원본이다. 문항을 바꾸면
+  `version` 을 올리고 이 앱의 `survey-lib.js`(요약·배지)와 규칙 검증식을 같이 맞춘다.
+- 테스트
+  - `node --test test/` — 집계·필터·이스케이프 단위 테스트(`test/surveys/`).
+  - `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/survey.rules.test.mjs"`
+    — 규칙(익명 제출 허용·형식 거부·원본 불변·직원 전용) 17케이스.
+
 ## 📣 SNS 탭 (관리자 전용) — 촬영 슬레이트
 
 - 위치: 통합앱 홈 → `관리` 섹션 → **SNS** (`tab-sns`, `showTop('sns')`).

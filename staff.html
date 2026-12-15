@@ -989,6 +989,14 @@
                             </span>
                             <span class="home-row-arrow">›</span>
                         </button>
+                        <button type="button" class="home-row" id="topHomeSurveyBtn" style="display:none" onclick="showTop('survey')">
+                            <span class="home-row-icon">📝</span>
+                            <span class="home-row-body">
+                                <span class="home-row-title">만족도 설문</span>
+                                <span class="home-row-desc">QR로 들어온 익명 응답 · 이름·차트번호 매칭</span>
+                            </span>
+                            <span class="home-row-arrow">›</span>
+                        </button>
                     </div>
                 </section>
 
@@ -1271,8 +1279,24 @@
                     <div class="card-title view-head">
                         <button class="view-btn" onclick="_consultBack()">← 홈</button>
                         <span class="view-title" id="consultBreadcrumb">상담</span>
+                        <button class="view-btn" onclick="showTop('survey')" title="만족도 설문">📝 설문</button>
                     </div>
                     <div id="consultBody" style="margin-top:.6rem"></div>
+                </div>
+            </div>
+
+            <!-- === 📝 만족도 설문 (QR 응답 확인 · 이름·차트번호 매칭) === -->
+            <div class="tab-content" id="tab-survey">
+                <div class="card" style="margin-bottom:0">
+                    <div class="card-title view-head">
+                        <button class="view-btn" onclick="showTopHome()">← 홈</button>
+                        <span class="view-title">📝 만족도 설문</span>
+                        <button class="view-btn icon" onclick="surveyReload()" title="새로고침">↻</button>
+                    </div>
+                    <div class="view-note" style="margin:-.35rem 0 .6rem">환자가 QR로 남긴 익명 응답입니다. 상담할 때 이름·차트번호를 붙이면 데이터로 쌓입니다.</div>
+                    <div id="surveyBody" style="margin-top:.2rem">
+                        <div class="empty">불러오는 중…</div>
+                    </div>
                 </div>
             </div>
 
@@ -4829,6 +4853,9 @@
             // 상담 차팅: 개인계정 또는 관리자 계정에 홈 버튼 노출
             const chartBtn=document.getElementById('topHomeChartingBtn');
             if(chartBtn) chartBtn.style.display=_chartVisible?'flex':'none';
+            // 만족도 설문: 상담 응대하는 계정(개인계정·관리자)에 노출. 공용 재고계정은 숨김
+            const surveyBtn=document.getElementById('topHomeSurveyBtn');
+            if(surveyBtn) surveyBtn.style.display=_chartVisible?'flex':'none';
             // 이전 태그 캐시 로드 (자동완성용)
             _chartingLoadRecentTags();
             // 고객채팅: 개인계정에만 노출 + 실시간 스레드 구독
@@ -10635,6 +10662,8 @@
         let _feeSearchInit=''; // showTop 진입 시 세팅
         async function showTop(view, opts){
             opts=opts||{};
+            // 설문 탭을 벗어나면 실시간 구독을 끊는다 (다시 들어올 때 새로 구독)
+            if(view!=='survey' && typeof surveyDetach==='function') surveyDetach();
             // 📣 SNS 는 관리자 전용 — 홈 타일을 숨기는 것만으로는 부족해 라우터에서도 막는다.
             //    (데이터 자체는 firestore.rules 의 snsSeries 규칙이 서버에서 차단한다)
             if(view==='sns' && !isSnsAdmin()){ alert('SNS 탭 권한이 없는 계정입니다.'); showTopHome(); return; }
@@ -10697,6 +10726,8 @@
                 await loadProcedureTimes();
                 _ptRefreshOrderDatalist();
                 renderProcTime();
+            }else if(view==='survey'){
+                if(typeof surveyInit==='function') surveyInit();
             }
         }
         function _feeBack(){
@@ -23163,6 +23194,8 @@
     </script>
 
     <script src="supplies-catalog.js?v=20260725a"></script>
+    <script src="survey-lib.js?v=20261215a"></script>
+    <script src="survey-tab.js?v=20261215a"></script>
     <script src="version-check.js"></script>
 </body>
 </html>
