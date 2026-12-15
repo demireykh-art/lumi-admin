@@ -220,7 +220,8 @@
       if (seen[k]) return; seen[k] = 1;
       out.push({ id: it.id, name: it.name || '', parentName: it.parentName || '', unitPrice: legacyUnitPrice(it), unit: it.unit || '개', reason: reason, detail: detail });
     }
-    var live = (items || []).filter(function (it) { return !it.discontinued; });
+    // 단종·증정품(가격 없음)은 단가 점검에서 뺀다
+    var live = (items || []).filter(function (it) { return !it.discontinued && !it.isFreeGift; });
 
     // ① 같은 계열(사이즈·용량만 다른 품목)끼리 낱개 단가가 10배 이상 차이
     var groups = {};
