@@ -71,6 +71,20 @@ test('필터 — 기간(YYYY-MM-DD, 양끝 포함)', () => {
     assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { to: '2026-12-10' }).map(x => x.id), ['c', 'd']);
 });
 
+test('필터 — 검색 한 칸은 이름과 차트번호를 같이 찾는다(OR)', () => {
+    assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { search: '이두리' }).map(x => x.id), ['c']);
+    assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { search: '12345' }).map(x => x.id), ['c']);
+    assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { search: '111' }).map(x => x.id), ['a']);
+    assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { search: '없는사람' }).map(x => x.id), []);
+    // 매칭 안 된 응답은 이름·차트번호가 없으므로 어떤 검색어에도 걸리지 않는다
+    assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { mode: 'unmatched', search: '김' }).map(x => x.id), []);
+});
+
+test('필터 — 검색과 모드는 함께 걸린다', () => {
+    assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { mode: 'unmatched', search: '111' }).map(x => x.id), []);
+    assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { mode: 'matched', search: '111' }).map(x => x.id), ['a']);
+});
+
 test('필터 — 차트번호·이름 검색은 매칭 정보에서만 찾는다', () => {
     assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { chartNo: '12345' }).map(x => x.id), ['c']);
     assert.deepEqual(L.filterSurveys(SURVEYS, LINKS, { chartNo: '111' }).map(x => x.id), ['a']);

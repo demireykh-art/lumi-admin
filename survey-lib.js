@@ -121,6 +121,7 @@
     var to = opts.to ? String(opts.to) : '';
     var chartNo = String(opts.chartNo || '').trim().toLowerCase();
     var name = String(opts.name || '').trim().toLowerCase();
+    var q = String(opts.search || '').trim().toLowerCase();   // 이름·차트번호를 한 칸에서 같이 찾는다(OR)
 
     return (Array.isArray(surveys) ? surveys : []).filter(function (s) {
       var link = links[s.id] || null;
@@ -131,14 +132,12 @@
       if (from && day && day < from) return false;
       if (to && day && day > to) return false;
 
-      if (chartNo) {
-        var c = link && link.chartNo ? String(link.chartNo).toLowerCase() : '';
-        if (c.indexOf(chartNo) < 0) return false;
-      }
-      if (name) {
-        var n = link && link.name ? String(link.name).toLowerCase() : '';
-        if (n.indexOf(name) < 0) return false;
-      }
+      var c = link && link.chartNo ? String(link.chartNo).toLowerCase() : '';
+      var n = link && link.name ? String(link.name).toLowerCase() : '';
+
+      if (chartNo && c.indexOf(chartNo) < 0) return false;
+      if (name && n.indexOf(name) < 0) return false;
+      if (q && n.indexOf(q) < 0 && c.indexOf(q) < 0) return false;
       return true;
     });
   }
