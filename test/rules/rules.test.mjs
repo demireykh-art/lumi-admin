@@ -152,6 +152,100 @@ await T('owner(bizAdmins)가 fee_access write → 허용', async () => {
     );
 });
 
+// ══════════════════════════════════════════════════════════════
+//  🏥 진료일정(clinicSchedule) · 직원 연차 필드 — 관리자 전용 잠금
+//   관리자 = settings/bizAdmins(owner@) ∪ settings/adminHigh(high@). carol@ = 일반 직원.
+// ══════════════════════════════════════════════════════════════
+const high = testEnv.authenticatedContext('high-uid', { email: 'high@lumi.test' }).firestore(); // adminHigh 만
+await testEnv.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await db.collection('settings').doc('adminHigh').set({ emails: ['high@lumi.test'] });
+    await db.collection('clinicSchedule').doc('2027-05-04').set({ date: '2027-05-04', type: 'closed', label: '자체휴무' });
+    await db.collection('employees').doc('carol').set({
+        name: '캐롤', email: 'carol@lumi.test', joinDate: '2024-03-01', status: 'active',
+        annualLeave: 15, annualLeaveByCycle: { 2: 15 }, usedLeave: 0, mustChangePassword: true,
+    });
+});
+
+console.log('\n[clinicSchedule — 직원은 읽기만, 관리자만 지정·해제]');
+await T('일반 직원(carol) clinicSchedule read → 허용', async () => {
+    await assertSucceeds(carol.collection('clinicSchedule').doc('2027-05-04').get());
+    await assertSucceeds(carol.collection('clinicSchedule').get());
+});
+await T('비로그인 clinicSchedule read → 거부', async () => {
+    await assertFails(anon.collection('clinicSchedule').doc('2027-05-04').get());
+});
+await T('일반 직원(carol) clinicSchedule create → 거부', async () => {
+    await assertFails(carol.collection('clinicSchedule').doc('2027-09-13').set({ date: '2027-09-13', type: 'closed', label: '자체휴무' }));
+});
+await T('일반 직원(carol) clinicSchedule update(라벨만 merge) → 거부', async () => {
+    await assertFails(carol.collection('clinicSchedule').doc('2027-05-04').set({ label: '바꿈' }, { merge: true }));
+});
+await T('일반 직원(carol) clinicSchedule update(type 변경) → 거부', async () => {
+    await assertFails(carol.collection('clinicSchedule').doc('2027-05-04').update({ type: 'open' }));
+});
+await T('일반 직원(carol) clinicSchedule delete → 거부', async () => {
+    await assertFails(carol.collection('clinicSchedule').doc('2027-05-04').delete());
+});
+await T('bizAdmins(owner) clinicSchedule create·update·delete → 허용', async () => {
+    const ref = owner.collection('clinicSchedule').doc('2027-09-13');
+    await assertSucceeds(ref.set({ date: '2027-09-13', type: 'closed', label: '자체휴무' }, { merge: true }));
+    await assertSucceeds(ref.set({ label: '추석 연휴 전날' }, { merge: true }));
+    await assertSucceeds(ref.delete());
+});
+await T('adminHigh(high, bizAdmins 아님) clinicSchedule create·update·delete → 허용', async () => {
+    const ref = high.collection('clinicSchedule').doc('2028-01-29');
+    await assertSucceeds(ref.set({ date: '2028-01-29', type: 'closed', label: '자체휴무' }, { merge: true }));
+    await assertSucceeds(ref.update({ label: '설 연휴 다음날' }));
+    await assertSucceeds(ref.delete());
+});
+
+console.log('\n[employees 연차 필드 — annualLeave · annualLeaveByCycle · usedLeave 관리자 전용]');
+await T('일반 직원(carol) employees read → 허용', async () => {
+    await assertSucceeds(carol.collection('employees').doc('carol').get());
+});
+await T('일반 직원(carol) 본인 mustChangePassword:false update → 허용 (비밀번호 변경 후 플래그 해제)', async () => {
+    await assertSucceeds(carol.collection('employees').doc('carol').update({ mustChangePassword: false }));
+});
+await T('일반 직원(carol) 연차 무관 필드(chartRole·updatedAt) update → 허용', async () => {
+    await assertSucceeds(carol.collection('employees').doc('carol').update({ chartRole: 'nurse', updatedAt: '2026-12-16T00:00:00Z' }));
+});
+await T('일반 직원(carol) annualLeave update → 거부', async () => {
+    await assertFails(carol.collection('employees').doc('carol').update({ annualLeave: 25 }));
+});
+await T('일반 직원(carol) annualLeaveByCycle merge update → 거부', async () => {
+    await assertFails(carol.collection('employees').doc('carol').set({ annualLeaveByCycle: { 2: 25 } }, { merge: true }));
+});
+await T('일반 직원(carol) usedLeave update → 거부', async () => {
+    await assertFails(carol.collection('employees').doc('carol').update({ usedLeave: 5, mustChangePassword: false }));
+});
+await T('일반 직원(carol) 연차 필드 삭제(FieldValue.delete 상당) → 거부', async () => {
+    await assertFails(carol.collection('employees').doc('carol').set({
+        name: '캐롤', email: 'carol@lumi.test', joinDate: '2024-03-01', status: 'active', mustChangePassword: false,
+    }));
+});
+await T('일반 직원(carol) 같은 값으로 다시 쓰기(변경 없음) → 허용', async () => {
+    await assertSucceeds(carol.collection('employees').doc('carol').set({ usedLeave: 0, name: '캐롤' }, { merge: true }));
+});
+await T('일반 직원(carol) employees create(연차 필드 포함) → 거부', async () => {
+    await assertFails(carol.collection('employees').doc('x1').set({ name: 'x', annualLeave: 30 }));
+});
+await T('일반 직원(carol) employees create(연차 필드 없음) → 허용', async () => {
+    await assertSucceeds(carol.collection('employees').doc('x2').set({ name: 'x', status: 'active' }));
+});
+await T('일반 직원(carol) employees delete → 거부 (삭제 후 재생성으로 연차 초기화 우회 방지)', async () => {
+    await assertFails(carol.collection('employees').doc('carol').delete());
+});
+await T('bizAdmins(owner) 연차 필드 update · employees delete → 허용', async () => {
+    await assertSucceeds(owner.collection('employees').doc('carol').set(
+        { annualLeave: null, annualLeaveByCycle: { 2: 16 }, usedLeave: 1 }, { merge: true }));
+    await assertSucceeds(owner.collection('employees').doc('x2').delete());
+});
+await T('adminHigh(high) 연차 필드 update · create(연차 포함) → 허용', async () => {
+    await assertSucceeds(high.collection('employees').doc('carol').update({ annualLeaveByCycle: { 2: 17 }, usedLeave: 2 }));
+    await assertSucceeds(high.collection('employees').doc('x3').set({ name: 'y', annualLeaveByCycle: { 0: 8 }, usedLeave: 0 }));
+});
+
 // ─── 리포트 ───────────────────────────────────────────────────
 await testEnv.cleanup();
 

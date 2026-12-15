@@ -140,5 +140,11 @@
   `LEGACY_ANCHOR`(2026-12-15)가 속한 주기 한 곳에만 적용 → 법정. 직원 수정 화면의 입력칸은 "이번 주기 부여일수"이고,
   저장 시 `annualLeave:null` + `annualLeaveByCycle` 로 바뀐다(예전 값은 원래 주기 키로 옮겨 보존).
 - `usedLeave`(수동 사용일수)는 오늘 주기의 이월 기준점으로만 더한다(예전과 같음).
+- 🔒 **관리자 전용 편집**: 자체휴무·진료일정(`clinicSchedule`)과 직원 연차 필드(`annualLeave`·`annualLeaveByCycle`·`usedLeave`)는
+  `bizAdmins ∪ adminHigh` 만 바꾼다. 규칙 `isLeaveAdmin()`(firestore.rules)이 실제 차단, 통합앱은 `_canEditClinicSched()`로
+  버튼·입력칸을 숨기고 함수 진입부에서도 막는다. 일반 직원은 `clinicSchedule` 읽기만, `employees` 는 연차 필드 외 쓰기(예: 본인
+  `mustChangePassword` 해제)만 되고 문서 삭제는 관리자만. ⚠️ 두 목록의 이메일은 **소문자**로 넣어야 규칙과 맞는다.
+- 2027~2028 확정 자체휴무 3일(2027-05-04·2027-09-13·2028-01-29) 시드: `scripts/seed-clinic-schedule-2027-2028.mjs`
+  (기본 dry-run, `--service-account=... --apply` 일 때만 쓰기, 다른 type 지정일은 건너뛰고 보고).
 - 현황(총/사용/잔여)은 **오늘 주기 안의 날짜만** 센다. 신청 배지(승인·대기 탭, 직원 본인 신청 내역)는
   **그 신청 날짜가 속한 주기**의 부여·이월 기준으로 계산한다.

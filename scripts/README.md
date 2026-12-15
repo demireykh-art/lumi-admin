@@ -76,3 +76,21 @@ xlsx의 `확인필요` 시트에 전체 목록이 있습니다.
 - **--dry-run**: 실제 쓰기 없이 매핑만 확인. 처음엔 항상 dry-run 먼저 돌려서 카테고리 집계·확인 필요 개수가 xlsx `분류대조`와 일치하는지 확인
 - **--force**: 명시적으로 덮어쓰기. 실수로 원장 수정본을 날리는 걸 방지
 - 서비스 계정 키는 절대 저장소에 커밋하지 마세요. `.gitignore`에 `**/lumi-svc*.json` 추가돼 있음
+
+---
+
+# 2027~2028 병원 자체휴무 시드 (`seed-clinic-schedule-2027-2028.mjs`)
+
+원장님 확정 3일(2027-05-04 화 · 2027-09-13 월 · 2028-01-29 토)을 `clinicSchedule/{YYYY-MM-DD}` 에 `type:'closed'` 로 넣는다.
+
+```bash
+cd scripts && npm install              # firebase-admin (import-fees 와 같은 의존성)
+node seed-clinic-schedule-2027-2028.mjs                                   # dry-run · DB 접속 없이 계획만
+node seed-clinic-schedule-2027-2028.mjs --service-account=~/lumi-svc.json # dry-run · 운영 DB 현재 값 읽어 비교
+node seed-clinic-schedule-2027-2028.mjs --service-account=~/lumi-svc.json --apply   # 실제 쓰기
+```
+
+- `--apply` 없이는 쓰지 않는다. 서비스 계정 `project_id` 가 `lumiclinic-c1a95` 가 아니면 중단.
+- 이미 다른 진료일정(공휴일·대체진료·진료일)이 지정된 날은 **건너뛰고 목록으로 보고** — 관리자가 공지 달력에서 직접 판단.
+- 이미 자체휴무인 날은 그대로(라벨 안 덮어씀). 쓰기는 트랜잭션 안에서 다시 읽고 `merge:true`.
+- 계산 검증: `node --test test/leave` (`closures-2027-2028.test.mjs`).

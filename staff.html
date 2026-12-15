@@ -1188,7 +1188,8 @@
                             <!-- 병원 진료일정 -->
                             <div style="font-size:.72rem;font-weight:700;color:#92400e;margin-bottom:.3rem">🏥 병원 진료일정</div>
                             <div id="noticeDaySchedBtns" style="display:flex;flex-wrap:wrap;gap:.3rem"></div>
-                            <div style="display:flex;gap:.3rem;margin-top:.35rem">
+                            <!-- 일정 이름 입력·저장 — 관리자(_canEditClinicSched)에게만 보임 -->
+                            <div id="noticeDaySchedEditRow" style="display:flex;gap:.3rem;margin-top:.35rem">
                                 <input type="text" id="noticeDaySchedLabel" placeholder="일정 이름 (예: 추석 연휴, 오전만 진료)"
                                     onkeydown="if(event.key==='Enter'){event.preventDefault();saveClinicSchedLabel();}"
                                     style="flex:1;min-width:0;padding:.35rem .5rem;font-size:.8rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box">
@@ -3651,6 +3652,8 @@
             const snsBtn=document.getElementById('topHomeSnsBtn');
             if(snsBtn) snsBtn.style.display='none';  // SNS 탭 전체 숨김(요청·미활용) — 재노출하려면 isSnsAdmin()?'flex':'none' 로 복구
             if(typeof _homeSyncSections==='function') _homeSyncSections();
+            // 진료일정 편집 권한이 바뀌었을 수 있으니 열려 있는 공지 달력 날짜 패널을 다시 그린다
+            try{ if(_noticeSelDate) _renderNoticeDayPanel(); }catch(_){}
         }
 
         function openAdminSettings(){
@@ -12664,8 +12667,14 @@
             if(s) return !!CLINIC_SCHED_TYPES[s.type].off;
             return _dowOf(dateStr)===0;
         }
+        // 🔒 진료일정(clinicSchedule)·연차 설정 편집 권한 — 관리자(bizAdmins ∪ adminHigh)만.
+        //    자체휴무는 전 직원 연차 차감 기준값이라 직원 개인 계정에서 바꾸지 못하게 한다.
+        //    화면 숨김은 편의일 뿐이고 실제 차단은 firestore.rules isLeaveAdmin() 이 한다(같은 기준).
+        function _canEditClinicSched(){ return !!(isBizAdmin||isAdminHigh); }
+        const CLINIC_SCHED_LOCK_MSG='병원 진료일정(공휴일·자체휴무·대체진료·진료일)은 관리자만 지정·수정할 수 있습니다.\n변경이 필요하면 원장님·관리자에게 요청해 주세요.';
         async function setClinicSched(dateStr, type){
             if(!dateStr) return;
+            if(!_canEditClinicSched()){ alert(CLINIC_SCHED_LOCK_MSG); return; }
             const cur=_clinicSched[dateStr];
             try{
                 if(!type || (cur&&cur.type===type)){
@@ -12686,6 +12695,7 @@
         }
         async function saveClinicSchedLabel(){
             const dateStr=_noticeSelDate; if(!dateStr) return;
+            if(!_canEditClinicSched()){ alert(CLINIC_SCHED_LOCK_MSG); return; }
             const label=(document.getElementById('noticeDaySchedLabel')?.value||'').trim();
             const cur=_clinicSched[dateStr];
             if(!cur||!cur.type){ alert('먼저 진료일정 종류(공휴일 · 자체휴무 · 대체진료 · 진료일)를 선택하세요.'); return; }
@@ -12870,7 +12880,18 @@
             // 진료일정 버튼
             const cur=_clinicSchedOf(ds);
             const btns=document.getElementById('noticeDaySchedBtns');
-            if(btns){
+            const canEdit=_canEditClinicSched();
+            const editRow=document.getElementById('noticeDaySchedEditRow');
+            if(editRow) editRow.style.display=canEdit?'flex':'none';
+            if(btns && !canEdit){
+                // 일반 직원: 현재 지정만 보여주고 편집 버튼·이름 입력은 숨긴다
+                const t=cur&&CLINIC_SCHED_TYPES[cur.type];
+                const now=t
+                    ? `${t.icon} ${_esc(t.label)}${cur.label&&cur.label!==t.label?' · '+_esc(cur.label):''}${cur.custom?'':' (기본 공휴일표)'}`
+                    : (_dowOf(ds)===0?'일요일 정기휴무':'진료일 (지정 없음)');
+                btns.innerHTML=`<div style="font-size:.8rem;color:#78350f">${now}</div>`
+                    + `<div style="flex:0 0 100%;font-size:.68rem;color:#92400e;margin-top:.15rem">🔒 진료일정은 관리자만 지정·수정할 수 있습니다.</div>`;
+            }else if(btns){
                 btns.innerHTML=CLINIC_SCHED_ORDER.map(k=>{
                     const t=CLINIC_SCHED_TYPES[k];
                     const on=cur&&cur.type===k&&cur.custom;
@@ -15695,6 +15716,7 @@
             g('seEmpIncMode').value='flat'; _seIncTiers=[];
             g('seEmpIncRounding').value='0'; g('seEmpIncJapan').checked=false;
             g('seEmpAnnualLeave').value=''; g('seEmpUsedLeave').value='0';
+            g('seEmpAnnualLeave').disabled=!_canEditClinicSched(); g('seEmpUsedLeave').disabled=!_canEditClinicSched();
             g('seAutoAnnualLeave').textContent='0';
             document.querySelectorAll('.seEmpTab').forEach(cb=>cb.checked=SE_DEFAULT_TABS.includes(cb.getAttribute('data-tab')));
             g('seEmpIsTest').checked=false;
@@ -15730,6 +15752,8 @@
                     g('seEmpIncJapan').checked=!!emp.incJapan;
                     g('seEmpAnnualLeave').value=AnnualLeaveCore.grantInputValue(emp);   // 이번 주기 부여일수(비우면 법정)
                     g('seEmpUsedLeave').value=emp.usedLeave||0;
+                    // 🔒 연차 설정(부여일수·수동 사용일수)은 관리자만 — 규칙 isLeaveAdmin() 과 같은 기준
+                    g('seEmpAnnualLeave').disabled=!_canEditClinicSched(); g('seEmpUsedLeave').disabled=!_canEditClinicSched();
                     g('seAutoAnnualLeave').textContent=_seCalcLegalLeave(emp.joinDate);
                     if(emp.visibleTabs&&emp.visibleTabs.length>0){
                         document.querySelectorAll('.seEmpTab').forEach(cb=>cb.checked=false);
@@ -15852,6 +15876,8 @@
                 // 테스트 계정은 다른 직원에게 보이는 공용 목록에서 제외된다
                 isTestAccount:!!g('seEmpIsTest').checked
             };
+            // 🔒 관리자가 아니면 연차 설정 필드는 보내지 않는다(규칙이 거부해 저장 전체가 실패하지 않게)
+            if(!_canEditClinicSched()){ delete data.annualLeave; delete data.annualLeaveByCycle; delete data.usedLeave; }
             if(staffId){ data.staffId=staffId; }
             if(email){ data.email=email; }
             if(needNewAuth){ data.mustChangePassword=true; }
@@ -16082,7 +16108,9 @@
                     <button onclick="_staffCalDayClick('${dateStr}')" style="background:none;border:none;color:#9ca3af;font-size:1rem;cursor:pointer">✕</button>
                 </div>
                 <div style="font-size:.78rem;color:#374151;margin-bottom:.45rem">진료일정: ${schedLine}</div>`;
-            if(isSun && !isClosed){
+            if(!_canEditClinicSched()){
+                h+=`<div style="font-size:.72rem;color:#6b7280;margin-bottom:.45rem">🔒 병원 자체휴무 지정·해제는 관리자(bizAdmins·adminHigh)만 할 수 있습니다.</div>`;
+            }else if(isSun && !isClosed){
                 h+=`<div style="font-size:.72rem;color:#6b7280;margin-bottom:.45rem">일요일은 정기휴무라 자체휴무(연차 차감)로 지정할 수 없습니다.</div>`;
             }else{
                 h+=`<button onclick="_staffToggleClinicClosed('${dateStr}')" style="width:100%;padding:.5rem;border-radius:var(--r-sm);font-size:.82rem;font-weight:700;cursor:pointer;${isClosed?'background:#fff;border:1px solid #1f2937;color:#1f2937':'background:#1f2937;border:1px solid #1f2937;color:#fff'}">
@@ -16103,6 +16131,7 @@
         //   지정 시 {date, type:'closed', label, updatedAt, updatedBy} (note 등 기존 필드는 merge 로 유지)
         async function _staffToggleClinicClosed(dateStr){
             if(!dateStr) return;
+            if(!_canEditClinicSched()){ alert(CLINIC_SCHED_LOCK_MSG); return; }
             const cur=_clinicSched[dateStr];
             const by=currentUser?.name||currentUser?.id||'admin';
             try{

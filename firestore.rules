@@ -30,6 +30,16 @@ service cloud.firestore {
         && (inSettingsList('bizAdmins') || inSettingsList('adminHigh') || inSettingsList('snsAccess'));
     }
 
+    // 🏥 진료일정·연차 기준값 관리자 — bizAdmins(isAdmin) ∪ adminHigh(대표원장급)
+    //    병원 자체휴무(clinicSchedule type 'closed')와 직원 연차 설정(annualLeave·annualLeaveByCycle·usedLeave)은
+    //    전 직원 연차 계산의 기준값이라 관리자만 바꾼다. 대표원장 계정이 adminHigh 에만 있을 수 있어 둘 다 본다.
+    //    통합앱 화면(staff.html _canEditClinicSched)도 같은 기준(isBizAdmin || isAdminHigh)으로 숨긴다.
+    function isLeaveAdmin() {
+      return signedIn() && (isAdmin() || inSettingsList('adminHigh'));
+    }
+    // 직원 문서에서 관리자만 바꿀 수 있는 연차 필드
+    function leaveKeys() { return ['annualLeave', 'annualLeaveByCycle', 'usedLeave']; }
+
     // ══════════════════════════════════════════════════════════════════
     //  💵 수가표2 — 편집(editor) · 게시(publisher) 화이트리스트
     //  · fee_access/main 문서의 editors / publishers 배열에 등록된 이메일만 허용
@@ -150,7 +160,16 @@ service cloud.firestore {
     match /injectionMixes/{id}                  { allow read, write: if signedIn(); }
 
     // ── 인사·근태·급여 ──
-    match /employees/{id}                      { allow read, write: if signedIn(); }
+    // employees: 읽기·일반 쓰기는 로그인 직원 그대로(본인 mustChangePassword 해제 등).
+    //   연차 필드(leaveKeys)를 만들거나 바꾸는 쓰기와 문서 삭제(삭제 후 재생성으로 연차 초기화 우회 방지)는 관리자만.
+    match /employees/{id} {
+      allow read: if signedIn();
+      allow create: if isLeaveAdmin()
+        || (signedIn() && !request.resource.data.keys().hasAny(leaveKeys()));
+      allow update: if isLeaveAdmin()
+        || (signedIn() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(leaveKeys()));
+      allow delete: if isLeaveAdmin();
+    }
     match /attendance/{id}                     { allow read, write: if signedIn(); }
     match /leaveRequests/{id}                  { allow read, write: if signedIn(); }
     match /lunchOT/{id}                         { allow read, write: if signedIn(); }
@@ -195,7 +214,11 @@ service cloud.firestore {
 
     // ── 공지·교육/인계·상담 트리·설정·관리자 ──
     match /notices/{id}                         { allow read, write: if signedIn(); }
-    match /clinicSchedule/{id}                  { allow read, write: if signedIn(); }  // 병원 진료일정(공휴일·자체휴무·대체진료), 문서ID=YYYY-MM-DD
+    // 병원 진료일정(공휴일·자체휴무·대체진료·진료일), 문서ID=YYYY-MM-DD — 직원은 읽기만, 지정·해제는 관리자만
+    match /clinicSchedule/{id} {
+      allow read: if signedIn();
+      allow create, update, delete: if isLeaveAdmin();
+    }
     match /handovers/{id}                       { allow read, write: if signedIn(); }
     match /consultTreeBackups/{id}              { allow read, write: if signedIn(); }
 
