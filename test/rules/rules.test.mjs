@@ -41,6 +41,10 @@ await testEnv.withSecurityRulesDisabled(async ctx => {
         editors: ['alice@lumi.test'],
         publishers: ['bob@lumi.test'],
     });
+    // 2026-12-16 ~ signedIn() 은 직원 명단(settings/employees)에 있어야 통과 — 테스트 계정 등록
+    await db.collection('settings').doc('employees').set({
+        emails: ['alice@lumi.test', 'bob@lumi.test', 'carol@lumi.test', 'owner@lumi.test'],
+    });
     await db.collection('settings').doc('bizAdmins').set({
         emails: ['owner@lumi.test'],
     });
