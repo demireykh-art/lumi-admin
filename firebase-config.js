@@ -458,6 +458,7 @@ async function loadAllData(){
             loadEmployees(),loadRevenueData(),loadSalesDetailData(),
             loadExpenses(),loadAttendance(),loadIncentiveItems(),
             loadIncentiveRecords(),loadLeaveRequests(),loadLunchOT(),
+            typeof loadClinicClosedDays==='function'?loadClinicClosedDays():Promise.resolve(),
             typeof loadAuditRecords==='function'?loadAuditRecords():Promise.resolve(),
             typeof loadPurchaseRequests==='function'?loadPurchaseRequests():Promise.resolve(),
             loadMealAllRecords(),

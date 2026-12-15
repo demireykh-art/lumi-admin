@@ -715,13 +715,14 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group">
-                        <label class="form-label">연차 (법정 자동계산: <span id="autoAnnualLeave">0</span>일)</label>
-                        <input type="number" class="form-input" id="empAnnualLeave" placeholder="미입력시 자동계산">
-                        <p style="font-size:.75rem;color:var(--text-muted);margin-top:.25rem">개별 설정 시 입력, 비우면 법정 기준 자동</p>
+                        <label class="form-label">이번 주기 부여일수 (비우면 법정 자동: <span id="autoAnnualLeave">0</span>일)</label>
+                        <input type="number" class="form-input" id="empAnnualLeave" min="0" step="0.5" placeholder="비우면 법정 자동">
+                        <p style="font-size:.75rem;color:var(--text-muted);margin-top:.25rem">입사일 기준 <b>지금 주기에만</b> 적용됩니다. 다음 입사기념일부터는 다시 법정 일수로 계산되고, 병원 자체휴무일은 사용 연차에 자동으로 더해집니다.</p>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">사용 연차</label>
+                        <label class="form-label">사용 연차 (수동 보정)</label>
                         <input type="number" class="form-input" id="empUsedLeave" value="0" min="0">
+                        <p style="font-size:.75rem;color:var(--text-muted);margin-top:.25rem">앱 밖에서 쓴 연차만 입력 (자체휴무는 자동 반영되니 넣지 마세요)</p>
                     </div>
                 </div>
                 <div class="form-row">
@@ -1067,7 +1068,8 @@
     <script src="expense-categories.js"></script>
     <script src="card-statements.js"></script>
     <script src="expense.js"></script>
-    <script src="hr-attendance.js?v=20260825a"></script>
+    <script src="annual-leave-core.js?v=20261215a"></script>
+    <script src="hr-attendance.js?v=20261215a"></script>
     <script src="inventory.js?v=20260823a"></script>
     <script src="product-rating.js?v=20260811a"></script>
     <script src="finance.js"></script>

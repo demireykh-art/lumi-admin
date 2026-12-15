@@ -21,9 +21,10 @@ function renderEmployees(){
     }
     document.getElementById('employeeTable').innerHTML=employees.map(e=>{
         // 연차 계산
-        const totalLeave=e.annualLeave||calculateLegalAnnualLeave(e.joinDate);
-        const usedLeave=getUsedLeave(e.id);
-        const remainLeave=Math.max(0,totalLeave-usedLeave);
+        const _ls=annualLeaveStatus(e.id);
+        const totalLeave=_ls.total;
+        const usedLeave=_ls.used;
+        const remainLeave=Math.max(0,_ls.remain);
         const leavePercent=totalLeave>0?Math.round((usedLeave/totalLeave)*100):0;
         const leaveBarClass=leavePercent>80?'warning':'';
         
@@ -51,88 +52,53 @@ function renderEmployees(){
     }).join('')||'<tr><td colspan="10" class="text-center">등록된 직원 없음</td></tr>';
 }
 
-// ── 입사일 주기 연차 계산 (관리자앱) — 통합앱 _annualCycle 과 동일 규칙 ──
-//   모든 기준 = 입사일. 주기=[입사기념일, 다음기념일). 1년미만 T=11, 1년이상 T=min(15+floor((k-1)/2),25).
-//   주기별 (이월+사용)−T 초과분(끌어쓰기)을 다음 주기로 이월. days:[{dt,w}] 승인+대기, 오프 제외, 반차 0.5.
-//   반환: {T, carryIn:이월+수동사용, cycleStart, cycleIndex, earnedUnder1yr:발생분(1년미만만)}
-function _hrAnnualCycle(joinDate, days, manualUsed){
-    const manual=Number(manualUsed)||0;
-    if(!joinDate){ return {T:15, carryIn:manual, cycleStart:'0000-01-01', cycleIndex:0, earnedUnder1yr:null}; }
-    const jd=new Date(joinDate), now=new Date();
-    const anchor=(k)=> new Date(jd.getFullYear()+k, jd.getMonth(), jd.getDate());
-    let K=0; while(anchor(K+1)<=now) K++;
-    const Tof=(k)=> k===0 ? 11 : Math.min(15+Math.floor((k-1)/2), 25);
-    const ymd=(d)=> d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-    let carry=0;
-    for(let k=0;k<K;k++){
-        const s=ymd(anchor(k)), e=ymd(anchor(k+1));
-        let used=0; (days||[]).forEach(x=>{ if(x.dt>=s && x.dt<e) used+=x.w; });
-        carry=Math.max(0, carry+used-Tof(k));
-    }
-    let earned=null;
-    if(K===0){ const months=Math.floor(Math.floor((now-jd)/86400000)/30); earned=Math.min(Math.max(0,months),11); }
-    return {T:Tof(K), carryIn:carry+manual, cycleStart:ymd(anchor(K)), cycleIndex:K, earnedUnder1yr:earned};
+// ── 입사일 주기 연차 계산 (관리자앱) — 규칙은 annual-leave-core.js(AnnualLeaveCore) 하나에만 있다 ──
+//   통합앱 staff.html 도 같은 모듈을 쓰므로 두 앱의 총·사용·잔여·배지가 항상 같다.
+//   · 주기=[입사기념일, 다음기념일). 1년미만 T=11, 1년이상 T=min(15+floor((k-1)/2),25). 초과분 이월.
+//   · 사용 = 개인 신청(승인+대기, 오프 제외, 반차 0.5, dateStatuses 우선) + 병원 자체휴무(clinicSchedule type 'closed')
+//     (개인 연차와 겹친 날·입사 전·퇴사 후·테스트 계정 제외, 하루 상한 1일). leaveRequests 에는 쓰지 않는다.
+//   · 부여일수 = annualLeaveByCycle[주기] → (예전 단일 annualLeave 는 도입 시점 주기에만) → 법정.
+let clinicClosedDays=[];   // 병원 자체휴무 날짜 ['YYYY-MM-DD'] — clinicSchedule(type:'closed')에서 읽음
+async function loadClinicClosedDays(){
+    try{
+        const s=await db.collection('clinicSchedule').get();
+        clinicClosedDays=AnnualLeaveCore.closedDatesFrom(s.docs.map(d=>({id:d.id,...d.data()})));
+    }catch(e){ console.error('Load clinicSchedule:',e); clinicClosedDays=[]; }
 }
-// 직원의 연차 차감대상 날짜들 (승인+대기, 오프 제외, per-date 상태 반영, 반차 0.5)
+function _hrEmp(employeeId){ return employees.find(e=>e.id===employeeId)||{id:employeeId}; }
+function _hrEmpLeaves(employeeId){ return leaveRequests.filter(r=>r.employeeId===employeeId); }
+// (호환) 직원의 차감 대상 날짜 [{dt,w,closure}] — 개인 신청 + 자체휴무, 날짜별 상한 1일
 function _hrLeaveDays(employeeId){
-    const days=[];
-    leaveRequests.filter(r=>r.employeeId===employeeId&&r.type!=='오프').forEach(r=>{
-        const w=(r.type&&r.type.includes('반차'))?0.5:1;
-        (r.dates||[]).forEach(d=>{
-            const st=getLeaveDateStatus(r,d);
-            if(st==='approved'||st==='pending') days.push({dt:String(d), w});
-        });
-    });
-    return days;
+    return AnnualLeaveCore.effectiveDays(_hrEmp(employeeId), _hrEmpLeaves(employeeId), clinicClosedDays);
 }
-// 직원의 사용 연차 계산 (입사일 주기 기준: 이월 초과분 + 현재 주기 사용, per-date 상태 반영)
-function getUsedLeave(employeeId){
-    const emp=employees.find(e=>e.id===employeeId);
-    const days=_hrLeaveDays(employeeId);
-    const cyc=_hrAnnualCycle(emp&&emp.joinDate, days, emp&&emp.usedLeave);
-    let used=cyc.carryIn;
-    days.forEach(x=>{ if(x.dt>=cyc.cycleStart) used+=x.w; });
-    return Math.round(used*10)/10;
-}
+// 직원의 사용 연차 (오늘 주기: 이월 초과분 + 수동사용 + 이 주기 사용)
+function getUsedLeave(employeeId){ return annualLeaveStatus(employeeId).used; }
 
-// 연차 현황 {총, 사용} — 입사일 주기 기준(리셋+이월), 오프 제외, 반차 0.5, 관리자 수동사용(usedLeave) 포함 (통합앱과 동일 기준)
+// 연차 현황 {total, used, remain, closureUsed, cycleIndex, ...} — 통합앱 _annualStatusOf 와 같은 값
 function annualLeaveStatus(employeeId){
-    const emp=employees.find(e=>e.id===employeeId);
-    const days=_hrLeaveDays(employeeId);
-    const cyc=_hrAnnualCycle(emp&&emp.joinDate, days, emp&&emp.usedLeave);
-    const total=(emp&&emp.annualLeave)||cyc.T;
-    let used=cyc.carryIn;
-    days.forEach(x=>{ if(x.dt>=cyc.cycleStart) used+=x.w; });
-    return {total, used:Math.round(used*10)/10};
+    return AnnualLeaveCore.status(_hrEmp(employeeId), _hrEmpLeaves(employeeId), clinicClosedDays);
 }
 function annualLeaveBadge(employeeId){
     const s=annualLeaveStatus(employeeId);
     const over=s.used>s.total;
-    const rem=Math.max(0,s.total-s.used);
-    return `<span title="총 ${s.total} · 사용 ${s.used} · 잔여 ${rem}" style="font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:8px;margin-left:6px;${over?'background:#fee2e2;color:#991b1b':'background:#e0e7ff;color:#3730a3'}">연차 ${s.total}-${s.used} · 잔여 ${rem}</span>`;
+    const rem=Math.max(0,s.remain);
+    const clo=s.closureUsed?` (자체휴무 ${s.closureUsed} 포함)`:'';
+    return `<span title="총 ${s.total} · 사용 ${s.used}${clo} · 잔여 ${rem}" style="font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:8px;margin-left:6px;${over?'background:#fee2e2;color:#991b1b':'background:#e0e7ff;color:#3730a3'}">연차 ${s.total}-${s.used} · 잔여 ${rem}</span>`;
 }
-// 해당 날짜까지의 누적 사용일수(날짜순) — 입사일 주기 기준(이월 초과분+수동사용을 기준점으로, 현재 주기 날짜만 누적)
+// 해당 날짜까지의 누적 사용일수 — 그 날짜가 속한 입사 주기 기준(그 주기의 시작·이월부터 날짜순 누적)
 function annualLeaveSeqThrough(employeeId, uptoDate){
-    const emp=employees.find(e=>e.id===employeeId);
-    const days=_hrLeaveDays(employeeId);
-    const cyc=_hrAnnualCycle(emp&&emp.joinDate, days, emp&&emp.usedLeave);
-    const cs=cyc.cycleStart;
-    let cum=cyc.carryIn;
-    days.forEach(x=>{ if(x.dt>=cs && x.dt<=uptoDate) cum+=x.w; });
-    return cum;
+    return AnnualLeaveCore.seqThrough(_hrEmp(employeeId), _hrEmpLeaves(employeeId), clinicClosedDays, uptoDate).through;
 }
-// 신청(날짜) 행용 연차 순번 배지 (날짜순 누적) — 취소 시 자동 재정렬
+// 신청(날짜) 행용 연차 순번 배지 (날짜순 누적) — 취소 시 자동 재정렬. 그 날짜가 속한 주기의 부여·이월 기준.
 function annualLeaveSeqBadge(r, date){
-    const emp=employees.find(e=>e.id===r.employeeId);
-    const total=(emp&&emp.annualLeave)||calculateLegalAnnualLeave(emp&&emp.joinDate);
     if(r.type==='오프') return `<span style="font-size:.7rem;font-weight:600;padding:1px 7px;border-radius:8px;margin-left:6px;background:#f3f4f6;color:#6b7280">오프·미차감</span>`;
-    const through=annualLeaveSeqThrough(r.employeeId, date);
-    if(through>total){
-        const overN=Math.round((through-total)*10)/10; // 부여 연차 초과분 (다음 연차에서 차감)
-        return `<span title="부여 연차 ${total} 초과 · 누적 ${through} · 다음 연차에서 차감" style="font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:8px;margin-left:6px;background:#fee2e2;color:#991b1b">연차 초과 -${overN}</span>`;
+    const b=AnnualLeaveCore.seqBadgeInfo(_hrEmp(r.employeeId), _hrEmpLeaves(r.employeeId), clinicClosedDays, r, date);
+    if(b.kind!=='over'&&b.kind!=='ok') return '';
+    const cyc=`${b.cycleIndex+1}년차(${b.cycleStart}~)`;
+    if(b.kind==='over'){
+        return `<span title="${cyc} 부여 연차 ${b.total} 초과 · 누적 ${b.through} · 다음 연차에서 차감" style="font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:8px;margin-left:6px;background:#fee2e2;color:#991b1b">연차 초과 -${b.over}</span>`;
     }
-    const rem=total-through;
-    return `<span title="연차 총 ${total} · 이 날짜까지 누적 ${through} · 잔여 ${rem}" style="font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:8px;margin-left:6px;background:#e0e7ff;color:#3730a3">연차 ${total}-${through} · 잔여 ${rem}</span>`;
+    return `<span title="${cyc} 연차 총 ${b.total} · 이 날짜까지 누적 ${b.through} · 잔여 ${b.remain}" style="font-size:.7rem;font-weight:700;padding:1px 7px;border-radius:8px;margin-left:6px;background:#e0e7ff;color:#3730a3">연차 ${b.total}-${b.through} · 잔여 ${b.remain}</span>`;
 }
 
 // 특정 날짜의 승인 상태 반환 (dateStatuses 우선, 없으면 전체 status)
@@ -866,7 +832,7 @@ function openEmployeeModal(id=null){
             document.getElementById('empStatus').value=emp.status||'active';
             document.getElementById('empResignDate').value=emp.resignDate||'';
             toggleResignDateField();
-            document.getElementById('empAnnualLeave').value=emp.annualLeave||'';
+            document.getElementById('empAnnualLeave').value=AnnualLeaveCore.grantInputValue(emp); // 이번 주기 부여일수(비우면 법정)
             document.getElementById('empUsedLeave').value=emp.usedLeave||0;
             document.getElementById('empMealLimit').value=emp.mealLimit||'';
             document.getElementById('empMealDaily').value=emp.mealDaily||'';
@@ -881,8 +847,7 @@ function openEmployeeModal(id=null){
             document.getElementById('empPersonalSalesSource').value=emp.personalSalesSource||'manual';
             document.getElementById('empId').value=emp.id;
             // 법정 연차 자동계산 표시
-            const autoLeave=calculateLegalAnnualLeave(emp.joinDate);
-            document.getElementById('autoAnnualLeave').textContent=autoLeave;
+            document.getElementById('autoAnnualLeave').textContent=_hrCycleLegalLabel(emp.joinDate);
             // 탭 선택 복원
             if(emp.visibleTabs&&emp.visibleTabs.length>0){
                 // 명시적으로 저장된 탭이 있으면, 먼저 모두 해제 후 저장된 것만 체크
@@ -919,10 +884,15 @@ function calculateLegalAnnualLeave(joinDate){
     }
 }
 
+// 직원 수정 화면 안내: 이번 입사 주기의 법정 부여일수 (예: "2년차 15")
+function _hrCycleLegalLabel(joinDate){
+    if(!joinDate) return '15';
+    const k=Math.max(0,AnnualLeaveCore.cycleIndexOf(joinDate,new Date()));
+    return (k+1)+'년차 '+AnnualLeaveCore.legalT(k);
+}
 // 입사일 변경 시 법정 연차 자동계산
 document.getElementById('empJoinDate')?.addEventListener('change',function(){
-    const autoLeave=calculateLegalAnnualLeave(this.value);
-    document.getElementById('autoAnnualLeave').textContent=autoLeave;
+    document.getElementById('autoAnnualLeave').textContent=_hrCycleLegalLabel(this.value);
 });
 
 // 연봉 입력 시 시급 자동 계산 (연봉 ÷ 2508시간)
@@ -1007,8 +977,8 @@ async function saveEmployee(){
     }
     
     const salary=parseInt(document.getElementById('empSalary').value)||0;
-    const annualLeaveInput=document.getElementById('empAnnualLeave').value;
-    const annualLeave=annualLeaveInput?parseInt(annualLeaveInput):null; // null이면 자동계산 사용
+    // 이번 주기 부여일수 — 이 주기만 덮어쓴다(annualLeaveByCycle). 비우면 법정 자동. 예전 단일 annualLeave 는 원래 주기로 옮겨 보존.
+    const _grant=AnnualLeaveCore.grantPatch(existingEmp, joinDate, document.getElementById('empAnnualLeave').value);
     const usedLeave=parseInt(document.getElementById('empUsedLeave').value)||0;
     
     // 탭 선택 수집
@@ -1039,7 +1009,8 @@ async function saveEmployee(){
         birthday:document.getElementById('empBirthday').value,
         status:document.getElementById('empStatus').value,
         resignDate:document.getElementById('empResignDate').value||'',
-        annualLeave:annualLeave,
+        annualLeave:_grant.annualLeave,
+        annualLeaveByCycle:_grant.annualLeaveByCycle,
         usedLeave:usedLeave,
         mealLimit:parseInt(document.getElementById('empMealLimit').value)||0,   // 0 = 정책 기본값 사용
         mealDaily:parseInt(document.getElementById('empMealDaily').value)||0,
@@ -1518,9 +1489,10 @@ function renderLeaveStatus(){
     const roleLabels={doctor:'원장',nurse:'간호사',coordinator:'코디네이터',marketing:'마케팅',manager:'실장',esthetician:'피부관리사'};
     
     container.innerHTML = employees.filter(e=>e.status==='active').map(emp => {
-        const totalLeave = emp.annualLeave || calculateLegalAnnualLeave(emp.joinDate);
-        const usedLeave = getUsedLeave(emp.id);
-        const remainLeave = Math.max(0, totalLeave - usedLeave);
+        const _ls = annualLeaveStatus(emp.id);
+        const totalLeave = _ls.total;
+        const usedLeave = _ls.used;
+        const remainLeave = Math.max(0, _ls.remain);
         
         // 사용 내역 요약
         const usedDates = leaveRequests
