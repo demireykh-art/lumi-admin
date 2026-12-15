@@ -1,0 +1,134 @@
+/* ===========================================================
+   crm-tab.js — 통합앱 「💬 상담 CRM」 탭 (lumi-crm 임베드 · 3-3)
+   -----------------------------------------------------------
+   · lumi-crm(별도 배포 웹앱, 저장소 ~/lumi/lumi-crm)의 /inquiries(070 AI 접수) 또는 /(통합 수신함)를
+     iframe 으로 연다. 다시 로그인하지 않도록, 이미 로그인한 통합앱 계정의 Firebase ID 토큰을
+     postMessage 로 넘긴다 (lumi-crm AuthGate.tsx 와 짝: 'lumi-crm:need-token' → 'lumi-crm:id-token').
+   · 토큰은 "고정된 CRM 출처 + 우리가 띄운 iframe" 에만 보낸다. '*' 로 보내지 않는다.
+   · CRM_ORIGIN 이 비어 있으면(배포 주소 미정) 홈 버튼·상담 화면 버튼을 숨긴다 → 이 파일이 먼저 배포돼도 화면 변화 없음.
+   · 권한: 버튼 노출은 상담 차팅과 같은 조건(_chartVisible = 개인계정 ∥ 관리자). 실제 권한은 lumi-crm 서버가
+     settings/* 화이트리스트로 다시 판정한다(화면 숨김은 편의일 뿐).
+   · Node 단위 테스트: test/crm/crm-tab.test.mjs (순수 로직만 — CrmTab.lib)
+   =========================================================== */
+(function (root, factory) {
+  'use strict';
+  var api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;   // Node 테스트
+  if (root) root.CrmTab = api;                                              // 브라우저
+})(typeof window !== 'undefined' ? window : null, function (root) {
+  'use strict';
+
+  // ── 설정 ────────────────────────────────────────────────────────────
+  // lumi-crm 배포 주소 (예: 'https://crm.lumiclinic.co.kr'). 원장님 승인·배포 후 이 한 줄만 채운다. (DEPLOY.md §4)
+  var CRM_ORIGIN_DEFAULT = '';
+
+  // 개발·프리뷰 확인용 덮어쓰기: localStorage.lumiCrmOrigin — 아래 형태만 허용(토큰이 엉뚱한 곳으로 가지 않게)
+  var ALLOWED_ORIGIN_RE = /^(https:\/\/([a-z0-9-]+\.)*lumiclinic\.co\.kr|https:\/\/lumi-crm[a-z0-9-]*\.vercel\.app|https:\/\/lumi-crm-[a-z0-9-]+\.a\.run\.app|http:\/\/(localhost|127\.0\.0\.1):\d{2,5})$/;
+
+  var VIEWS = {
+    inquiries: { path: '/inquiries', title: '📞 070 AI 접수' },
+    inbox: { path: '/', title: '💬 통합 상담 수신함' }
+  };
+
+  // ── 순수 로직 (테스트 대상) ─────────────────────────────────────────
+  function normalizeOrigin(s) {
+    if (typeof s !== 'string') return '';
+    var t = s.trim().replace(/\/+$/, '');
+    return ALLOWED_ORIGIN_RE.test(t) ? t : '';
+  }
+  function resolveOrigin(defaultOrigin, override) {
+    return normalizeOrigin(override || '') || normalizeOrigin(defaultOrigin || '');
+  }
+  function frameUrl(origin, view) {
+    if (!origin) return '';
+    var v = VIEWS[view] || VIEWS.inquiries;
+    return origin + v.path + '?embed=1';
+  }
+  /** 토큰을 보내도 되는 요청인가: 출처 일치 + 우리 iframe 이 보낸 것 + 약속된 타입 */
+  function shouldAnswer(evt, origin, frameWindow) {
+    return !!(evt && origin && evt.origin === origin
+      && frameWindow && evt.source === frameWindow
+      && evt.data && evt.data.type === 'lumi-crm:need-token');
+  }
+  function canSee(user, isBizAdmin, isAdminHigh) {
+    if (!user) return false;
+    return user.role !== 'shared' || !!isBizAdmin || !!isAdminHigh;
+  }
+
+  var lib = {
+    ALLOWED_ORIGIN_RE: ALLOWED_ORIGIN_RE,
+    VIEWS: VIEWS,
+    normalizeOrigin: normalizeOrigin,
+    resolveOrigin: resolveOrigin,
+    frameUrl: frameUrl,
+    shouldAnswer: shouldAnswer,
+    canSee: canSee
+  };
+
+  // ── 브라우저 ───────────────────────────────────────────────────────
+  function $(id) { return root && root.document ? root.document.getElementById(id) : null; }
+  function origin() {
+    var o = '';
+    try { o = root.localStorage.getItem('lumiCrmOrigin') || ''; } catch (_) {}
+    return resolveOrigin(CRM_ORIGIN_DEFAULT, o);
+  }
+  var currentView = 'inquiries';
+  var listening = false;
+
+  function onMessage(e) {
+    var f = $('crmFrame');
+    var o = origin();
+    if (!shouldAnswer(e, o, f && f.contentWindow)) return;
+    var u = root.firebase && root.firebase.auth && root.firebase.auth().currentUser;
+    if (!u) return;
+    u.getIdToken().then(function (t) {
+      if (t && f.contentWindow) f.contentWindow.postMessage({ type: 'lumi-crm:id-token', token: t }, o); // 대상 출처 고정
+    }).catch(function () {});
+  }
+
+  /** 홈·상담 화면의 CRM 버튼 노출 (staff.html 로그인 후 호출) */
+  function syncButtons(visible) {
+    var show = !!visible && !!origin();
+    ['topHomeCrmBtn', 'consultCrmBtn'].forEach(function (id) {
+      var b = $(id);
+      if (b) b.style.display = show ? (id === 'topHomeCrmBtn' ? 'flex' : '') : 'none';
+    });
+  }
+
+  /** showTop('crm') 진입 시 — iframe 주소 지정(처음 한 번) */
+  function open(view) {
+    if (view) currentView = VIEWS[view] ? view : 'inquiries';
+    var o = origin();
+    var body = $('crmEmpty'), f = $('crmFrame'), title = $('crmTitle');
+    if (title) title.textContent = VIEWS[currentView].title;
+    if (!o) {
+      if (body) body.style.display = '';
+      if (f) f.style.display = 'none';
+      return;
+    }
+    if (body) body.style.display = 'none';
+    if (!listening && root.addEventListener) { root.addEventListener('message', onMessage); listening = true; }
+    if (f) {
+      f.style.display = '';
+      var url = frameUrl(o, currentView);
+      if (f.getAttribute('src') !== url) f.setAttribute('src', url);
+    }
+  }
+  function switchView() { open(currentView === 'inquiries' ? 'inbox' : 'inquiries'); }
+  /** B안 — 새 창(로그인 한 번 더). iframe 이 막히는 환경(사파리 서드파티 쿠키 등) 대비 */
+  function openWindow() {
+    var o = origin();
+    if (o) root.open(frameUrl(o, currentView).replace('?embed=1', ''), '_blank', 'noopener');
+  }
+  function reload() { var f = $('crmFrame'); if (f && f.getAttribute('src')) f.setAttribute('src', f.getAttribute('src')); }
+
+  return {
+    lib: lib,
+    origin: origin,
+    syncButtons: syncButtons,
+    open: open,
+    switchView: switchView,
+    openWindow: openWindow,
+    reload: reload
+  };
+});

@@ -148,3 +148,15 @@
   (기본 dry-run, `--service-account=... --apply` 일 때만 쓰기, 다른 type 지정일은 건너뛰고 보고).
 - 현황(총/사용/잔여)은 **오늘 주기 안의 날짜만** 센다. 신청 배지(승인·대기 탭, 직원 본인 신청 내역)는
   **그 신청 날짜가 속한 주기**의 부여·이월 기준으로 계산한다.
+
+## 💬 상담 CRM 탭 (lumi-crm 임베드, 2026-12-16 · 브랜치 `claude/crm-consult-tab`)
+
+- 위치: 홈 → `상담 CRM`(`topHomeCrmBtn`) 또는 상담 화면 우상단 `💬 CRM` → `tab-crm`(`showTop('crm')`).
+- 코드: **`crm-tab.js`** (iframe·토큰 전달·노출 조건) — `staff.html` 은 마운트 지점·버튼·라우터 두 줄만.
+- 화면 본체는 별도 앱 **lumi-crm**(`~/lumi/lumi-crm`, 배포는 그쪽 `DEPLOY.md`). `/inquiries`(070 AI 접수) ⇄ `/`(통합 수신함).
+- 로그인: 통합앱 Firebase ID 토큰을 postMessage 로 넘김(`lumi-crm:need-token` → `lumi-crm:id-token`).
+  `crm-tab.js` 의 `CRM_ORIGIN_DEFAULT` 와 정확히 같은 출처 + 우리가 띄운 iframe 에만 응답한다. **비어 있으면 버튼이 안 보인다**(배포 주소 확정 후 한 줄 수정).
+  프리뷰 확인: 브라우저 콘솔에서 `localStorage.lumiCrmOrigin='http://localhost:3000'` (허용 형태만 — `ALLOWED_ORIGIN_RE`).
+- 노출 대상: `_chartVisible` 과 같음(개인계정 ∥ 관리자). 실제 권한은 lumi-crm 서버가 `settings/*` 로 다시 판정 (`settings/crmAccess` = 공용계정 개별 허용).
+- 규칙: `firestore.rules` 의 `💬 lumi-crm` 블록 — `inquiries`·`callLogs` 읽기 전용, 원문(private) 관리자만, `crmInquiryStates`(+`notes` append-only).
+- 테스트: `node --test test/crm` · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/crm.rules.test.mjs"`
