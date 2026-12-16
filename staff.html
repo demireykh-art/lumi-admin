@@ -5895,8 +5895,11 @@
         
         async function loadTeamBirthdays(){
             try{
-                const s=await db.collection('employees').where('status','==','active').get();
+                // 기존 직원 문서는 status 필드가 비어 있어 where('status','==','active')에 안 잡힌다.
+                // 전체를 받아 클라이언트에서 재직자(status 없음/active, 퇴사일 미경과)만 거른다.
+                const s=await db.collection('employees').get();
                 teamBirthdays=s.docs.map(d=>({id:d.id,...d.data()}))
+                    .filter(e=>(!e.status || e.status==='active') && !_seIsRetired(e))
                     .filter(e=>!e.isTestAccount && !isTestAccount(e.id))
                     .map(e=>{
                         const m=/^\d{4}-(\d{2})-(\d{2})$/.exec(String(e.birthday||'').trim());
