@@ -20,7 +20,7 @@
 
   // ── 설정 ────────────────────────────────────────────────────────────
   // lumi-crm 배포 주소 (예: 'https://crm.lumiclinic.co.kr'). 원장님 승인·배포 후 이 한 줄만 채운다. (DEPLOY.md §4)
-  var CRM_ORIGIN_DEFAULT = '';
+  var CRM_ORIGIN_DEFAULT = 'https://lumi-crm-hhgndwbdja-du.a.run.app'; // 2026-12-16 Cloud Run 배포(실발송 꺼짐). 도메인 매핑 후 crm.lumiclinic.co.kr 로 교체
 
   // 개발·프리뷰 확인용 덮어쓰기: localStorage.lumiCrmOrigin — 아래 형태만 허용(토큰이 엉뚱한 곳으로 가지 않게)
   var ALLOWED_ORIGIN_RE = /^(https:\/\/([a-z0-9-]+\.)*lumiclinic\.co\.kr|https:\/\/lumi-crm[a-z0-9-]*\.vercel\.app|https:\/\/lumi-crm-[a-z0-9-]+\.a\.run\.app|http:\/\/(localhost|127\.0\.0\.1):\d{2,5})$/;
