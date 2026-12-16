@@ -226,6 +226,7 @@
         .tl-cal-evt.approved{background:#c8e6c9;color:#2e7d32}
         .tl-cal-evt.pending{background:#fff9c4;color:#f57f17}
         .tl-cal-evt.me{font-weight:700}
+        .tl-cal-evt.bday{background:#fce7f3;color:#be185d}
 
         /* ── 공지 달력 (진료일정 + 연차 + 공지) ── */
         .nc-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
@@ -5890,8 +5891,22 @@
         }
         
         let teamLeaveData=[];
+        let teamBirthdays=[]; // 팀 연차 달력 🎂 — 재직 직원 생일(월·일만, 연도는 표시 안 함)
+        
+        async function loadTeamBirthdays(){
+            try{
+                const s=await db.collection('employees').where('status','==','active').get();
+                teamBirthdays=s.docs.map(d=>({id:d.id,...d.data()}))
+                    .filter(e=>!e.isTestAccount && !isTestAccount(e.id))
+                    .map(e=>{
+                        const m=/^\d{4}-(\d{2})-(\d{2})$/.exec(String(e.birthday||'').trim());
+                        return m?{id:e.id,name:e.name||e.id,mm:+m[1],dd:+m[2]}:null;
+                    }).filter(Boolean);
+            }catch(e){ console.warn('생일 로드 오류:',e); teamBirthdays=[]; }
+        }
         
         async function loadTeamLeave(){
+            loadTeamBirthdays().then(()=>{ try{ renderTeamLeave(); }catch(_){} });
             try{
                 // 모든 직원의 승인된+대기중 연차 로드
                 const snap=await db.collection('leaveRequests')
@@ -6007,6 +6022,17 @@
                 });
             });
             
+            // 🎂 생일 → 날짜별 맵 (2/29 생일은 평년엔 2/28 에 표시)
+            const bdayMap={};
+            const isLeap=(year%4===0&&year%100!==0)||year%400===0;
+            (teamBirthdays||[]).forEach(b=>{
+                if(b.mm!==month+1) return;
+                let dd=b.dd; if(b.mm===2&&dd===29&&!isLeap) dd=28;
+                if(dd>lastDate) return;
+                const k=`${year}-${String(month+1).padStart(2,'0')}-${String(dd).padStart(2,'0')}`;
+                (bdayMap[k]=bdayMap[k]||[]).push({name:b.name,isMe:b.id===currentUser?.id});
+            });
+            
             // 헤더 (일~토)
             const dayNames=['일','월','화','수','목','금','토'];
             let html='<div class="tl-cal">';
@@ -6034,7 +6060,9 @@
                 if(isSat) cls+=' sat';
                 
                 const events=leaveMap[dateStr]||[];
-                let evtHtml=events.slice(0,3).map(e=>{
+                const bdays=bdayMap[dateStr]||[];
+                let evtHtml=bdays.map(b=>`<div class="tl-cal-evt bday${b.isMe?' me':''}" title="${_esc(b.name)} 생일">🎂${_esc(b.name)}</div>`).join('');
+                evtHtml+=events.slice(0,3).map(e=>{
                     const eCls='tl-cal-evt '+(e.status==='approved'?'approved':'pending')+(e.isMe?' me':'');
                     return `<div class="${eCls}">${e.name}</div>`;
                 }).join('');
