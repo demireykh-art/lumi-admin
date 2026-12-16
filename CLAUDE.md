@@ -56,6 +56,31 @@
   - `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/survey.rules.test.mjs"`
     — 규칙(익명 제출 허용·형식 거부·원본 불변·직원 전용) 17케이스.
 
+## 📦 재고 — 대표명 · 실제 구매제품 (2026-12-16 ~ 재고 심화 1단계 1~3)
+
+- 품목(`inventory/{id}`) = **대표명**(`name`, 직원이 부르는 이름·재고/구매요청 기준) + `aliases[]`(별칭·동의어)
+  + `targetStock`(목표재고) + `substitutable`(대체 허용) + 기존 필드(카테고리·단위·안전재고·장소별 수량).
+- 구매제품 연결 = 같은 문서의 **`products[]`** (품목 1 : 구매제품 N). 항목: `id, productName(실제 제품명), spec, vendorId, vendorName,
+  purchaseLink, packQty(포장수량), packPrice(포장단가), unitPrice(=packPrice÷packQty 자동), isDefault, lastPurchaseDate, lastPurchasePrice`.
+  기본 제품(`isDefault`)이 바뀌면 `productHistory[]`(최근 50개)에 from/to 기록. **재고 수량은 대표명(품목 문서) 기준 하나**.
+- 기존 필드 `vendorId`·`purchaseLink` 는 **기본 구매제품의 거울**로 계속 채운다 → 입고·구매요청·엑셀 등 기존 화면 그대로 동작.
+  구매요청은 대표명(`name`)으로, 기본 제품명은 `productName` 으로 같이 남는다.
+- 로직은 **`inventory-products.js`**(`window.InvProducts`, 화면 없음): 검색(공백·괄호 무시 + 별칭 + 동의어 `SYNONYMS` + 실제제품명),
+  이관 계획 `planMigration`, 단가 이상치 `findPriceOutliers`, 목록 거래처 `vendorLabel`.
+  · 목록 거래처는 **수정 폼과 같은 기준(`vendorId`)** 으로 표시한다. 예전엔 마지막 입고기록(`priceHistory[0].vendorName`)을 써서
+    '단가 보정'으로 그 칸이 비면 폼엔 거래처가 있는데 목록엔 '거래처없음'이 떴다(장갑 S·리빌드 사례).
+  · 이관 전 품목은 기존 필드로 만든 가상 기본제품으로 표시되고, 수정 저장하거나 관리자 도구로 이관하면 `products[]` 가 생긴다.
+- 관리자 도구: 재고 홈 맨 아래 **🧾 구매제품 이관 · 데이터 점검** (bizAdmins·adminHigh 만 보임).
+  이관(이미 연결된 품목은 건너뜀 → 여러 번 눌러도 안전) + 검증 리포트(이관 건수·검색 '듀오덤/주사기/장갑 S'·거래처 표시·단가 이상치 목록) 복사.
+  **단가 값은 자동으로 바꾸지 않는다** (이상치는 목록만).
+- 단가 기준: 수정 화면에서 **기본 구매제품의 포장수량·포장단가를 바꾸면 그 값이 낱개 단가**(=포장단가÷포장수량)가 되어
+  `unitPrice`·`purchasePrice`·`purchaseQty` 에 반영된다(안 바꾸면 기존 '구매 정보' 칸 기준). 예: 장갑 S 100개/박스 7,260원 → 73원.
+- 🎁 증정품(`isFreeGift`): 가격 없이 들어오는 품목(덴써티 팁 구매 시 가스 등) — 단가 0 저장, 목록 '🎁 증정' 배지, 단가 이상치 점검 제외.
+  품목 메모(`memo`)는 수정 화면 아래 칸, 목록에 📝 로 표시.
+- ⚠️ 중요한 확인창은 `confirm()/prompt()` 대신 **`_uiConfirm`/`_uiPrompt`(화면 안 창)** 를 쓴다. iOS Safari 에서 '대화상자 차단'을
+  한 번 누르면 confirm 이 창 없이 false 를 돌려줘 저장이 조용히 멈추고(폼 안 닫힘) 단가 보정 버튼이 무반응이 된다(12/16 장갑 S 사례).
+- 테스트: `node --test "test/**/*.test.mjs"` (`test/inventory/`).
+
 ## 📣 SNS 탭 (관리자 전용) — 촬영 슬레이트
 
 - 위치: 통합앱 홈 → `관리` 섹션 → **SNS** (`tab-sns`, `showTop('sns')`).

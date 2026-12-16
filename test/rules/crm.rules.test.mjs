@@ -18,7 +18,8 @@ const testEnv = await initializeTestEnvironment({
 const EMP = 'emp@lumi.local', DESK = 'desk@lumi.local', DESK_OK = 'desk2@lumi.local', BOSS = 'boss@lumi.local', OUT = 'out@lumi.local';
 await testEnv.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
-  await setDoc(doc(db, 'settings/employees'), { emails: [EMP] });
+  // #255 병합 후 signedIn() 은 직원 명단 기준 — 관리자(BOSS)도 명단에 있어야 한다(운영 원장 계정은 고정 목록에 있음)
+  await setDoc(doc(db, 'settings/employees'), { emails: [EMP, BOSS] });
   await setDoc(doc(db, 'settings/staff'), { emails: [DESK, DESK_OK] });
   await setDoc(doc(db, 'settings/crmAccess'), { emails: [DESK_OK] });
   await setDoc(doc(db, 'settings/bizAdmins'), { emails: [BOSS] });

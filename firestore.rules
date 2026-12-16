@@ -1,6 +1,7 @@
 rules_version = '2';
 // 규칙 변경 시 main 푸시 → GitHub Actions(Deploy Firestore Rules)로 자동 배포됨.
 // (자동 배포 워크플로우 검증)
+// 2026-12-16: 규칙 원본은 이 파일 하나 (lumiclinic 저장소의 규칙 배포는 중단 — 두 곳에서 배포하면 서로 덮어씀).
 //
 // 2026-09-21: 수가표2 관련 6개 컬렉션 추가 — fee-schedule/docs/SCHEMA.md 참고
 //   fee_items / fee_categories / fee_settings / fee_audit / fee_public / fee_access
@@ -8,7 +9,26 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // 로그인한(직원) 사용자만 접근 — 비로그인/공개 접근 전면 차단
-    function signedIn() { return request.auth != null; }
+    // 로그인한 '직원'만 — 홈페이지(login.html)에서 아무 구글 계정이나 로그인할 수 있으므로
+    //   request.auth != null 만으로는 외부인도 통과한다(2026-12-16 통합 시 수정).
+    //   통합앱 직원 명단(settings/employees·settings/staff 의 emails)에 있으면 자동 허용 →
+    //   새 직원을 등록하면 규칙 수정 없이 바로 로그인된다. 아래 고정 목록은 명단 문서가 깨졌을 때의 안전망.
+    //   ⚠️ 명단 이메일은 소문자로 저장(토큰 이메일과 그대로 비교).
+    function signedIn() {
+      return request.auth != null
+        && (request.auth.token.email in [
+              'ceo@lumiclinic.co.kr', 'staff@lumiclinic.co.kr', 'desk@lumiclinic.co.kr',
+              'clinic.lumi@gmail.com', 'kim@lumi.local', 'ok@lumi.local', 'park@lumi.local',
+              'kyu@lumi.local', 'yang@lumi.local', 'yoon@lumi.local', 'lee@lumi.local',
+              'jungmihyun@lumi.local', 'jung@lumi.local', 'consult_1@lumi.local',
+              'synlee8024@naver.com', '6kk@naver.com', 'kimsh@lumi.local'
+            ]
+            || staffListed('employees') || staffListed('staff'));
+    }
+    function staffListed(docId) {
+      return exists(/databases/$(database)/documents/settings/$(docId))
+        && request.auth.token.email in get(/databases/$(database)/documents/settings/$(docId)).data.get('emails', []);
+    }
 
     // 관리자 판별 — settings/bizAdmins.emails 화이트리스트에 포함된 로그인 이메일
     function isAdmin() {
@@ -306,6 +326,8 @@ service cloud.firestore {
     //    원본: ~/lumi/lumi-crm/web/firebase/firestore.rules.crm-additions (한쪽을 고치면 같이 고친다)
     //    lumi-crm 서버는 Admin SDK 라 이 규칙을 거치지 않는다. 아래는 통합앱·다른 클라이언트가 직접 읽을 때의 방어선.
     //    inquiries 원본은 lumi-kat(Admin SDK)만 쓴다 → 클라이언트 쓰기 전면 금지.
+    // ⚠️ 2026-12-16 원격 #255 병합: CRM 판정도 파일 상단의 강화된 signedIn()(고정 직원 목록 + settings/employees·staff 명단)
+    //    · isAdmin() · inSettingsList() 하나만 쓴다. 54a93b2 의 구형 signedIn(request.auth != null 만)은 제거됨.
     // lumi-crm 사용자 = 개인계정(settings/employees) + 공용계정 중 관리자·crmAccess 로 켠 계정
     //   (core/staffAuth.ts resolveStaffAccess 와 같은 기준 — 한쪽을 고치면 같이 고친다)
     function isCrmUser() {
@@ -363,6 +385,10 @@ service cloud.firestore {
     // ── crmAccess 목록 (공용 데스크 계정 등 개별 허용) — settings/{docId} 기존 규칙에 포함됨.
     //    ⚠️ 기존 settings 규칙은 signedIn() 이면 write 허용 → crmAccess·bizAdmins 를 아무 직원이나 고칠 수 있다.
     //       권한 목록 문서(bizAdmins·adminHigh·snsAccess·dailySales·crmAccess)는 isAdmin() 만 쓰도록 좁히는 것을 권장(별도 결정).
+
+    // 🌐 홈페이지 상담요청·예약·상담채팅·알림톡(consultRequests·bookings·bookingCounts·patientProfiles·
+    //    chatSessions·alimtalkLogs·alimtalkCounters)은 쓰지 않음(2026-12 상담=카톡 · 예약=네이버예약 · 알림톡 안 함)
+    //    → 규칙을 두지 않아 아래 기본 거부로 막힌다. 다시 쓰게 되면 그때 여기 추가.
 
     // 위 화이트리스트에 없는 모든 경로는 기본 거부(명시적으로 차단)
     match /{document=**}                        { allow read, write: if false; }

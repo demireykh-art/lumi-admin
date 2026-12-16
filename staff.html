@@ -1641,6 +1641,10 @@
                         style="width:100%;margin-top:.5rem;padding:.6rem;border:1px solid #bbf7d0;background:#f0fdf4;color:#166534;font-weight:700;font-size:.85rem;border-radius:var(--r);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:.35rem">
                         📥 재고 목록 엑셀 다운로드
                     </button>
+                    <button type="button" id="invProductToolBtn" onclick="openInvProductTool()"
+                        style="display:none;width:100%;margin-top:.5rem;padding:.6rem;border:1px solid #ddd6fe;background:#f5f3ff;color:#5b21b6;font-weight:700;font-size:.85rem;border-radius:var(--r);cursor:pointer;align-items:center;justify-content:center;gap:.35rem">
+                        🧾 구매제품 이관 · 데이터 점검 (관리자)
+                    </button>
                 </div>
 
                 <!-- === 재고 실사 상세 (홈에서 카테고리 선택 시 노출) === -->
@@ -2383,8 +2387,30 @@
                     <select id="editItemParent" class="form-select" onchange="_onParentSelect(this)"><option value="">(상위품목 없음)</option><option value="__new__">➕ 새 상위품목 직접 입력…</option></select>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">품목명</label>
-                    <input type="text" class="form-input" id="editItemName" placeholder="예: 리도카인 20ml">
+                    <label class="form-label">대표명 <span style="font-size:.7rem;color:var(--text-muted)">(직원이 부르는 이름 · 재고·구매요청 기준 · 실제 제품이 바뀌어도 유지)</span></label>
+                    <input type="text" class="form-input" id="editItemName" placeholder="예: 듀오덤">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">별칭·동의어 <span style="font-size:.7rem;color:var(--text-muted)">(쉼표로 구분 · 검색에 쓰임)</span></label>
+                    <input type="text" class="form-input" id="editItemAliases" placeholder="예: 하이드로콜로이드, 메디터치">
+                </div>
+                <div style="display:flex;gap:.5rem;align-items:flex-end">
+                    <div class="form-group" style="flex:1">
+                        <label class="form-label">목표재고 <span style="font-size:.7rem;color:var(--text-muted)">(채워둘 양)</span></label>
+                        <input type="number" class="form-input" id="editItemTarget" min="0" step="1" placeholder="비우면 없음">
+                    </div>
+                    <label style="flex:1;display:flex;align-items:center;gap:.4rem;padding:.55rem;border:1px solid var(--border);border-radius:var(--r-sm);font-size:.82rem;cursor:pointer;margin-bottom:1rem">
+                        <input type="checkbox" id="editItemSubstitutable" checked style="width:16px;height:16px"> 다른 제품으로 대체 가능
+                    </label>
+                </div>
+                <!-- 🧾 구매제품 연결 (품목 1 : 구매제품 N) -->
+                <div style="background:#f5f3ff;border:1px solid #ddd6fe;padding:.75rem;border-radius:var(--r-sm);margin:.25rem 0 .5rem">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.4rem">
+                        <div style="font-weight:700;font-size:.85rem">🧾 실제 구매제품 <span style="font-weight:400;font-size:.7rem;color:var(--text-muted)">(●=기본 · 구매는 기본 제품으로)</span></div>
+                        <button type="button" class="view-btn" onclick="addEditProductRow()">+ 제품 추가</button>
+                    </div>
+                    <div id="editProductsList"></div>
+                    <div style="font-size:.66rem;color:var(--text-muted);margin-top:.3rem">포장단가 ÷ 포장수량 = 개당 환산가. 기본 제품을 바꾸면 대표명은 그대로 두고 연결만 바뀌며 변경 이력이 남습니다.</div>
                 </div>
                 <div style="background:var(--bg);border:1px solid var(--border);padding:.75rem;border-radius:var(--r-sm);margin-top:.5rem">
                     <div style="font-weight:600;font-size:.85rem;margin-bottom:.5rem">💰 구매 정보 수정</div>
@@ -2458,8 +2484,8 @@
                 </div>
                 <!-- 담당자 / 연락 / 링크 -->
                 <div style="background:var(--bg);border:1px solid var(--border);padding:.75rem;border-radius:var(--r-sm);margin-top:.75rem">
-                    <div style="font-weight:700;font-size:.85rem;margin-bottom:.5rem">📞 구매·연락 정보</div>
-                    <div style="display:flex;gap:.3rem;margin-bottom:.5rem">
+                    <div style="font-weight:700;font-size:.85rem;margin-bottom:.5rem">📞 기본 거래처 담당자·연락 방식 <button type="button" onclick="openVendorManageModal()" style="margin-left:.3rem;padding:.15rem .45rem;background:none;border:1px solid #a5b4fc;color:#4338ca;border-radius:var(--r-sm);font-size:.68rem;cursor:pointer">거래처 관리</button></div>
+                    <div style="display:none;gap:.3rem;margin-bottom:.5rem" data-legacy-vendor-row>
                         <input type="text" class="form-input" id="editItemVendorPicker" list="vendorPickerDatalist" placeholder="🔍 기존 거래처 선택 (또는 신규 입력)"
                             oninput="onEditVendorPick(this.value)"
                             style="flex:1;padding:.5rem;font-size:.85rem;border:1px solid #a5b4fc;border-radius:var(--r-sm);background:#eef2ff">
@@ -2473,7 +2499,7 @@
                             style="flex:1.4;padding:.5rem;font-size:.85rem;border:1px solid var(--border);border-radius:var(--r-sm)">
                     </div>
                     <input type="url" class="form-input" id="editItemPurchaseLink" placeholder="🔗 구매 링크 (쿠팡·네이버 등)"
-                        style="width:100%;padding:.5rem;font-size:.85rem;border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:.5rem">
+                        style="display:none;width:100%;padding:.5rem;font-size:.85rem;border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:.5rem">
                     <div style="font-size:.72rem;color:var(--text-secondary);margin-bottom:.3rem">우선 연결 방식</div>
                     <div style="display:flex;flex-wrap:wrap;gap:.3rem" id="editItemContactMethod">
                         <label style="flex:1;min-width:70px;display:flex;align-items:center;justify-content:center;padding:.45rem;border:1px solid var(--border);border-radius:var(--r-sm);font-size:.8rem;cursor:pointer;background:#fff"><input type="radio" name="editContactMethod" value="link" style="margin-right:4px" checked>🛒 링크</label>
@@ -2487,6 +2513,14 @@
                     <input type="checkbox" id="editItemDiscontinued" style="width:18px;height:18px">
                     <span style="font-weight:600;font-size:.9rem;color:#374151">🏳️ 재고 소진 후 단종 (발주 필요 알림에서 자동 제외)</span>
                 </label>
+                <label style="display:flex;align-items:center;gap:.5rem;margin-top:.5rem;padding:.6rem;background:#fff7ed;border:1px dashed #fdba74;border-radius:var(--r-sm);cursor:pointer">
+                    <input type="checkbox" id="editItemGift" style="width:18px;height:18px">
+                    <span style="font-weight:600;font-size:.9rem;color:#9a3412">🎁 증정품 (가격 없음 · 단가 0으로 저장)</span>
+                </label>
+                <div class="form-group" style="margin-top:.5rem">
+                    <label class="form-label">메모</label>
+                    <textarea class="form-input" id="editItemMemo" rows="2" placeholder="예: 덴써티 팁 구매 시 증정 · 별도 구매 안 함" style="resize:vertical"></textarea>
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeModal('editItemModal')" style="flex:1">취소</button>
@@ -8027,6 +8061,17 @@
             if(el) el.textContent=cnt;
         }
 
+        // 목록 대표명 옆 작은 글씨: 기본 구매제품(실제 제품명 · 거래처)
+        function _invProdSub(item){
+            if(!window.InvProducts) return '';
+            const vb=(typeof _vendorById==='function')?_vendorById:null;
+            const p=InvProducts.defaultProduct(item, InvProducts.vendorLabel(item, vb));
+            const pn=(p&&p.productName&&p.productName!==item.name)?p.productName:'';
+            const vn=InvProducts.vendorLabel(item, vb);
+            const n=Array.isArray(item.products)?item.products.length:0;
+            const bits=[pn?_esc(pn):'', vn?'🏷️ '+_esc(vn):'', n>1?`구매제품 ${n}개`:''].filter(Boolean);
+            return bits.length?`<div style="font-size:.68rem;color:#6b7280;font-weight:400;margin-top:1px">${bits.join(' · ')}</div>`:'';
+        }
         function renderInvAuditList(){
             const container=document.getElementById('invAuditList');
             if(!container)return;
@@ -8036,9 +8081,10 @@
             // 검색 필터
             const searchTerm = document.getElementById('invSearchInput')?.value?.trim().toLowerCase();
             if(searchTerm){
-                items = items.filter(i =>
-                    (i.name || '').toLowerCase().includes(searchTerm) ||
-                    (i.parentName || '').toLowerCase().includes(searchTerm)
+                // 공백 무시 + 별칭·동의어·실제 구매제품명까지 (inventory-products.js)
+                items = items.filter(i => window.InvProducts ? InvProducts.matchItem(i, searchTerm) :
+                    ((i.name || '').toLowerCase().includes(searchTerm) ||
+                    (i.parentName || '').toLowerCase().includes(searchTerm))
                 );
             }
             
@@ -8157,6 +8203,8 @@
                 const isDiscontinued=!!item.discontinued;
                 const isLow=item.safetyStock&&item.currentStock<item.safetyStock&&!isDiscontinued;
                 const sysStock=item.currentStock||0;
+                const giftBadge=item.isFreeGift?' <span style="display:inline-block;background:#ffedd5;color:#9a3412;font-size:.6rem;padding:1px 6px;border-radius:var(--r-sm);margin-left:4px;vertical-align:middle">🎁 증정</span>':'';
+                const memoLine=item.memo?`<div style="font-size:.68rem;color:#92400e;font-weight:400;margin-top:1px">📝 ${_esc(item.memo)}</div>`:'';
                 const dcBadge=isDiscontinued?' <span style="display:inline-block;background:#e5e7eb;color:#4b5563;font-size:.6rem;padding:1px 6px;border-radius:var(--r-sm);margin-left:4px;vertical-align:middle">🏳️ 단종</span>':'';
                 // 우선 액션 버튼 (연락 방식에 따라)
                 const method=item.contactMethod||(item.purchaseLink?'link':'');
@@ -8178,7 +8226,9 @@
                 let unitPriceHtml='';
                 if(unitPriceCalc>0){
                     const cur=priceHist[0];
-                    const curCtx = cur ? ` (${_esc(cur.vendorName||'거래처없음')}, ${_fmtDate(cur.receiveDate)})` : '';
+                    // 거래처는 수정 폼과 같은 기준(품목의 현재 거래처) — 입고기록의 vendorName 은 '단가 보정' 등으로 비어 있을 수 있음
+                    const _vLabel = window.InvProducts ? InvProducts.vendorLabel(item, (typeof _vendorById==='function'?_vendorById:null)) : (cur?.vendorName||'');
+                    const curCtx = cur ? ` (${_esc(_vLabel||'거래처없음')}, ${_fmtDate(cur.receiveDate)})` : (_vLabel?` (${_esc(_vLabel)})`:'');
                     unitPriceHtml=`<span style="color:#0369a1;font-weight:600">낱개 평균단가: <strong>₩${unitPriceCalc.toLocaleString()}</strong>${curCtx}</span>`;
                     // 이전 항목이 있고 가격이 다르면 아래에 표기
                     for(let i=1;i<priceHist.length;i++){
@@ -8242,7 +8292,7 @@
                 return `<div class="inv-item-row ${isSaved?'saved':''}" id="inv-row-${item.id}" style="${lowBg}">
                     <div class="inv-item-row-header">
                         <div class="inv-item-info">
-                            <div class="inv-item-name">${item.parentName?`<span style="display:inline-block;background:#eef2ff;color:#4338ca;font-size:.6rem;padding:1px 6px;border-radius:var(--r-sm);vertical-align:middle;margin-right:4px">📂 ${item.parentName}</span>`:''}<span onclick="openConsumptionModal('${item.id}')" title="클릭 → 소진 추이" style="cursor:pointer;text-decoration:underline;text-decoration-color:#c4b5fd;text-underline-offset:2px">${item.name}</span>${primaryAction?' '+primaryAction:''}${dcBadge}${isLow?' <span style="display:inline-block;background:var(--red);color:#fff;font-size:.6rem;padding:1px 5px;border-radius:3px;vertical-align:middle;margin-left:4px">발주필요</span>':'' }</div>
+                            <div class="inv-item-name">${item.parentName?`<span style="display:inline-block;background:#eef2ff;color:#4338ca;font-size:.6rem;padding:1px 6px;border-radius:var(--r-sm);vertical-align:middle;margin-right:4px">📂 ${item.parentName}</span>`:''}<span onclick="openConsumptionModal('${item.id}')" title="클릭 → 소진 추이" style="cursor:pointer;text-decoration:underline;text-decoration-color:#c4b5fd;text-underline-offset:2px">${item.name}</span>${giftBadge}${_invProdSub(item)}${memoLine}${primaryAction?' '+primaryAction:''}${dcBadge}${isLow?' <span style="display:inline-block;background:var(--red);color:#fff;font-size:.6rem;padding:1px 5px;border-radius:3px;vertical-align:middle;margin-left:4px">발주필요</span>':'' }</div>
                             <div class="inv-item-meta">
                                 <span>${catLabel}</span>
                                 <span>총 재고: <strong>${sysStock}</strong> ${item.unit||'개'}</span>
@@ -18292,6 +18342,98 @@
             if(typeof _updateVendorHomeCount==='function') _updateVendorHomeCount();
             // 구매 요청함 배지
             if(typeof _updatePurchaseReqBadge==='function') _updatePurchaseReqBadge();
+            // 🧾 구매제품 이관·점검 버튼 — 관리자만
+            const _tb=document.getElementById('invProductToolBtn');
+            if(_tb) _tb.style.display=(isBizAdmin||isAdminHigh)?'flex':'none';
+        }
+
+        // ───── 🧾 구매제품 이관 · 데이터 점검 (관리자, 2026-12-16 재고 심화 1~3) ─────
+        //  · 이관: 이미 구매제품이 연결된 품목은 건드리지 않음 → 여러 번 눌러도 안전
+        //  · 단가 이상치: 값은 바꾸지 않고 목록만
+        //  · 결과 문구를 복사해 홍보기획 공유 시트 소통기록에 붙여넣기
+        let _invToolReport='';
+        function _invToolBuildReport(title){
+            const vb=(typeof _vendorById==='function')?_vendorById:null;
+            const items=(invItems||[]);
+            const plan=InvProducts.planMigration(items, vb);
+            const linked=items.filter(i=>Array.isArray(i.products)&&i.products.length).length;
+            const lines=[];
+            lines.push(`[${title}] 재고 구매제품 이관·점검 ${new Date().toLocaleString('ko-KR')}`);
+            lines.push(`■ 이관 건수: 전체 ${plan.total}건 · 구매제품 연결됨 ${linked}건 · 미연결(이관 대상) ${plan.toMigrate}건`);
+            lines.push(`  └ 이관 대상 중 거래처 있음 ${plan.withVendor} · 링크 있음 ${plan.withLink} · 단가 있음 ${plan.withPrice}`);
+            ['듀오덤','주사기','장갑 S'].forEach(q=>{
+                const hit=items.filter(i=>InvProducts.matchItem(i,q)).map(i=>i.name);
+                lines.push(`■ 검색 "${q}": ${hit.length}건${hit.length?' — '+hit.slice(0,8).join(', ')+(hit.length>8?' …':''):' (❌ 없음 — 해당 품목 별칭 등록 필요)'}`);
+            });
+            ['장갑 S','리빌드'].forEach(q=>{
+                const hit=items.filter(i=>InvProducts.matchItem(i,q));
+                if(!hit.length){ lines.push(`■ 거래처 표시 "${q}": 품목 없음`); return; }
+                hit.slice(0,5).forEach(i=>{
+                    const form=(i.vendorId&&vb)?(vb(i.vendorId)?.name||''):'';
+                    const list=InvProducts.vendorLabel(i,vb);
+                    lines.push(`■ 거래처 표시 ${i.name}: 목록 "${list||'거래처없음'}" / 수정폼 "${form||'(비어있음)'}" ${(!form||list===form)?'✅ 일치':'❌ 불일치'}`);
+                });
+            });
+            const out=InvProducts.findPriceOutliers(items);
+            lines.push(`■ 단가 이상치 ${out.length}건 (값은 바꾸지 않음, 목록만)`);
+            out.forEach((o,k)=>lines.push(`  ${k+1}. ${o.parentName?o.parentName+' > ':''}${o.name} ₩${(o.unitPrice||0).toLocaleString()}/${o.unit} — ${o.reason}: ${o.detail}`));
+            return {text:lines.join('\n'), plan};
+        }
+        async function openInvProductTool(){
+            if(!(isBizAdmin||isAdminHigh)){ alert('관리자만 사용할 수 있습니다.'); return; }
+            if(!window.InvProducts){ alert('inventory-products.js 를 불러오지 못했습니다. 새로고침 해주세요.'); return; }
+            await loadInventoryForStaff();
+            let m=document.getElementById('invProductToolModal');
+            if(!m){
+                m=document.createElement('div'); m.className='modal'; m.id='invProductToolModal';
+                m.innerHTML=`<div class="modal-content" style="max-width:560px">
+                    <div class="modal-header"><div class="modal-title">🧾 구매제품 이관 · 데이터 점검</div><button class="modal-close" onclick="closeModal('invProductToolModal')">&times;</button></div>
+                    <div class="modal-body">
+                        <div style="font-size:.78rem;color:#4b5563;margin-bottom:.5rem">현재 품목명 → <b>대표명</b>, 현재 거래처·링크·단가 → <b>기본 구매제품</b>으로 옮깁니다. 이미 옮긴 품목은 건너뜁니다(여러 번 눌러도 안전). 단가는 바꾸지 않습니다.</div>
+                        <textarea id="invToolReport" readonly style="width:100%;height:320px;font-size:.72rem;font-family:ui-monospace,monospace;border:1px solid var(--border);border-radius:var(--r-sm);padding:.5rem"></textarea>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" onclick="copyInvToolReport()" style="flex:1">📋 결과 복사</button>
+                        <button class="btn btn-primary" id="invToolRunBtn" onclick="runInvProductMigration()" style="flex:2">이관 실행</button>
+                    </div></div>`;
+                document.body.appendChild(m);
+            }
+            const r=_invToolBuildReport('이관 전 점검');
+            _invToolReport=r.text;
+            document.getElementById('invToolReport').value=r.text;
+            const btn=document.getElementById('invToolRunBtn');
+            btn.textContent=r.plan.toMigrate?`이관 실행 (${r.plan.toMigrate}건)`:'이관할 품목 없음';
+            btn.disabled=!r.plan.toMigrate;
+            openModal('invProductToolModal');
+        }
+        async function runInvProductMigration(){
+            const vb=(typeof _vendorById==='function')?_vendorById:null;
+            const plan=InvProducts.planMigration(invItems||[], vb);
+            if(!plan.toMigrate){ alert('이관할 품목이 없습니다.'); return; }
+            if(!confirm(`${plan.toMigrate}건을 기본 구매제품으로 이관합니다.\n(재고 수량·단가·품목명은 바뀌지 않습니다)\n진행할까요?`)) return;
+            const btn=document.getElementById('invToolRunBtn'); btn.disabled=true; btn.textContent='이관 중…';
+            let done=0, failed=[];
+            for(let i=0;i<plan.updates.length;i+=400){
+                const chunk=plan.updates.slice(i,i+400);
+                const batch=db.batch();
+                chunk.forEach(u=>batch.update(db.collection('inventory').doc(u.id), u.data));
+                try{ await batch.commit(); done+=chunk.length; }
+                catch(e){ failed.push(...chunk.map(u=>u.id)); console.warn('이관 배치 실패',e); }
+            }
+            await loadInventoryForStaff();
+            const after=_invToolBuildReport('이관 후 검증');
+            const head=`이관 실행: 대상 ${plan.toMigrate}건 · 성공 ${done}건 · 실패 ${failed.length}건${failed.length?' ('+failed.join(', ')+')':''}`;
+            _invToolReport=head+'\n'+after.text+'\n\n---- 이관 전 ----\n'+_invToolReport;
+            document.getElementById('invToolReport').value=_invToolReport;
+            btn.textContent=after.plan.toMigrate?`다시 이관 (${after.plan.toMigrate}건 남음)`:'✅ 이관 완료';
+            btn.disabled=!after.plan.toMigrate;
+            if(typeof renderInvAuditList==='function') try{ renderInvAuditList(); }catch(_){}
+        }
+        function copyInvToolReport(){
+            const ta=document.getElementById('invToolReport'); if(!ta) return;
+            const txt=ta.value;
+            (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>alert('복사했습니다. 공유 시트 소통기록에 붙여넣어 주세요.'))
+                .catch(()=>{ ta.removeAttribute('readonly'); ta.select(); document.execCommand('copy'); ta.setAttribute('readonly',''); alert('복사했습니다.'); });
         }
 
         function showInvHome(){
@@ -18648,8 +18790,10 @@
                 return;
             }
             try{
+                const _dp=window.InvProducts?InvProducts.defaultProduct(item):null;
                 await db.collection('purchaseRequests').add({
-                    name:item.name,
+                    name:item.name,                       // 직원은 대표명으로 요청
+                    productName:(_dp&&_dp.productName&&_dp.productName!==item.name)?_dp.productName:'',  // 구매는 연결된 실제 제품으로
                     itemId:item.id,
                     qty,
                     unit:item.unit||'개',
@@ -18789,9 +18933,9 @@
 
             let items=(invItems||[]).slice();
             if(searchQ){
-                items=items.filter(i=>
+                items=items.filter(i=> window.InvProducts ? InvProducts.matchItem(i, searchQ) : (
                     String(i.name||'').toLowerCase().includes(searchQ)||
-                    String(i.parentName||'').toLowerCase().includes(searchQ)
+                    String(i.parentName||'').toLowerCase().includes(searchQ))
                 );
             }
 
@@ -18906,9 +19050,9 @@
             const searchQ=String(document.getElementById('overviewSearch')?.value||'').toLowerCase().trim();
             let items=(invItems||[]).slice();
             if(searchQ){
-                items=items.filter(i=>
+                items=items.filter(i=> window.InvProducts ? InvProducts.matchItem(i, searchQ) : (
                     String(i.name||'').toLowerCase().includes(searchQ)||
-                    String(i.parentName||'').toLowerCase().includes(searchQ));
+                    String(i.parentName||'').toLowerCase().includes(searchQ)));
             }
             items.sort((a,b)=>{
                 const pa=String(a.parentName||'').localeCompare(String(b.parentName||''),'ko');
@@ -19774,12 +19918,36 @@
         }
 
         // 💲 낱개 단가 직접 보정 — 평균 없이 입력값으로 '고정'하고 지저분한 이전 이력(₩1 등) 정리
+        // ───── 앱 안 확인창 (2026-12-16) ─────
+        //  iOS Safari 에서 '이 페이지의 추가 대화상자 차단'을 한 번 누르면 confirm()/prompt() 가
+        //  창 없이 바로 false/null 을 돌려줘 저장이 조용히 멈추고(폼 안 닫힘) 단가 보정 버튼이 무반응이 된다.
+        //  → 중요한 확인은 브라우저 대화상자 대신 화면 안 창으로.
+        function _uiDialog(msg, withInput, defVal){
+            return new Promise(resolve=>{
+                const ov=document.createElement('div');
+                ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:1rem';
+                ov.innerHTML=`<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:1rem;box-shadow:0 10px 30px rgba(0,0,0,.25)">
+                    <div style="white-space:pre-wrap;font-size:.88rem;color:#111827;line-height:1.5;margin-bottom:.75rem"></div>
+                    ${withInput?'<input type="text" inputmode="decimal" style="width:100%;padding:.6rem;border:1px solid #d1d5db;border-radius:8px;font-size:1rem;margin-bottom:.75rem">':''}
+                    <div style="display:flex;gap:.5rem"><button type="button" data-a="no" style="flex:1;padding:.65rem;border:1px solid #d1d5db;background:#fff;border-radius:8px;font-weight:600">취소</button><button type="button" data-a="ok" style="flex:2;padding:.65rem;border:none;background:#4f46e5;color:#fff;border-radius:8px;font-weight:700">확인</button></div></div>`;
+                ov.querySelector('div>div').textContent=msg;
+                const inp=ov.querySelector('input'); if(inp) inp.value=defVal==null?'':String(defVal);
+                const done=v=>{ ov.remove(); resolve(v); };
+                ov.querySelector('[data-a="no"]').onclick=()=>done(withInput?null:false);
+                ov.querySelector('[data-a="ok"]').onclick=()=>done(withInput?(inp?inp.value:''):true);
+                document.body.appendChild(ov);
+                if(inp) setTimeout(()=>{ inp.focus(); inp.select(); },50);
+            });
+        }
+        function _uiConfirm(msg){ return _uiDialog(msg,false); }
+        function _uiPrompt(msg,defVal){ return _uiDialog(msg,true,defVal); }
+
         async function fixUnitPrice(id){
             if(!id){ alert('품목을 먼저 선택하세요.'); return; }
             const item=invItems.find(i=>i.id===id);
             if(!item){ alert('품목을 찾을 수 없습니다.'); return; }
             const cur=Math.round(Number(item.unitPrice)||0);
-            const ans=prompt(
+            const ans=await _uiPrompt(
                 `'${item.name}' 낱개 단가를 직접 보정합니다.\n`
                 +`현재 단가: ₩${cur.toLocaleString()}\n\n`
                 +`올바른 낱개(1개당) 단가를 입력하세요.\n`
@@ -19787,8 +19955,8 @@
                 String(cur||''));
             if(ans==null) return;
             const v=Math.round(parseFloat(String(ans).replace(/[,\s₩원]/g,''))||0);
-            if(!(v>0)){ alert('0보다 큰 금액을 입력하세요.'); return; }
-            if(!confirm(`'${item.name}' 낱개 단가를 ₩${v.toLocaleString()}로 고정할까요?\n(가중평균 아님 · 이전 가격 이력 정리)`)) return;
+            if(!(v>0)){ alert('0보다 큰 금액을 입력하세요.\n가격 없는 증정품이면 수정 화면의 🎁 증정품에 체크하세요.'); return; }
+            if(!(await _uiConfirm(`'${item.name}' 낱개 단가를 ₩${v.toLocaleString()}로 고정할까요?\n(가중평균 아님 · 이전 가격 이력 정리)`))) return;
             try{
                 const today=new Date().toISOString().split('T')[0];
                 await db.collection('inventory').doc(id).update({
@@ -19815,6 +19983,73 @@
                 }
             }catch(e){ alert('보정 실패: '+(e.message||e)); }
         }
+        // ───── 🧾 구매제품 편집 (품목 1 : 구매제품 N) ─────
+        let _editProducts=[], _editOrigDefault=null;
+        function _loadEditProducts(item){
+            const vb=(typeof _vendorById==='function')?_vendorById:null;
+            const vName=window.InvProducts?InvProducts.vendorLabel(item,vb):'';
+            const ps=window.InvProducts?InvProducts.getProducts(item,vName):[];
+            _editProducts=ps.map(p=>({...p, id:(p.id&&p.id!=='p_legacy')?p.id:(window.InvProducts?InvProducts.newProductId():String(Date.now()))}));
+            if(_editProducts.length&&!_editProducts.some(p=>p.isDefault)) _editProducts[0].isDefault=true;
+            const d=_editProducts.find(p=>p.isDefault);
+            _editOrigDefault=d?{...d}:null;
+            renderEditProducts();
+        }
+        function renderEditProducts(){
+            const box=document.getElementById('editProductsList'); if(!box) return;
+            if(!_editProducts.length){ box.innerHTML='<div style="font-size:.75rem;color:var(--text-muted);padding:.3rem">연결된 구매제품이 없습니다. [+ 제품 추가]</div>'; return; }
+            const inp='class="form-input" style="padding:.35rem .45rem;font-size:.78rem"';
+            box.innerHTML=_editProducts.map((p,i)=>{
+                const u=window.InvProducts?InvProducts.unitPriceOf(p):0;
+                const last=(p.lastPurchaseDate||p.lastPurchasePrice)?`최근구매 ${_esc(p.lastPurchaseDate||'-')}${Number(p.lastPurchasePrice)>0?' · ₩'+Number(p.lastPurchasePrice).toLocaleString():''}`:'';
+                return `<div style="background:#fff;border:1px solid ${p.isDefault?'#8b5cf6':'#e5e7eb'};border-radius:var(--r-sm);padding:.45rem;margin-bottom:.4rem">
+                    <div style="display:flex;gap:.35rem;align-items:center;margin-bottom:.3rem">
+                        <label style="display:flex;align-items:center;gap:.2rem;font-size:.72rem;white-space:nowrap;cursor:pointer"><input type="radio" name="editProdDefault" ${p.isDefault?'checked':''} onchange="setDefaultEditProduct(${i})">기본</label>
+                        <input ${inp} placeholder="실제 제품명 (예: 메디터치H 썬프로텍션)" value="${_esc(p.productName||'')}" oninput="_editProdSet(${i},'productName',this.value)" style="flex:1;padding:.35rem .45rem;font-size:.78rem">
+                        <button type="button" onclick="removeEditProductRow(${i})" style="background:none;border:1px solid #fca5a5;color:#dc2626;border-radius:var(--r-sm);font-size:.7rem;padding:.25rem .4rem;cursor:pointer">🗑</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:.3rem">
+                        <input ${inp} placeholder="규격 (예: 10×10cm)" value="${_esc(p.spec||'')}" oninput="_editProdSet(${i},'spec',this.value)">
+                        <input ${inp} list="vendorPickerDatalist" placeholder="거래처" value="${_esc(p.vendorName||'')}" oninput="_editProdSet(${i},'vendorName',this.value)">
+                        <input ${inp} type="url" placeholder="🔗 구매 링크" value="${_esc(p.purchaseLink||'')}" oninput="_editProdSet(${i},'purchaseLink',this.value)" style="grid-column:1/-1;padding:.35rem .45rem;font-size:.78rem">
+                        <input ${inp} type="number" min="1" step="1" placeholder="포장수량(개)" value="${Number(p.packQty)>0?p.packQty:''}" oninput="_editProdSet(${i},'packQty',this.value)">
+                        <input ${inp} type="number" min="0" step="1" placeholder="포장단가(원)" value="${Number(p.packPrice)>0?p.packPrice:''}" oninput="_editProdSet(${i},'packPrice',this.value)">
+                    </div>
+                    <div style="display:flex;justify-content:space-between;font-size:.72rem;margin-top:.25rem"><span id="editProdUnit_${i}" style="color:#6d28d9;font-weight:700">개당 ${u>0?'₩'+u.toLocaleString():'-'}</span><span style="color:#9ca3af">${last}</span></div>
+                </div>`;
+            }).join('');
+        }
+        function _editProdSet(i,k,v){
+            const p=_editProducts[i]; if(!p) return;
+            p[k]=(k==='packQty'||k==='packPrice')?(Number(v)||0):v;
+            if(k==='packQty'||k==='packPrice'){
+                const u=window.InvProducts?InvProducts.unitPriceOf(p):0;
+                const el=document.getElementById('editProdUnit_'+i); if(el) el.textContent='개당 '+(u>0?'₩'+u.toLocaleString():'-');
+            }
+        }
+        function addEditProductRow(){
+            _editProducts.push({id:window.InvProducts?InvProducts.newProductId():String(Date.now()), productName:'', spec:'', vendorName:'', purchaseLink:'', packQty:1, packPrice:0, isDefault:!_editProducts.length});
+            renderEditProducts();
+        }
+        function removeEditProductRow(i){
+            const p=_editProducts[i]; if(!p) return;
+            if(!confirm(`구매제품 '${p.productName||'(이름 없음)'}' 연결을 뺄까요?`)) return;
+            _editProducts.splice(i,1);
+            if(_editProducts.length&&!_editProducts.some(x=>x.isDefault)) _editProducts[0].isDefault=true;
+            renderEditProducts();
+        }
+        function setDefaultEditProduct(i){ _editProducts.forEach((p,j)=>p.isDefault=(j===i)); renderEditProducts(); }
+        function _collectEditProducts(){
+            const products=_editProducts
+                .map(p=>({...p, productName:String(p.productName||'').trim(), spec:String(p.spec||'').trim(), vendorName:String(p.vendorName||'').trim(), purchaseLink:String(p.purchaseLink||'').trim(),
+                    packQty:Number(p.packQty)||0, packPrice:Number(p.packPrice)||0}))
+                .filter(p=>p.productName||p.vendorName||p.purchaseLink||p.packPrice);
+            products.forEach(p=>{ delete p.source; p.unitPrice=window.InvProducts?InvProducts.unitPriceOf(p):0; if(!p.isDefault) p.isDefault=false; });
+            if(products.some(p=>!p.productName)) return {error:'구매제품의 실제 제품명을 입력해주세요 (빈 줄은 🗑로 지워주세요).', products:[]};
+            if(products.length&&!products.some(p=>p.isDefault)) products[0].isDefault=true;
+            return {products, def:products.find(p=>p.isDefault)||null};
+        }
+
         function openEditItemModal(itemId){
             const item=invItems.find(i=>i.id===itemId);
             if(!item){alert('품목을 찾을 수 없습니다.');return;}
@@ -19826,6 +20061,11 @@
             _refreshParentItemDatalist();
             document.getElementById('editItemId').value=itemId;
             document.getElementById('editItemName').value=item.name||'';
+            // 대표명 부가 정보 + 구매제품 (2026-12-16 재고 심화)
+            const _al=document.getElementById('editItemAliases'); if(_al) _al.value=(Array.isArray(item.aliases)?item.aliases:[]).join(', ');
+            const _tg=document.getElementById('editItemTarget'); if(_tg) _tg.value=(Number(item.targetStock)>0?item.targetStock:'');
+            const _sb=document.getElementById('editItemSubstitutable'); if(_sb) _sb.checked=item.substitutable!==false;
+            _loadEditProducts(item);
             const volEl=document.getElementById('editItemVolumeMl'); if(volEl) volEl.value=(Number(item.volumeMl)>0?item.volumeMl:'');
             _setParentSelect('editItemParent', item.parentName||'');
             document.getElementById('editItemCategory').value=item.category||'common';
@@ -19845,6 +20085,8 @@
             if(method==='kakao') method='link';
             document.querySelectorAll('input[name="editContactMethod"]').forEach(r=>{ r.checked=(r.value===method); });
             const dc=document.getElementById('editItemDiscontinued'); if(dc) dc.checked=!!item.discontinued;
+            const _gf=document.getElementById('editItemGift'); if(_gf) _gf.checked=!!item.isFreeGift;
+            const _mm=document.getElementById('editItemMemo'); if(_mm) _mm.value=item.memo||'';
             
             // 장소별 재고 로드
             const container = document.getElementById('editLocationsList');
@@ -19994,10 +20236,21 @@
                 return;
             }
             
-            const totalPrice=parseFloat(document.getElementById('editItemTotalPrice').value)||0;
-            const boxes=parseFloat(document.getElementById('editItemBoxes').value)||1;   // 유상 박스
-            const free=parseFloat(document.getElementById('editItemFree').value)||0;      // 할증(덤) 박스
-            const perBox=parseFloat(document.getElementById('editItemPerBox').value)||1;
+            let totalPrice=parseFloat(document.getElementById('editItemTotalPrice').value)||0;
+            let boxes=parseFloat(document.getElementById('editItemBoxes').value)||1;   // 유상 박스
+            let free=parseFloat(document.getElementById('editItemFree').value)||0;      // 할증(덤) 박스
+            let perBox=parseFloat(document.getElementById('editItemPerBox').value)||1;
+            // 🎁 증정품: 가격 없이 들어오는 품목(예: 덴써티 팁 구매 시 가스) — 단가 0으로 저장
+            const _isGift=!!document.getElementById('editItemGift')?.checked;
+            // 🧾 기본 구매제품의 포장수량·포장단가를 새로 고쳤으면 그 값이 단가 기준 (예: 장갑 100개/박스 7,260원 → 73원)
+            const _prodPre=_collectEditProducts();
+            const _defP=_prodPre.def;
+            const _origP=_editOrigDefault||{};
+            if(!_isGift && _defP && Number(_defP.packQty)>0 && Number(_defP.packPrice)>0
+               && (Number(_defP.packQty)!==Number(_origP.packQty)||Number(_defP.packPrice)!==Number(_origP.packPrice))){
+                totalPrice=Number(_defP.packPrice); boxes=1; free=0; perBox=Number(_defP.packQty);
+            }
+            if(_isGift){ totalPrice=0; }
             const paidQty=boxes*perBox;          // 유상 낱개
             const freeQty=free*perBox;           // 할증(덤) 낱개
             const totalQty=paidQty+freeQty;      // 지불액을 나눌 실제 낱개(유상+할증)
@@ -20010,7 +20263,7 @@
                 if(prevUnit>0){
                     const ratio=_editUnitPrice/prevUnit;
                     if(ratio>=5||ratio<=0.2){
-                        const ok=confirm(
+                        const ok=await _uiConfirm(
                             '⚠️ 낱개당 단가가 크게 바뀝니다.\n\n'
                             +'기존: '+Math.round(prevUnit).toLocaleString()+'원\n'
                             +'이번: '+_editUnitPrice.toLocaleString()+'원\n\n'
@@ -20021,6 +20274,13 @@
                 }
             }
 
+            // 🧾 구매제품 수집 — 기본 제품의 거래처·링크를 기존 칸에 채워 아래 기존 저장 흐름(거래처 자동 저장 등)을 그대로 탄다
+            const _prodPack=_collectEditProducts();
+            if(_prodPack.error){ alert(_prodPack.error); return; }
+            if(_prodPack.def){
+                const _vp=document.getElementById('editItemVendorPicker'); if(_vp) _vp.value=_prodPack.def.vendorName||'';
+                const _pl=document.getElementById('editItemPurchaseLink'); if(_pl) _pl.value=_prodPack.def.purchaseLink||'';
+            }
             // 거래처 자동 저장 — 여기서 실패해도 품목 저장은 막지 않도록 보호(이전엔 여기서 에러나면 저장 버튼이 '먹통'처럼 보였음)
             let _editVendorId=null;
             try{ _editVendorId=(typeof _autoSaveVendorFromEditForm==='function')?_autoSaveVendorFromEditForm():null; }
@@ -20042,6 +20302,8 @@
                 purchasePerBox:perBox,
                 costSource:'paid',               // 단가 산출 기준: 실지불액
                 unitPrice:_editUnitPrice,
+                isFreeGift:_isGift,
+                memo:String(document.getElementById('editItemMemo')?.value||'').trim(),
                 purchaseLink:document.getElementById('editItemPurchaseLink').value.trim(),
                 contactName:(document.getElementById('editItemContactName')?.value||'').trim(),
                 contactPhone:(document.getElementById('editItemContactPhone')?.value||'').trim(),
@@ -20052,7 +20314,27 @@
                 updatedBy:currentUser?.name||'staff'
             };
             const _editName=(document.getElementById('editItemName')?.value||'').trim();
-            if(_editName) data.name=_editName; // 품목명 수정 반영
+            if(_editName) data.name=_editName; // 대표명(품목명) 수정 반영
+            // 대표명 부가 정보 + 구매제품 연결
+            data.aliases=String(document.getElementById('editItemAliases')?.value||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean);
+            const _tgv=Number(document.getElementById('editItemTarget')?.value)||0;
+            data.targetStock=_tgv>0?_tgv:null;
+            data.substitutable=!!document.getElementById('editItemSubstitutable')?.checked;
+            if(_prodPack.products.length){
+                _prodPack.products.forEach(p=>{
+                    if(p.isDefault) p.vendorId=_editVendorId||'';
+                    else if(!p.vendorId&&p.vendorName&&typeof _vendorByName==='function') p.vendorId=_vendorByName(p.vendorName)?.id||'';
+                });
+                data.products=_prodPack.products;
+                const _prevItem2=invItems.find(i=>i.id===id)||{};
+                const hist=Array.isArray(_prevItem2.productHistory)?_prevItem2.productHistory.slice():[];
+                const ch=window.InvProducts?InvProducts.defaultChange(_editOrigDefault,_prodPack.def):null;
+                if(ch||!Array.isArray(_prevItem2.products)||!_prevItem2.products.length){
+                    hist.push({at:new Date().toISOString(), by:currentUser?.name||'staff', type:(Array.isArray(_prevItem2.products)&&_prevItem2.products.length)?'default-change':'create',
+                        from:ch?ch.from:null, to:ch?ch.to:{productName:_prodPack.def?.productName||'',vendorName:_prodPack.def?.vendorName||'',purchaseLink:_prodPack.def?.purchaseLink||''}});
+                }
+                data.productHistory=hist.slice(-50);
+            }
             const _volMl=Number(document.getElementById('editItemVolumeMl')?.value)||0;
             data.volumeMl=_volMl>0?_volMl:0; // 1개 용량(ml) — 믹스 용량 계산용
             // 저장 중 버튼 비활성+표시 — 네트워크 지연 시 '버튼이 안 눌린다'는 오해 방지
@@ -20295,7 +20577,7 @@
                 html+=`<div style="border:1px solid #dbeafe;border-radius:var(--r);overflow:hidden;margin-bottom:.5rem">`+ordered.map(r=>`
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:.4rem;padding:.55rem .6rem;border-top:1px solid #eff6ff;background:#f8fbff">
                         <div style="flex:1;min-width:0">
-                            <div style="font-size:.86rem;font-weight:600">${_esc(r.name)} <span style="color:#9ca3af;font-weight:500">×${r.qty||1}${_esc(r.unit||'')}</span></div>
+                            <div style="font-size:.86rem;font-weight:600">${_esc(r.name)} <span style="color:#9ca3af;font-weight:500">×${r.qty||1}${_esc(r.unit||'')}</span>${r.productName?`<div style="font-size:.7rem;color:#6b7280;font-weight:500">구매제품: ${_esc(r.productName)}</div>`:''}</div>
                             <div style="font-size:.68rem;color:#9ca3af">주문 ${_esc(r.orderedBy||r.requestedBy||'-')}${r.itemId?'':' · 비품'}</div>
                         </div>
                         <div style="display:flex;gap:.3rem;flex-shrink:0;align-items:center">
@@ -20362,7 +20644,7 @@
             const sharedLink=links.length===1?links[0]:'';
             let groupBtn='';
             if(info.method==='sms'&&info.target){
-                const body=encodeURIComponent('[루미 구매요청]\n'+items.map(r=>`- ${r.name} ${r.qty||1}${r.unit||''}`).join('\n'));
+                const body=encodeURIComponent('[루미 구매요청]\n'+items.map(r=>`- ${r.name}${r.productName?` (${r.productName})`:''} ${r.qty||1}${r.unit||''}`).join('\n'));
                 groupBtn=`<a href="sms:${info.target}?&body=${body}" style="background:#0ea5e9;color:#fff;padding:.35rem .7rem;border-radius:var(--r-sm);text-decoration:none;font-size:.75rem;font-weight:700;white-space:nowrap">💬 문자 보내기</a>`;
             }else if(info.method==='phone'&&info.target){
                 groupBtn=`<a href="tel:${info.target}" style="background:#3b82f6;color:#fff;padding:.35rem .7rem;border-radius:var(--r-sm);text-decoration:none;font-size:.75rem;font-weight:700;white-space:nowrap">📞 전화</a>`;
@@ -20377,7 +20659,7 @@
                 const reason=r.reason?`<div style="font-size:.68rem;color:#9ca3af;margin-top:1px">${_esc(r.reason)}</div>`:'';
                 return `<div style="display:flex;justify-content:space-between;align-items:center;gap:.4rem;padding:.5rem .1rem;border-top:1px solid #f1f5f9">
                     <div style="flex:1;min-width:0">
-                        <div style="font-size:.86rem;font-weight:600">${_esc(r.name)} <span style="color:#9ca3af;font-weight:500">×${r.qty||1}${_esc(r.unit||'')}</span></div>
+                        <div style="font-size:.86rem;font-weight:600">${_esc(r.name)} <span style="color:#9ca3af;font-weight:500">×${r.qty||1}${_esc(r.unit||'')}</span>${r.productName?`<div style="font-size:.7rem;color:#6b7280;font-weight:500">구매제품: ${_esc(r.productName)}</div>`:''}</div>
                         <div style="font-size:.68rem;color:#9ca3af">요청 ${_esc(r.requestedBy||'-')}</div>
                         ${reason}
                     </div>
@@ -23318,6 +23600,7 @@
 
     <script src="supplies-catalog.js?v=20260725a"></script>
     <script src="annual-leave-core.js?v=20261215a"></script>
+    <script src="inventory-products.js?v=20261216b"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261216a"></script>
