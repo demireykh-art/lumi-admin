@@ -997,6 +997,15 @@
                             </span>
                             <span class="home-row-arrow">›</span>
                         </button>
+                        <!-- 💬 상담 CRM (lumi-crm 임베드) — 배포 주소(crm-tab.js CRM_ORIGIN) 설정 전에는 숨김 -->
+                        <button type="button" class="home-row" id="topHomeCrmBtn" style="display:none" onclick="showTop('crm')">
+                            <span class="home-row-icon">💬</span>
+                            <span class="home-row-body">
+                                <span class="home-row-title">상담 CRM</span>
+                                <span class="home-row-desc">070 AI 접수 · 톡톡·문자 통합 수신함 (lumi-crm)</span>
+                            </span>
+                            <span class="home-row-arrow">›</span>
+                        </button>
                     </div>
                 </section>
 
@@ -1281,8 +1290,24 @@
                         <button class="view-btn" onclick="_consultBack()">← 홈</button>
                         <span class="view-title" id="consultBreadcrumb">상담</span>
                         <button class="view-btn" onclick="showTop('survey')" title="만족도 설문">📝 설문</button>
+                        <button class="view-btn" id="consultCrmBtn" style="display:none" onclick="showTop('crm')" title="070 AI 접수 · 통합 수신함">💬 CRM</button>
                     </div>
                     <div id="consultBody" style="margin-top:.6rem"></div>
+                </div>
+            </div>
+
+            <!-- === 💬 상담 CRM (lumi-crm iframe · 로그인 토큰은 crm-tab.js 가 고정 출처로만 전달) === -->
+            <div class="tab-content" id="tab-crm">
+                <div class="card" style="margin-bottom:0;padding-bottom:.4rem">
+                    <div class="card-title view-head">
+                        <button class="view-btn" onclick="showTop('consult')">← 상담</button>
+                        <span class="view-title" id="crmTitle">📞 070 AI 접수</span>
+                        <button class="view-btn" onclick="CrmTab.switchView()" title="070 접수 ↔ 통합 수신함">⇄</button>
+                        <button class="view-btn icon" onclick="CrmTab.reload()" title="새로고침">↻</button>
+                        <button class="view-btn icon" onclick="CrmTab.openWindow()" title="새 창으로 열기">↗</button>
+                    </div>
+                    <div id="crmEmpty" class="empty" style="display:none">lumi-crm 배포 주소가 아직 설정되지 않았습니다. (crm-tab.js CRM_ORIGIN)</div>
+                    <iframe id="crmFrame" title="lumi-crm 상담" style="display:none;width:100%;height:calc(100vh - 130px);min-height:480px;border:0;border-radius:var(--r-sm);background:#fff" referrerpolicy="strict-origin" allow="clipboard-write"></iframe>
                 </div>
             </div>
 
@@ -4861,6 +4886,8 @@
             // 만족도 설문: 상담 응대하는 계정(개인계정·관리자)에 노출. 공용 재고계정은 숨김
             const surveyBtn=document.getElementById('topHomeSurveyBtn');
             if(surveyBtn) surveyBtn.style.display=_chartVisible?'flex':'none';
+            // 💬 상담 CRM(lumi-crm): 상담 차팅과 같은 대상. 배포 주소 미설정이면 crm-tab.js 가 계속 숨긴다
+            if(window.CrmTab) CrmTab.syncButtons(_chartVisible);
             // 이전 태그 캐시 로드 (자동완성용)
             _chartingLoadRecentTags();
             // 고객채팅: 개인계정에만 노출 + 실시간 스레드 구독
@@ -10669,6 +10696,8 @@
             // 📣 SNS 는 관리자 전용 — 홈 타일을 숨기는 것만으로는 부족해 라우터에서도 막는다.
             //    (데이터 자체는 firestore.rules 의 snsSeries 규칙이 서버에서 차단한다)
             if(view==='sns' && !isSnsAdmin()){ alert('SNS 탭 권한이 없는 계정입니다.'); showTopHome(); return; }
+            // 💬 상담 CRM — 공용 재고계정은 홈 버튼만 숨겨진 게 아니라 라우터에서도 막는다 (서버 권한은 lumi-crm 이 다시 판정)
+            if(view==='crm' && !(window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh))){ alert('상담 CRM 권한이 없는 계정입니다.'); showTopHome(); return; }
             if(typeof fineshotFlush==='function') fineshotFlush();   // 파인샷 입력값 저장 후 이동
             document.querySelectorAll('.tab-content').forEach(t=>{
                 t.classList.remove('active');
@@ -10730,6 +10759,8 @@
                 renderProcTime();
             }else if(view==='survey'){
                 if(typeof surveyInit==='function') surveyInit();
+            }else if(view==='crm'){
+                if(window.CrmTab) CrmTab.open(opts.crmView);
             }
         }
         function _feeBack(){
@@ -23289,6 +23320,7 @@
     <script src="annual-leave-core.js?v=20261215a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
+    <script src="crm-tab.js?v=20261216a"></script>
     <script src="version-check.js"></script>
 </body>
 </html>

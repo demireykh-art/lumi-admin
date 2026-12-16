@@ -302,6 +302,68 @@ service cloud.firestore {
     match /treatments/{id}                       { allow read: if true; allow write: if signedIn(); }  // 홈페이지 예약페이지가 시술목록을 공개로 읽음
     match /feeSchedule/{id}                      { allow read, write: if signedIn(); }
 
+    // ── 💬 lumi-crm (상담 CRM, 3-3 · 2026-12-16) ─────────────────────────────────────────
+    //    원본: ~/lumi/lumi-crm/web/firebase/firestore.rules.crm-additions (한쪽을 고치면 같이 고친다)
+    //    lumi-crm 서버는 Admin SDK 라 이 규칙을 거치지 않는다. 아래는 통합앱·다른 클라이언트가 직접 읽을 때의 방어선.
+    //    inquiries 원본은 lumi-kat(Admin SDK)만 쓴다 → 클라이언트 쓰기 전면 금지.
+    // lumi-crm 사용자 = 개인계정(settings/employees) + 공용계정 중 관리자·crmAccess 로 켠 계정
+    //   (core/staffAuth.ts resolveStaffAccess 와 같은 기준 — 한쪽을 고치면 같이 고친다)
+    function isCrmUser() {
+      return signedIn() && (
+        inSettingsList('employees')
+        || (inSettingsList('staff') && (inSettingsList('bizAdmins') || inSettingsList('adminHigh') || inSettingsList('crmAccess')))
+      );
+    }
+    // 원문·녹취 열람 = 관리자(bizAdmins ∪ adminHigh). (직급 doctor/manager 는 employees 문서 조회가 필요해 규칙에서는 관리자 목록만 본다)
+    function isCrmLead() { return signedIn() && (isAdmin() || inSettingsList('adminHigh')); }
+
+    // ── 070 AI 접수 원본 (lumi-kat 이 Admin SDK 로 씀) — 직원 읽기만. 클라이언트 쓰기 금지(원본 보존)
+    //    ⚠️ 홈페이지 폼이 inquiries 에 직접 create 하는 경로가 있다면 그 create 규칙은 별도로 유지한다
+    //       (lumi-kat firestore.rules.kat-snippet 1) 참고). 현재 lumi-admin 규칙에는 inquiries 블록이 없음(기본 거부).
+    match /inquiries/{inquiryId} {
+      allow read: if isCrmUser();
+      allow write: if false;
+      match /private/{docId} {            // AI 접수 원문 — 원장·실장(관리자)만
+        allow read: if isCrmLead();
+        allow write: if false;
+      }
+    }
+    match /callLogs/{callId} {
+      allow read: if isCrmUser();
+      allow write: if false;
+      match /private/{docId} { allow read: if isCrmLead(); allow write: if false; }
+    }
+    match /katWebhookEvents/{eventId}     { allow read, write: if false; }
+
+    // ── lumi-crm 처리 상태 (대기/완료 + 마지막 메모) — 문서ID = inquiries 문서ID
+    match /crmInquiryStates/{inquiryId} {
+      allow read: if isCrmUser();
+      allow create, update: if isCrmUser()
+        && exists(/databases/$(database)/documents/inquiries/$(inquiryId))
+        && request.resource.data.keys().hasOnly(['inquiryId','status','memo','noteCount','updatedAt','updatedBy','doneAt','doneBy'])
+        && request.resource.data.inquiryId == inquiryId
+        && request.resource.data.status in ['pending','done']
+        && request.resource.data.memo is string && request.resource.data.memo.size() <= 500
+        && request.resource.data.updatedBy.email == request.auth.token.email;
+      allow delete: if false;
+
+      // 메모·상태 변경 이력 — append-only
+      match /notes/{noteId} {
+        allow read: if isCrmUser();
+        allow create: if isCrmUser()
+          && request.resource.data.keys().hasOnly(['inquiryId','kind','status','body','at','by'])
+          && request.resource.data.inquiryId == inquiryId
+          && request.resource.data.kind in ['memo','status']
+          && request.resource.data.body is string && request.resource.data.body.size() <= 500
+          && request.resource.data.by.email == request.auth.token.email;
+        allow update, delete: if false;
+      }
+    }
+
+    // ── crmAccess 목록 (공용 데스크 계정 등 개별 허용) — settings/{docId} 기존 규칙에 포함됨.
+    //    ⚠️ 기존 settings 규칙은 signedIn() 이면 write 허용 → crmAccess·bizAdmins 를 아무 직원이나 고칠 수 있다.
+    //       권한 목록 문서(bizAdmins·adminHigh·snsAccess·dailySales·crmAccess)는 isAdmin() 만 쓰도록 좁히는 것을 권장(별도 결정).
+
     // 위 화이트리스트에 없는 모든 경로는 기본 거부(명시적으로 차단)
     match /{document=**}                        { allow read, write: if false; }
   }
