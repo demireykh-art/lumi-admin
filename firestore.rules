@@ -178,6 +178,10 @@ service cloud.firestore {
     match /fineshotRecords/{id}                 { allow read, write: if signedIn(); }
     match /fineshotVisits/{id}                  { allow read, write: if signedIn(); }
     match /injectionMixes/{id}                  { allow read, write: if signedIn(); }
+    // 🧪 시술준비: 시술별 준비방법 (문서ID = 'tp_' + djb2(분류|시술명), treat-prep.js keyFor).
+    //    같은 화면의 믹스(injectionMixes)와 같은 기준 — 직원 전원 읽기·쓰기, 화면이 updatedBy·updatedAt 을 남긴다.
+    //    원장·실장만 수정하게 바꾸려면 write 를 isLeaveAdmin() 으로.
+    match /treatmentProtocols/{id}              { allow read, write: if signedIn(); }
 
     // ── 인사·근태·급여 ──
     // employees: 읽기·일반 쓰기는 로그인 직원 그대로(본인 mustChangePassword 해제 등).

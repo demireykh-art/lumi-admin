@@ -8701,6 +8701,8 @@
             renderInvParentButtons();
             renderInvAuditList();
             renderLowStockAlert();
+            // 🧪 시술준비 준비방법 기록 수(홈 카드 건수) — 로그인 후 한 번만 읽는다(진입할 때는 화면이 다시 읽음)
+            if(window.TreatPrepTab && !window._tpProtosRequested){ window._tpProtosRequested=true; TreatPrepTab.loadProtocols(); }
             // 홈 화면(카테고리 카드) 렌더 후 화면 상태 결정
             renderInvHome();
             // nurse/desk/skin 처럼 자동 카테고리가 지정된 계정은 바로 리스트로 이동

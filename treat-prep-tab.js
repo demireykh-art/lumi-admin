@@ -23,7 +23,12 @@
     loadError: '',
     loading: false,
     q: '',
-    open: {}            // 펼친 시술 key → true
+    open: {},           // 펼친 시술 key → true
+    protos: {},         // treatmentProtocols: key → {cat,name,protocol,note,updatedAt,updatedBy}
+    protosLoaded: false,
+    drafts: {},         // 저장 전 입력값: key → {protocol, note} (목록을 다시 그려도 입력이 남게)
+    saving: {},         // key → true
+    status: {}          // key → '저장 중…' | '저장됨' | ''
   };
 
   function $(id) { return document.getElementById(id); }
@@ -83,11 +88,26 @@
     $('tpMixBtn').onclick = function () { if (typeof window.openMixManager === 'function') window.openMixManager(); };
     $('tpSearch').addEventListener('input', function () { S.q = this.value; renderList(); });
     $('tpBody').addEventListener('click', onBodyClick);
+    // 입력은 drafts 에 담고, 칸을 벗어나면(blur → change) 자동 저장
+    $('tpBody').addEventListener('input', function (e) {
+      var f = e.target.getAttribute && e.target.getAttribute('data-tp-field');
+      if (!f) return;
+      var key = e.target.getAttribute('data-key');
+      var d = S.drafts[key] || (S.drafts[key] = currentValues(key));
+      d[f] = e.target.value;
+      setStatus(key, isDirty(key) ? '수정 중 — 칸을 벗어나면 저장됩니다' : '');
+    });
+    $('tpBody').addEventListener('change', function (e) {
+      var f = e.target.getAttribute && e.target.getAttribute('data-tp-field');
+      if (f) saveProto(e.target.getAttribute('data-key'));
+    });
     S.mounted = true;
     return true;
   }
 
   function onBodyClick(e) {
+    var btn = e.target.closest('[data-tp-save]');
+    if (btn) { saveProto(btn.getAttribute('data-tp-save')); return; }
     var row = e.target.closest('tr.tp-row');
     if (!row) return;
     var key = row.getAttribute('data-key');
@@ -96,11 +116,141 @@
     renderList();
   }
 
-  // 펼친 시술 아래 칸 (2단계에서 준비방법 편집으로 채운다)
-  function renderDetail(t) {
-    return '<div style="font-size:.78rem;color:#6b7280">' + esc(t.name) + ' — 준비방법 기록 준비 중</div>';
+  // ── 준비방법 (treatmentProtocols) ────────────────────────────────
+  function findTreatment(key) {
+    if (!S.model) return null;
+    for (var i = 0; i < S.model.cats.length; i++) {
+      var ts = S.model.cats[i].treatments;
+      for (var j = 0; j < ts.length; j++) if (ts[j].key === key) return ts[j];
+    }
+    return null;
   }
-  function treatmentMark(t) { return ''; }
+  function savedValues(key) {
+    var p = S.protos[key] || {};
+    return { protocol: String(p.protocol || ''), note: String(p.note || '') };
+  }
+  function currentValues(key) {
+    var d = S.drafts[key];
+    return d ? { protocol: d.protocol, note: d.note } : savedValues(key);
+  }
+  function isDirty(key) {
+    var d = S.drafts[key];
+    if (!d) return false;
+    var v = savedValues(key);
+    return d.protocol !== v.protocol || d.note !== v.note;
+  }
+  function metaHtml(key) {
+    var p = S.protos[key];
+    if (!p || !p.updatedAt) return '아직 기록이 없습니다.';
+    return '마지막 수정: ' + esc(p.updatedBy || '?') + ' · ' + esc(TP.fmtTime(p.updatedAt));
+  }
+  function setStatus(key, txt) {
+    S.status[key] = txt || '';
+    var el = document.querySelector('#invPrepView [data-tp-status="' + key + '"]');
+    if (el) el.textContent = S.status[key];
+  }
+  function refreshMeta(key) {
+    var el = document.querySelector('#invPrepView [data-tp-meta="' + key + '"]');
+    if (el) el.innerHTML = metaHtml(key);
+    var mk = document.querySelector('#invPrepView [data-tp-mark="' + key + '"]');
+    if (mk) mk.textContent = TP.hasRecord(S.protos[key]) ? '📝' : '';
+  }
+
+  function renderDetail(t) {
+    var v = currentValues(t.key);
+    var ta = 'width:100%;box-sizing:border-box;font-family:inherit;font-size:.8rem;line-height:1.5;padding:.45rem .5rem;border:1px solid #ddd6fe;border-radius:var(--r-sm);background:#fff;color:var(--text);resize:vertical';
+    return ''
+      + '<div style="font-size:.74rem;font-weight:700;color:#5b21b6;margin-bottom:.3rem">🧰 시술 준비 방법</div>'
+      + '<textarea data-tp-field="protocol" data-key="' + esc(t.key) + '" rows="6" style="' + ta + '" '
+      + 'placeholder="예) 마취크림 30분 · 주사기 1cc 2개 · 약제/믹스 · 준비 순서 · 주의사항">' + esc(v.protocol) + '</textarea>'
+      + '<div style="font-size:.7rem;font-weight:600;color:#6b7280;margin:.45rem 0 .25rem">보조 메모 (선택)</div>'
+      + '<textarea data-tp-field="note" data-key="' + esc(t.key) + '" rows="2" style="' + ta + '" placeholder="참고 사항">' + esc(v.note) + '</textarea>'
+      + '<div style="display:flex;align-items:center;gap:.5rem;margin-top:.45rem;flex-wrap:wrap">'
+      + '  <button type="button" data-tp-save="' + esc(t.key) + '" style="padding:.42rem .9rem;border:none;background:#7c3aed;color:#fff;font-weight:700;font-size:.78rem;border-radius:var(--r-sm);cursor:pointer;font-family:inherit">저장</button>'
+      + '  <span data-tp-status="' + esc(t.key) + '" style="font-size:.7rem;color:#7c3aed;font-weight:600">' + esc(S.status[t.key] || '') + '</span>'
+      + '</div>'
+      + '<div data-tp-meta="' + esc(t.key) + '" style="font-size:.68rem;color:#6b7280;margin-top:.35rem">' + metaHtml(t.key) + '</div>';
+  }
+  function treatmentMark(t) { return TP.hasRecord(S.protos[t.key]) ? '📝' : ''; }
+
+  function whoAmI() {
+    var u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
+    var email = '';
+    try { email = (window.firebase && firebase.auth && firebase.auth().currentUser && firebase.auth().currentUser.email) || ''; } catch (e) { /* noop */ }
+    return (u && (u.name || u.email || u.id)) || email || 'staff';
+  }
+  function getDb() { return (typeof db !== 'undefined' && db) ? db : null; }
+
+  function loadProtocols() {
+    var d = getDb();
+    if (!d) return Promise.resolve(S.protos);
+    return d.collection(TP.COLLECTION).get().then(function (snap) {
+      var m = {};
+      snap.forEach(function (doc) { m[doc.id] = doc.data() || {}; });
+      S.protos = m;
+      S.protosLoaded = true;
+      // 화면이 떠 있으면 표시 갱신 (펼친 칸의 입력 중인 값은 drafts 로 유지된다)
+      var v = $('invPrepView');
+      if (v && v.style.display !== 'none' && S.mounted) {
+        var ae = document.activeElement;
+        if (ae && ae.getAttribute && ae.getAttribute('data-tp-field') && $('tpBody').contains(ae)) {
+          // 입력 중이면 목록을 다시 만들지 않는다(포커스 유지) — 표시·입력 안 한 칸만 갱신
+          Object.keys(S.open).forEach(refreshMeta);
+          document.querySelectorAll('#invPrepView [data-tp-mark]').forEach(function (el) {
+            el.textContent = TP.hasRecord(S.protos[el.getAttribute('data-tp-mark')]) ? '📝' : '';
+          });
+          document.querySelectorAll('#invPrepView [data-tp-field]').forEach(function (el) {
+            var k = el.getAttribute('data-key');
+            if (el !== ae && !S.drafts[k]) el.value = savedValues(k)[el.getAttribute('data-tp-field')] || '';
+          });
+        } else {
+          renderList();
+        }
+      }
+      var h = $('invHomeView');
+      if (h && h.style.display !== 'none' && typeof window.renderInvHome === 'function') window.renderInvHome();
+      return m;
+    }).catch(function (e) {
+      console.warn('[시술준비] 준비방법 로드 실패:', e && e.message || e);
+      return S.protos;
+    });
+  }
+
+  function saveProto(key) {
+    if (!key || S.saving[key]) return;
+    if (!isDirty(key)) { delete S.drafts[key]; return; }
+    var t = findTreatment(key);
+    var d = getDb();
+    if (!t || !d) { alert('저장할 수 없습니다(로그인·연결 확인).'); return; }
+    var before = S.protos[key] ? Object.assign({}, S.protos[key]) : null;
+    var v = currentValues(key);
+    var doc = {
+      cat: t.cat, name: t.name,
+      protocol: v.protocol, note: v.note,
+      updatedAt: new Date().toISOString(), updatedBy: whoAmI()
+    };
+    S.saving[key] = true;
+    setStatus(key, '저장 중…');
+    d.collection(TP.COLLECTION).doc(key).set(doc).then(function () {
+      S.protos[key] = doc;
+      // 저장하는 사이 더 입력했으면 drafts 를 남겨 다음 blur 때 이어서 저장
+      var dr = S.drafts[key];
+      if (dr && dr.protocol === v.protocol && dr.note === v.note) delete S.drafts[key];
+      setStatus(key, '저장됨 ✓');
+      refreshMeta(key);
+      setTimeout(function () { if (S.status[key] === '저장됨 ✓') setStatus(key, ''); }, 2500);
+    }).catch(function (e) {
+      // 실패 → 화면 값을 저장돼 있던 값으로 되돌리고 알림
+      if (before) S.protos[key] = before; else delete S.protos[key];
+      delete S.drafts[key];
+      var sv = savedValues(key);
+      document.querySelectorAll('#invPrepView [data-key="' + key + '"][data-tp-field]').forEach(function (el) {
+        el.value = sv[el.getAttribute('data-tp-field')] || '';
+      });
+      setStatus(key, '');
+      alert('준비방법 저장 실패: ' + (e && e.message || e) + '\n입력 전 내용으로 되돌렸습니다.');
+    }).then(function () { delete S.saving[key]; });
+  }
 
   function renderTreatment(t) {
     var isOpen = !!S.open[t.key];
@@ -122,7 +272,7 @@
     return html;
   }
 
-  function protoMap() { return {}; }
+  function protoMap() { return S.protos; }
 
   function renderList() {
     var body = $('tpBody');
@@ -176,10 +326,12 @@
     S.loading = true;
     renderList(); renderFoot();
     loadPrices();
+    loadProtocols();     // 진입할 때마다 최신 준비방법
   }
 
   window.TreatPrepTab = {
     open: open,
-    count: function () { return ''; }
+    loadProtocols: loadProtocols,
+    count: function () { return S.protosLoaded ? TP.countRecorded(S.protos) : ''; }
   };
 })();

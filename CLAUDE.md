@@ -81,6 +81,20 @@
   한 번 누르면 confirm 이 창 없이 false 를 돌려줘 저장이 조용히 멈추고(폼 안 닫힘) 단가 보정 버튼이 무반응이 된다(12/16 장갑 S 사례).
 - 테스트: `node --test "test/**/*.test.mjs"` (`test/inventory/`).
 
+## 🧪 시술준비 (재고 홈 카드, 예전 '주사제 믹스' · 2026-12-17)
+
+- 위치: 재고 홈 → **🧪 시술준비** 카드 → `#invPrepView`(`showInvPrep()`). 카드 건수 = 준비방법이 기록된 시술 수.
+- 코드: **`treat-prep.js`**(`window.TreatPrep`, 화면 없음 — price.json 로드·캐시·묶음·검색·문서 키) +
+  **`treat-prep-tab.js`**(화면). `staff.html` 은 마운트 지점·카드·`showInvPrep`·스크립트 태그만.
+- 목록 원본은 **홈페이지 가격안내** `https://www.lumiclinic.co.kr/data/price.json`(홈페이지 저장소 `lumiclinic/data/price.json`).
+  `cat+name` 으로 묶어 홈페이지처럼 분류 → 시술 / 범위 / 가격 표로 보여 준다. 캐시 `localStorage.staff_price_v1`(오프라인 폴백),
+  화면 하단에 `가격안내 v{version} · 시각` 표시. ⚠️ 통합앱 수가표(`settings/feeSchedule`)와 섞지 않는다.
+- 준비방법: `treatmentProtocols/{tp_+djb2(분류|시술명)}` — `{cat, name, protocol, note, updatedAt, updatedBy}`.
+  칸을 벗어나면(blur) 자동 저장 + 저장 버튼, 실패하면 저장돼 있던 값으로 되돌린다. 분류명·시술명이 바뀌면 키가 바뀐다(이전 기록은 남지만 연결이 끊김).
+  규칙은 믹스와 같이 직원 전원 읽기·쓰기(`signedIn()`). 원장·실장만 수정하게 하려면 write 를 `isLeaveAdmin()` 으로.
+- 믹스(제품 선택·원가)는 화면 상단 **🧪 주사제 믹스(제품·원가)** 버튼 → 기존 `openMixManager()` 그대로(수가표 헤더 🧪 도 그대로).
+- 테스트: `node --test test/treatprep`.
+
 ## 📣 SNS 탭 (관리자 전용) — 촬영 슬레이트
 
 - 위치: 통합앱 홈 → `관리` 섹션 → **SNS** (`tab-sns`, `showTop('sns')`).
