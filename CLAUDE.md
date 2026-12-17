@@ -103,7 +103,9 @@
     테스트: `test/rules/treatcost.rules.test.mjs`.
   · 다시 열면 재고에 있는 품목은 지금 재고 단가로 다시 계산(저장된 단가는 재고에서 지워진 품목의 대체값). 계산 함수는 `treat-prep.js`(`parseQty`·`rowCost`·`costTotal`).
   · 기존 주사제 믹스(`_mixCost`·`_supplyLookup`)·수가표 원가 연동은 그대로다(이 탭은 별도 계산).
-- 믹스(제품 선택·원가)는 화면 상단 **🧪 주사제 믹스(제품·원가)** 버튼 → 기존 `openMixManager()` 그대로(수가표 헤더 🧪 도 그대로).
+- 믹스(제품 선택·원가)는 화면 상단 **🧪 주사제 믹스(제품·원가)** 버튼 → 기존 `openMixManager()`(수가표 헤더 🧪 도 같음).
+  🔒 **관리자 계정만** (12/18): 두 버튼은 `_applyCostAdminUi()` 가 숨기고 `openMixManager()` 진입부도 막는다.
+  규칙 `injectionMixes` 는 읽기 직원 전원(수가표 소모품·분당수익 계산이 씀) · 쓰기 `isCostAdmin()`.
 - 테스트: `node --test test/treatprep`.
 
 ## 📣 SNS 탭 (관리자 전용) — 촬영 슬레이트

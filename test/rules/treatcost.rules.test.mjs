@@ -51,6 +51,13 @@ await T('6) 준비방법(treatmentProtocols)은 직원도 읽기·쓰기 → 허
     await assertSucceeds(setDoc(doc(dbStaff, 'treatmentProtocols/tp_x'), { protocol: '마취크림 30분' }));
     await assertSucceeds(getDoc(doc(dbStaff, 'treatmentProtocols/tp_x')));
 });
+await T('6) 주사제 믹스: 직원 읽기 허용 · 쓰기 거부, 관리자 쓰기 허용', async () => {
+    await testEnv.withSecurityRulesDisabled(async ctx => { await setDoc(doc(ctx.firestore(), 'injectionMixes/m1'), { name: '마취믹스' }); });
+    await assertSucceeds(getDoc(doc(dbStaff, 'injectionMixes/m1')));
+    await assertFails(setDoc(doc(dbStaff, 'injectionMixes/m2'), { name: 'x' }));
+    await assertFails(deleteDoc(doc(dbStaff, 'injectionMixes/m1')));
+    await assertSucceeds(setDoc(doc(dbAdmin, 'injectionMixes/m2'), { name: 'x' }));
+});
 const pass = results.filter(r => r.pass).length, fail = results.length - pass;
 console.log('\n' + '='.repeat(60));
 console.log(`총 ${results.length} · 통과 ${pass} · 실패 ${fail}`);

@@ -1128,7 +1128,7 @@
                     <div class="card-title" id="feeStickyBar" style="display:block;position:sticky;top:calc(-1 * var(--pad));z-index:20;background:var(--bg-card);margin:0 calc(-1 * var(--card-pad)) .6rem;padding:.6rem var(--card-pad);border-bottom:1px solid var(--border)">
                         <div style="display:flex;align-items:center;gap:.4rem;margin-bottom:.4rem">
                             <span class="view-title" id="feeTitle">시술 수가표</span>
-                            <button onclick="openMixManager()" title="주사제 믹스 관리 (주사마취 등)" style="font-size:.95rem;line-height:1;padding:.25rem .4rem;flex-shrink:0;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);cursor:pointer">🧪</button>
+                            <button id="feeMixBtn" onclick="openMixManager()" title="주사제 믹스 관리 (주사마취 등) — 관리자 계정만" style="display:none;font-size:.95rem;line-height:1;padding:.25rem .4rem;flex-shrink:0;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);cursor:pointer">🧪</button>
                             <button id="feeAnesToggle" onclick="feeToggleInclAnes()" title="분당수익 계산에 연고마취 시간 포함/제외" style="font-size:.95rem;line-height:1;padding:.25rem .4rem;flex-shrink:0;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);cursor:pointer">🧴</button>
                             <button id="feeBadgesToggle" onclick="feeToggleBadges()" title="가격 외 정보(회차·시간·소모품·분당수익) 표시/숨김" style="font-size:.95rem;line-height:1;padding:.25rem .4rem;flex-shrink:0;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);cursor:pointer">👁</button>
                             <button onclick="_feeBack()" id="feeBackBtn" title="뒤로가기" aria-label="뒤로가기" style="font-size:1rem;line-height:1;padding:.25rem .5rem;flex-shrink:0;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);cursor:pointer">←</button>
@@ -4237,7 +4237,18 @@
                 });
             }catch(e){ alert('믹스 저장 실패: '+(e?.message||e)); }
         }
+        // 🔒 주사제 믹스(제품·원가) 화면은 관리자 계정(clinic.lumi@gmail.com)만 — 시술준비 원가와 같은 기준(TreatPrep.COST_ADMIN_EMAILS).
+        //    믹스 데이터 읽기는 수가표 소모품 계산에 쓰여서 직원도 그대로, 쓰기는 규칙에서 관리자만.
+        function _isCostAdminUser(){
+            try{ const em=(firebase.auth().currentUser||{}).email||''; return !!(window.TreatPrep&&TreatPrep.isCostAdmin(em)); }catch(_){ return false; }
+        }
+        function _applyCostAdminUi(){
+            const ok=_isCostAdminUser();
+            const b=document.getElementById('feeMixBtn'); if(b) b.style.display=ok?'':'none';
+            const t=document.getElementById('tpMixBtn'); if(t) t.style.display=ok?'':'none';
+        }
         async function openMixManager(){
+            if(!_isCostAdminUser()){ alert('주사제 믹스·원가는 관리자 계정만 볼 수 있어요.'); return; }
             const modal=document.getElementById('mixModal'); if(modal) modal.classList.add('active');
             const list=document.getElementById('mixList');
             // 이미 한번 로드했으면 캐시로 즉시 표시(빠르게 열림) → 최신본은 백그라운드로 동기화
@@ -4957,6 +4968,7 @@
             // 공지 실시간 동기화 시작 (전 기기 즉시 반영)
             _migrateLocalNoticesToFirestore().finally(()=>_initNoticesRealtime());
             _initRequestsRealtime();
+            _applyCostAdminUi();   // 🧪 주사제 믹스 버튼: 관리자 계정만
             // 병원 진료일정 · 직원 연차(달력 표시용) 실시간 동기화
             _initClinicSchedRealtime();
             _initCalLeaveRealtime();
@@ -24050,7 +24062,7 @@
     <script src="annual-leave-core.js?v=20261215a"></script>
     <script src="inventory-products.js?v=20261216b"></script>
     <script src="treat-prep.js?v=20261217d"></script>
-    <script src="treat-prep-tab.js?v=20261217d"></script>
+    <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261216b"></script>
