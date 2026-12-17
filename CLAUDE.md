@@ -185,3 +185,13 @@
 - 노출 대상: `_chartVisible` 과 같음(개인계정 ∥ 관리자). 실제 권한은 lumi-crm 서버가 `settings/*` 로 다시 판정 (`settings/crmAccess` = 공용계정 개별 허용).
 - 규칙: `firestore.rules` 의 `💬 lumi-crm` 블록 — `inquiries`·`callLogs` 읽기 전용, 원문(private) 관리자만, `crmInquiryStates`(+`notes` append-only).
 - 테스트: `node --test test/crm` · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/crm.rules.test.mjs"`
+
+## 🕘 출퇴근 누락 신청 (지난 날짜, 2026-12-17 ~)
+
+- 직원: 통합앱 출퇴근 화면 **📝 출퇴근 누락 신청** — 어제~62일 전, 그날 기록이 아예 없을 때만. 출근·퇴근 시간 + 사유.
+- 저장: `attendance` 새 문서에 `checkIn/checkOut` 없이 `pendingCheckIn/pendingCheckOut` + `checkinStatus/checkoutStatus:'pending'` + `missingDay:true, missingReason`.
+  승인 전엔 `checkIn` 이 없어서 출근일·식대·OT 계산에 안 들어간다(전부 `checkIn`/`checkOut` 기준).
+- 승인: 통합앱 STAFF 관리 근태 목록 맨 위 **✓ 출근·퇴근 승인**(한 번에 확정, 지각·조퇴 계산) / 관리자앱은 기존 출근승인·퇴근승인 버튼 두 번.
+  반려하면 기록이 남아 직원 화면에 사유가 보이고 직원이 '지우기'.
+- 기록이 이미 있는 날은 이 신청이 막힌다 → 기존 '출근 시간 정정 요청' / 퇴근 누락 정정을 쓴다.
+

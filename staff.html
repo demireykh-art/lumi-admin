@@ -775,6 +775,17 @@
                     </div>
                 </div>
 
+                <!-- 출퇴근 누락 신청 (지난 날짜에 기록이 아예 없을 때 — 로그인 오류 등) -->
+                <div style="margin-bottom:1rem">
+                    <button onclick="toggleMissingDay()" id="missingDayToggle" style="width:100%;padding:.55rem;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:.85rem;font-weight:600;cursor:pointer;border-radius:var(--r-sm)">📝 출퇴근 누락 신청 (지난 날짜)</button>
+                    <div id="missingDayBox" style="display:none;background:#f0fdf4;border:1px solid #bbf7d0;border-top:none;padding:.85rem;border-radius:0 0 var(--r-sm) var(--r-sm)">
+                        <div style="font-size:.8rem;color:#166534;margin-bottom:.6rem;line-height:1.5">
+                            로그인 오류 등으로 <b>그날 출근·퇴근 기록이 아예 없을 때</b> 실제 출퇴근 시간을 적어 승인 요청을 보내세요. <b>관리자 승인 전에는 출근일·식대에 들어가지 않아요.</b>
+                        </div>
+                        <div id="missingDayBody"></div>
+                    </div>
+                </div>
+
                 <div class="stats-grid">
                     <div class="stat-card"><div class="stat-value" id="attWorkDays">0</div><div class="stat-label">출근일</div></div>
                     <div class="stat-card orange"><div class="stat-value" id="attLate">0</div><div class="stat-label">지각</div></div>
@@ -6587,6 +6598,91 @@
         function dismissMissedAlert(){
             _missedDismissed=true;
             document.getElementById('missedClockOutAlert').style.display='none';
+        }
+
+        // ===== 출퇴근 누락 신청 (지난 날짜, 기록 없음) =====
+        //  · attendance 에 checkIn/checkOut 없이 pendingCheckIn/pendingCheckOut + checkinStatus/checkoutStatus='pending'
+        //    + missingDay:true 로 만든다 → 관리자 화면의 기존 '출근 승인'/'퇴근 승인' 버튼으로 각각 확정.
+        //  · 승인 전에는 checkIn 이 없어 출근일·식대·근무시간 계산에 안 잡힌다(다른 계산은 모두 checkIn 기준).
+        const MISSING_DAY_MAX_BACK=62;   // 며칠 전까지 신청 가능
+        function toggleMissingDay(){
+            const box=document.getElementById('missingDayBox');
+            if(!box) return;
+            if(box.style.display!=='none'){ box.style.display='none'; return; }
+            box.style.display='block';
+            renderMissingDay();
+        }
+        function _mdYmd(offsetDays){
+            const k=new Date(Date.now()+9*60*60*1000); k.setUTCDate(k.getUTCDate()+offsetDays);
+            return k.toISOString().split('T')[0];
+        }
+        function renderMissingDay(){
+            const body=document.getElementById('missingDayBody');
+            if(!body) return;
+            const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+            const yday=_mdYmd(-1), lo=_mdYmd(-MISSING_DAY_MAX_BACK);
+            const mine=(attendance||[]).filter(a=>a.missingDay && !a.checkIn)
+                .sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+            const list=mine.map(a=>{
+                const st=(a.checkinStatus==='rejected'||a.checkoutStatus==='rejected')
+                    ? `<span style="color:#b91c1c">⛔ 반려${(a.checkinRejectReason||a.checkoutRejectReason)?(' ('+esc(a.checkinRejectReason||a.checkoutRejectReason)+')'):''}</span>`
+                    : '<span style="color:#b45309">📋 승인 대기</span>';
+                return `<div style="border-top:1px dashed #bbf7d0;padding:.5rem 0;display:flex;align-items:center;gap:.5rem">
+                    <div style="flex:1;font-size:.82rem;color:#166534"><b>${esc(a.date)}</b> · 출근 ${esc(a.pendingCheckIn||'-')} · 퇴근 ${esc(a.pendingCheckOut||'-')}<br>${st}</div>
+                    <button onclick="cancelMissingDay('${esc(a.id)}')" style="padding:.35rem .7rem;background:#fff;border:1px solid #16a34a;color:#166534;font-size:.76rem;cursor:pointer;border-radius:var(--r-sm)">${(a.checkinStatus==='rejected'||a.checkoutStatus==='rejected')?'지우기':'요청 취소'}</button>
+                </div>`;
+            }).join('');
+            const inp='padding:.45rem;border:1px solid #bbf7d0;border-radius:var(--r-sm);font-size:.95rem;background:#fff';
+            body.innerHTML=`
+                <div style="display:grid;grid-template-columns:auto 1fr;gap:.45rem .6rem;align-items:center;font-size:.82rem;color:#166534">
+                    <label for="mdDate">날짜</label><input type="date" id="mdDate" min="${lo}" max="${yday}" style="${inp}">
+                    <label for="mdIn">출근</label><input type="time" id="mdIn" value="09:00" style="${inp}">
+                    <label for="mdOut">퇴근</label><input type="time" id="mdOut" value="18:00" style="${inp}">
+                    <label for="mdReason">사유</label><input type="text" id="mdReason" maxlength="100" placeholder="예: 로그인 오류로 출퇴근 못 누름" style="${inp}">
+                </div>
+                <button onclick="requestMissingDay()" style="width:100%;margin-top:.6rem;padding:.6rem;background:#16a34a;color:#fff;border:none;font-size:.85rem;font-weight:600;cursor:pointer;border-radius:var(--r-sm)">승인 요청 보내기</button>
+                ${list?('<div style="margin-top:.6rem">'+list+'</div>'):''}`;
+        }
+        async function requestMissingDay(){
+            const g=(id)=>(document.getElementById(id)||{}).value||'';
+            const date=g('mdDate'), tin=g('mdIn'), tout=g('mdOut'), reason=g('mdReason').trim();
+            const yday=_mdYmd(-1), lo=_mdYmd(-MISSING_DAY_MAX_BACK);
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ alert('날짜를 골라주세요.'); return; }
+            if(date>yday){ alert('오늘 출퇴근은 출근·퇴근 버튼으로 해주세요. (지난 날짜만 신청)'); return; }
+            if(date<lo){ alert(MISSING_DAY_MAX_BACK+'일보다 지난 날짜는 관리자에게 직접 말씀해 주세요.'); return; }
+            if(!/^\d{2}:\d{2}$/.test(tin)||!/^\d{2}:\d{2}$/.test(tout)){ alert('출근·퇴근 시간을 입력해주세요.'); return; }
+            if(tout<=tin){ alert('퇴근 시간이 출근 시간보다 늦어야 해요.'); return; }
+            if(!reason){ alert('사유를 적어주세요. (예: 로그인 오류)'); return; }
+            const same=(attendance||[]).filter(a=>a.date===date);
+            if(same.some(a=>a.checkIn)){ alert(date+' 에는 이미 출근 기록이 있어요.\n시간이 다르면 \'출근 시간 정정 요청\'을, 퇴근만 빠졌으면 퇴근 누락 안내를 이용해 주세요.'); return; }
+            if(same.some(a=>a.missingDay)){ alert(date+' 은 이미 누락 신청이 들어가 있어요.'); return; }
+            if(!(await _uiConfirm(`${date} 출근 ${tin} · 퇴근 ${tout} 으로 승인 요청을 보낼까요?\n\n※ 실제 출퇴근한 시간을 정확히 적어주세요.\n관리자 승인 후 출근일·식대에 반영됩니다.`))) return;
+            const who=(currentUser&&(currentUser.name||currentUser.id))||'';
+            try{
+                await db.collection('attendance').add({
+                    employeeId:currentUser.id,
+                    employeeName:currentUser.name||'',
+                    date,
+                    missingDay:true,
+                    missingReason:reason,
+                    pendingCheckIn:tin, checkinStatus:'pending', checkinNote:'출퇴근 누락 - 본인 신청',
+                    checkinRequestedBy:who, checkinRequestedAt:firebase.firestore.FieldValue.serverTimestamp(),
+                    pendingCheckOut:tout, checkoutStatus:'pending', checkoutBlockReason:'누락 신청: '+reason,
+                    checkoutRequestedBy:who, checkoutRequestedAt:firebase.firestore.FieldValue.serverTimestamp(),
+                    createdAt:firebase.firestore.FieldValue.serverTimestamp()
+                });
+                alert('승인 요청을 보냈어요. 관리자 승인 후 반영됩니다.');
+                await loadAttendance(); renderAttendance(); renderMissingDay();
+            }catch(e){ alert('요청 실패: '+(e.message||e)); }
+        }
+        async function cancelMissingDay(recId){
+            const rec=(attendance||[]).find(a=>a.id===recId);
+            if(!rec||!rec.missingDay||rec.checkIn){ alert('취소할 수 없는 기록이에요.'); return; }
+            if(!(await _uiConfirm(rec.date+' 누락 신청을 지울까요?'))) return;
+            try{
+                await db.collection('attendance').doc(recId).delete();
+                await loadAttendance(); renderAttendance(); renderMissingDay();
+            }catch(e){ alert('취소 실패: '+(e.message||e)); }
         }
 
         // ===== 출근 시간 정정 요청 (버튼 늦게 누름 등) =====
@@ -16652,7 +16748,15 @@
                             <button onclick="_staffApproveCheckout('${a.id}')" style="background:#4338ca;border:1px solid #4338ca;color:#fff;padding:.3rem .8rem;font-size:.72rem;border-radius:var(--r-sm);cursor:pointer;font-weight:600">✓ 퇴근 승인</button>
                         </div>`;
                     }
-                    const tag=(ciPending&&coPending)?'출근·퇴근 정정 승인대기':(ciPending?'출근 정정 승인대기':'퇴근 정정 승인대기');
+                    const tag=a.missingDay?'📝 출퇴근 누락 신청':((ciPending&&coPending)?'출근·퇴근 정정 승인대기':(ciPending?'출근 정정 승인대기':'퇴근 정정 승인대기'));
+                    if(a.missingDay && ciPending && coPending){
+                        rows=`<div style="font-size:.75rem;color:#374151;margin-top:.15rem">기록 없음 → 요청 출근 <b>${_esc(a.pendingCheckIn||'-')}</b> · 퇴근 <b>${_esc(a.pendingCheckOut||'-')}</b>${a.checkinRequestedBy?(' · 요청자 '+_esc(a.checkinRequestedBy)):''}</div>
+                        ${a.missingReason?`<div style="font-size:.7rem;color:#b45309;margin-top:.1rem">사유: ${_esc(a.missingReason)}</div>`:''}
+                        <div style="display:flex;gap:.3rem;margin-top:.35rem;justify-content:flex-end">
+                            <button onclick="_staffRejectMissingDay('${a.id}')" style="background:#fff;border:1px solid #ef4444;color:#dc2626;padding:.3rem .7rem;font-size:.72rem;border-radius:var(--r-sm);cursor:pointer">반려</button>
+                            <button onclick="_staffApproveMissingDay('${a.id}')" style="background:#16a34a;border:1px solid #16a34a;color:#fff;padding:.3rem .8rem;font-size:.72rem;border-radius:var(--r-sm);cursor:pointer;font-weight:600">✓ 출근·퇴근 승인</button>
+                        </div>`;
+                    }
                     return `<div style="padding:.55rem .6rem;border:1px solid #fcd34d;border-radius:var(--r-sm);margin-bottom:.35rem;background:#fffbeb">
                         <div style="font-weight:700;font-size:.82rem">${_esc(_name(a))} <span style="color:#6b7280;font-weight:500;font-size:.75rem">${_esc(a.date||'')}</span>
                             <span style="background:#fde68a;color:#92400e;padding:1px 7px;border-radius:var(--r-sm);font-size:.66rem;margin-left:4px">${tag}</span></div>
@@ -16782,6 +16886,52 @@
                 Object.assign(att,{checkIn:t,status:newStatus,checkinStatus:'approved'}); delete att.pendingCheckIn;
                 _renderStaffAdminBody();
             }catch(e){ alert('승인 실패: '+(e?.message||e)); }
+        }
+        // 출퇴근 누락 신청 승인 → checkIn·checkOut 확정(지각·조퇴 계산) 한 번에
+        async function _staffApproveMissingDay(id){
+            const att=_staffAdminAttendance.find(a=>a.id===id);
+            if(!att){ alert('기록을 찾을 수 없습니다.'); return; }
+            const tin=att.pendingCheckIn, tout=att.pendingCheckOut;
+            if(!/^\d{2}:\d{2}$/.test(tin||'')||!/^\d{2}:\d{2}$/.test(tout||'')){ alert('요청된 시간이 올바르지 않습니다.'); return; }
+            const _nm=(()=>{ const e=(_staffAdminEmployees||[]).find(x=>x.id===(att.employeeId||att.empId)); return (e&&e.name)||att.employeeName||att.employeeId||'직원'; })();
+            if(!confirm(`${_nm} · ${att.date}\n출근 ${tin} · 퇴근 ${tout} 으로 승인합니다.${att.missingReason?('\n사유: '+att.missingReason):''}`)) return;
+            try{
+                const [ih,im]=tin.split(':').map(Number), [oh,om]=tout.split(':').map(Number);
+                let newStatus='normal';
+                if(ih*60+im > ATT_LATE_H*60+ATT_LATE_M) newStatus='late';
+                else if(oh*60+om < getWorkEndMin(att.date)-10) newStatus='early';
+                const who=(currentUser&&(currentUser.name||currentUser.id))||'';
+                const D=firebase.firestore.FieldValue.delete(), TS=firebase.firestore.FieldValue.serverTimestamp();
+                await db.collection('attendance').doc(id).update({
+                    checkIn:tin, checkOut:tout, status:newStatus,
+                    manualCorrection:true, correctionNote:'출퇴근 누락 - 승인됨',
+                    checkinStatus:'approved', checkoutStatus:'approved',
+                    checkinApprovedBy:who, checkoutApprovedBy:who, checkinApprovedAt:TS, checkoutApprovedAt:TS, correctedAt:TS,
+                    pendingCheckIn:D, pendingCheckOut:D, checkinRejectReason:D, checkoutRejectReason:D
+                });
+                Object.assign(att,{checkIn:tin,checkOut:tout,status:newStatus,checkinStatus:'approved',checkoutStatus:'approved'});
+                delete att.pendingCheckIn; delete att.pendingCheckOut;
+                _renderStaffAdminBody();
+            }catch(e){ alert('승인 실패: '+(e?.message||e)); }
+        }
+        // 출퇴근 누락 신청 반려 (기록은 남겨 직원 화면에 사유 표시 → 직원이 '지우기')
+        async function _staffRejectMissingDay(id){
+            const att=_staffAdminAttendance.find(a=>a.id===id);
+            if(!att){ alert('기록을 찾을 수 없습니다.'); return; }
+            const reason=prompt('반려 사유(직원에게 표시됩니다):','시간 확인 필요');
+            if(reason===null) return;
+            const who=(currentUser&&(currentUser.name||currentUser.id))||'';
+            try{
+                await db.collection('attendance').doc(id).update({
+                    checkinStatus:'rejected', checkoutStatus:'rejected',
+                    checkinRejectReason:reason.trim()||'', checkoutRejectReason:reason.trim()||'',
+                    checkinRejectedBy:who, checkoutRejectedBy:who,
+                    checkinRejectedAt:firebase.firestore.FieldValue.serverTimestamp(),
+                    checkoutRejectedAt:firebase.firestore.FieldValue.serverTimestamp()
+                });
+                Object.assign(att,{checkinStatus:'rejected',checkoutStatus:'rejected',checkinRejectReason:reason.trim()||''});
+                _renderStaffAdminBody();
+            }catch(e){ alert('반려 실패: '+(e?.message||e)); }
         }
         // 출근 정정 요청 반려
         async function _staffRejectCheckin(id){
