@@ -6655,24 +6655,37 @@
                     <label for="mdOut">퇴근</label><input type="time" id="mdOut" value="18:00" style="${inp}">
                     <label for="mdReason">사유</label><input type="text" id="mdReason" maxlength="100" placeholder="예: 로그인 오류로 출퇴근 못 누름" style="${inp}">
                 </div>
-                <button onclick="requestMissingDay()" style="width:100%;margin-top:.6rem;padding:.6rem;background:#16a34a;color:#fff;border:none;font-size:.85rem;font-weight:600;cursor:pointer;border-radius:var(--r-sm)">승인 요청 보내기</button>
+                <div id="mdMsg" style="display:none;margin-top:.6rem;padding:.55rem .65rem;border-radius:var(--r-sm);font-size:.82rem;line-height:1.45;white-space:pre-wrap"></div>
+                <button id="mdSendBtn" onclick="requestMissingDay()" style="width:100%;margin-top:.6rem;padding:.6rem;background:#16a34a;color:#fff;border:none;font-size:.85rem;font-weight:600;cursor:pointer;border-radius:var(--r-sm)">승인 요청 보내기</button>
                 ${list?('<div style="margin-top:.6rem">'+list+'</div>'):''}`;
         }
-        async function requestMissingDay(){
+        // 안내는 alert 대신 화면 안 글자로 — 아이폰 '대화상자 차단' 뒤엔 alert 가 안 떠서 버튼이 무반응처럼 보였다(12/17 김리윤)
+        function _mdMsg(msg, ok){
+            const el=document.getElementById('mdMsg');
+            if(!el){ try{ alert(msg); }catch(_){} return; }
+            el.textContent=msg;
+            el.style.display='block';
+            el.style.background=ok?'#dcfce7':'#fee2e2';
+            el.style.color=ok?'#166534':'#991b1b';
+            try{ el.scrollIntoView({block:'nearest',behavior:'smooth'}); }catch(_){}
+        }
+        async function requestMissingDay(){ try{ await _requestMissingDay(); }catch(e){ _mdMsg('오류: '+(e&&e.message||e)); } }
+        async function _requestMissingDay(){
             const g=(id)=>(document.getElementById(id)||{}).value||'';
             const date=g('mdDate'), tin=g('mdIn'), tout=g('mdOut'), reason=g('mdReason').trim();
             const yday=_mdYmd(-1), lo=_mdYmd(-MISSING_DAY_MAX_BACK);
-            if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ alert('날짜를 골라주세요.'); return; }
-            if(date>yday){ alert('오늘 출퇴근은 출근·퇴근 버튼으로 해주세요. (지난 날짜만 신청)'); return; }
-            if(date<lo){ alert(MISSING_DAY_MAX_BACK+'일보다 지난 날짜는 관리자에게 직접 말씀해 주세요.'); return; }
-            if(!/^\d{2}:\d{2}$/.test(tin)||!/^\d{2}:\d{2}$/.test(tout)){ alert('출근·퇴근 시간을 입력해주세요.'); return; }
-            if(tout<=tin){ alert('퇴근 시간이 출근 시간보다 늦어야 해요.'); return; }
-            if(!reason){ alert('사유를 적어주세요. (예: 로그인 오류)'); return; }
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){ _mdMsg('날짜를 골라주세요.'); return; }
+            if(date>yday){ _mdMsg('오늘 출퇴근은 출근·퇴근 버튼으로 해주세요. (지난 날짜만 신청)'); return; }
+            if(date<lo){ _mdMsg(MISSING_DAY_MAX_BACK+'일보다 지난 날짜는 관리자에게 직접 말씀해 주세요.'); return; }
+            if(!/^\d{2}:\d{2}$/.test(tin)||!/^\d{2}:\d{2}$/.test(tout)){ _mdMsg('출근·퇴근 시간을 입력해주세요.'); return; }
+            if(tout<=tin){ _mdMsg('퇴근 시간이 출근 시간보다 늦어야 해요.'); return; }
+            if(!reason){ _mdMsg('사유를 적어주세요. (예: 로그인 오류)'); return; }
             const same=(attendance||[]).filter(a=>a.date===date);
-            if(same.some(a=>a.checkIn)){ alert(date+' 에는 이미 출근 기록이 있어요.\n시간이 다르면 \'출근 시간 정정 요청\'을, 퇴근만 빠졌으면 퇴근 누락 안내를 이용해 주세요.'); return; }
-            if(same.some(a=>a.missingDay)){ alert(date+' 은 이미 누락 신청이 들어가 있어요.'); return; }
+            if(same.some(a=>a.checkIn)){ _mdMsg(date+' 에는 이미 출근 기록이 있어요.\n시간이 다르면 \'출근 시간 정정 요청\'을, 퇴근만 빠졌으면 퇴근 누락 안내를 이용해 주세요.'); return; }
+            if(same.some(a=>a.missingDay)){ _mdMsg(date+' 은 이미 누락 신청이 들어가 있어요.'); return; }
             if(!(await _uiConfirm(`${date} 출근 ${tin} · 퇴근 ${tout} 으로 승인 요청을 보낼까요?\n\n※ 실제 출퇴근한 시간을 정확히 적어주세요.\n관리자 승인 후 출근일·식대에 반영됩니다.`))) return;
             const who=(currentUser&&(currentUser.name||currentUser.id))||'';
+            const btn=document.getElementById('mdSendBtn'); if(btn){ btn.disabled=true; btn.textContent='보내는 중…'; }
             try{
                 await db.collection('attendance').add({
                     employeeId:currentUser.id,
@@ -6686,9 +6699,9 @@
                     checkoutRequestedBy:who, checkoutRequestedAt:firebase.firestore.FieldValue.serverTimestamp(),
                     createdAt:firebase.firestore.FieldValue.serverTimestamp()
                 });
-                alert('승인 요청을 보냈어요. 관리자 승인 후 반영됩니다.');
                 await loadAttendance(); renderAttendance(); renderMissingDay();
-            }catch(e){ alert('요청 실패: '+(e.message||e)); }
+                _mdMsg('✅ '+date+' 승인 요청을 보냈어요. 관리자 승인 후 반영됩니다.', true);
+            }catch(e){ _mdMsg('요청 실패: '+(e.message||e)); if(btn){ btn.disabled=false; btn.textContent='승인 요청 보내기'; } }
         }
         async function cancelMissingDay(recId){
             const rec=(attendance||[]).find(a=>a.id===recId);
