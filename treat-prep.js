@@ -168,7 +168,36 @@
       .catch(fallback);
   }
 
+  // ── 원가 (시술 1회에 들어가는 재고 품목 × 수량) ──
+  //   행: {itemId, name, unit, qty, unitPrice}. qty 는 소수 허용(0.5, 2.5 …).
+  //   '1,5' 처럼 쉼표로 쓴 소수도 받는다. 음수·숫자 아님 → 0.
+  function parseQty(v) {
+    if (typeof v === 'number') return (isFinite(v) && v > 0) ? v : 0;
+    var s = String(v == null ? '' : v).trim().replace(/\s/g, '');
+    if (/^\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.');   // 2,5 → 2.5 (1,000 은 천 단위)
+    s = s.replace(/,/g, '');
+    var n = Number(s);
+    return (isFinite(n) && n > 0) ? n : 0;
+  }
+  function rowCost(row) {
+    if (!row) return 0;
+    var u = Number(row.unitPrice) || 0, q = parseQty(row.qty);
+    return Math.round(u * q);
+  }
+  function costTotal(rows) {
+    return (Array.isArray(rows) ? rows : []).reduce(function (s, r) { return s + rowCost(r); }, 0);
+  }
+  // 저장용으로 정리: 이름 없는 행 제거, 숫자 정규화
+  function cleanCostRows(rows) {
+    return (Array.isArray(rows) ? rows : []).filter(function (r) { return r && str(r.name); }).map(function (r) {
+      return { itemId: str(r.itemId), name: str(r.name), unit: str(r.unit) || '개',
+        qty: parseQty(r.qty), unitPrice: Math.max(0, Number(r.unitPrice) || 0) };
+    });
+  }
+  function hasCost(p) { return !!(p && Array.isArray(p.costItems) && p.costItems.length); }
+
   return {
+    parseQty: parseQty, rowCost: rowCost, costTotal: costTotal, cleanCostRows: cleanCostRows, hasCost: hasCost,
     PRICE_URL: PRICE_URL, CACHE_KEY: CACHE_KEY, COLLECTION: COLLECTION,
     djb2: djb2, keyFor: keyFor, normalize: normalize, priceLabel: priceLabel,
     norm: norm, filter: filter, hasRecord: hasRecord, countRecorded: countRecorded,

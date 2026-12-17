@@ -128,3 +128,29 @@ test('fmtTime: ISO → YYYY-MM-DD HH:mm, 잘못된 값은 빈 문자열', () => 
   assert.equal(T.fmtTime(''), '');
   assert.equal(T.fmtTime('nope'), '');
 });
+
+// ── 💰 원가 (재고 단가 × 수량, 소수 수량) ──
+test('parseQty: 소수·쉼표 소수·천 단위·음수', () => {
+  assert.equal(T.parseQty('0.5'), 0.5);
+  assert.equal(T.parseQty('2,5'), 2.5);
+  assert.equal(T.parseQty('1,000'), 1000);
+  assert.equal(T.parseQty(''), 0);
+  assert.equal(T.parseQty('-1'), 0);
+  assert.equal(T.parseQty('abc'), 0);
+  assert.equal(T.parseQty(1.25), 1.25);
+});
+test('rowCost·costTotal: 단가 × 수량, 반올림, 합계', () => {
+  assert.equal(T.rowCost({ unitPrice: 73, qty: 0.5 }), 37);
+  assert.equal(T.rowCost({ unitPrice: 1780, qty: '2.5' }), 4450);
+  assert.equal(T.costTotal([{ unitPrice: 1780, qty: 2.5 }, { unitPrice: 73, qty: '1' }, { unitPrice: 0, qty: 3 }]), 4523);
+  assert.equal(T.costTotal(null), 0);
+});
+test('cleanCostRows: 이름 없는 행 제거·숫자 정규화', () => {
+  const rows = T.cleanCostRows([{ name: '듀오덤', qty: '0,5', unitPrice: '1780', itemId: 'a' }, { name: '', qty: 1 }, { name: '거즈', qty: -2, unitPrice: -5 }]);
+  assert.deepEqual(rows, [
+    { itemId: 'a', name: '듀오덤', unit: '개', qty: 0.5, unitPrice: 1780 },
+    { itemId: '', name: '거즈', unit: '개', qty: 0, unitPrice: 0 }
+  ]);
+  assert.equal(T.hasCost({ costItems: rows }), true);
+  assert.equal(T.hasCost({}), false);
+});

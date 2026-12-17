@@ -28,7 +28,10 @@
     protosLoaded: false,
     drafts: {},         // 저장 전 입력값: key → {protocol, note} (목록을 다시 그려도 입력이 남게)
     saving: {},         // key → true
-    status: {}          // key → '저장 중…' | '저장됨' | ''
+    status: {},         // key → '저장 중…' | '저장됨' | ''
+    sub: {},            // 펼친 시술의 하위 탭: key → 'prep' | 'cost'
+    cost: {},           // 원가 편집 중 행: key → [{itemId,name,unit,qty,unitPrice}] (저장 전까지)
+    costStatus: {}      // key → 원가 저장 상태 문구
   };
 
   function $(id) { return document.getElementById(id); }
@@ -64,7 +67,17 @@
       + '#invPrepView td.tp-detail{background:#faf5ff;padding:.6rem .6rem .7rem;border-bottom:2px solid #ddd6fe}'
       + '#invPrepView .tp-foot{font-size:.66rem;color:var(--text-secondary);line-height:1.55;margin-top:.4rem;border-top:1px solid var(--border);padding-top:.5rem}'
       + '#invPrepView .tp-src{font-size:.66rem;color:#6b7280;margin-top:.35rem}'
-      + '#invPrepView .tp-empty{color:#9ca3af;font-size:.85rem;padding:1rem;text-align:center}';
+      + '#invPrepView .tp-empty{color:#9ca3af;font-size:.85rem;padding:1rem;text-align:center}'
+      + '#invPrepView .tp-subtabs{display:flex;gap:.3rem;margin-bottom:.55rem}'
+      + '#invPrepView .tp-subtab{flex:1;padding:.45rem .5rem;border:1px solid #ddd6fe;background:#fff;color:#5b21b6;font-weight:700;font-size:.8rem;border-radius:var(--r-sm);cursor:pointer;font-family:inherit}'
+      + '#invPrepView .tp-subtab.on{background:#7c3aed;color:#fff;border-color:#7c3aed}'
+      + '#invPrepView .tp-cost-row{display:flex;align-items:center;gap:.35rem;padding:.35rem 0;border-bottom:1px dashed #ddd6fe}'
+      + '#invPrepView .tp-cost-name{flex:1 1 auto;min-width:0;text-align:left;padding:.4rem .45rem;border:1px solid #ddd6fe;background:#fff;border-radius:var(--r-sm);font-size:.78rem;font-family:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      + '#invPrepView .tp-cost-qty{flex:0 0 4.2rem;width:4.2rem;padding:.4rem .35rem;border:1px solid #ddd6fe;border-radius:var(--r-sm);font-size:.85rem;text-align:right;font-family:inherit;box-sizing:border-box}'
+      + '#invPrepView .tp-cost-unit{flex:0 0 auto;font-size:.7rem;color:#6b7280;min-width:1.5rem}'
+      + '#invPrepView .tp-cost-amt{flex:0 0 5.2rem;text-align:right;font-weight:700;font-size:.8rem;font-variant-numeric:tabular-nums}'
+      + '#invPrepView .tp-cost-del{flex:0 0 auto;width:1.9rem;height:1.9rem;border:1px solid #fecaca;background:#fff;color:#dc2626;border-radius:var(--r-sm);cursor:pointer}'
+      + '#invPrepView .tp-cost-sub{font-size:.66rem;color:#9ca3af;margin:.1rem 0 0 .1rem}';
     var st = document.createElement('style');
     st.id = 'tpStyle';
     st.textContent = css;
@@ -90,6 +103,8 @@
     $('tpBody').addEventListener('click', onBodyClick);
     // 입력은 drafts 에 담고, 칸을 벗어나면(blur → change) 자동 저장
     $('tpBody').addEventListener('input', function (e) {
+      var qi = e.target.getAttribute && e.target.getAttribute('data-tp-qty');
+      if (qi != null) { onQtyInput(e.target.getAttribute('data-key'), Number(qi), e.target.value); return; }
       var f = e.target.getAttribute && e.target.getAttribute('data-tp-field');
       if (!f) return;
       var key = e.target.getAttribute('data-key');
@@ -108,6 +123,17 @@
   function onBodyClick(e) {
     var btn = e.target.closest('[data-tp-save]');
     if (btn) { saveProto(btn.getAttribute('data-tp-save')); return; }
+    var sb = e.target.closest('[data-tp-sub]');
+    if (sb) { setSub(sb.getAttribute('data-key'), sb.getAttribute('data-tp-sub')); return; }
+    var ca = e.target.closest('[data-tp-cost-add]');
+    if (ca) { pickCostItem(ca.getAttribute('data-tp-cost-add'), -1); return; }
+    var cp = e.target.closest('[data-tp-cost-pick]');
+    if (cp) { pickCostItem(cp.getAttribute('data-key'), Number(cp.getAttribute('data-tp-cost-pick'))); return; }
+    var cd = e.target.closest('[data-tp-cost-del]');
+    if (cd) { delCostRow(cd.getAttribute('data-key'), Number(cd.getAttribute('data-tp-cost-del'))); return; }
+    var cs = e.target.closest('[data-tp-cost-save]');
+    if (cs) { saveCost(cs.getAttribute('data-tp-cost-save')); return; }
+    if (e.target.closest('td.tp-detail')) return;   // 펼친 칸 안 클릭은 접지 않음
     var row = e.target.closest('tr.tp-row');
     if (!row) return;
     var key = row.getAttribute('data-key');
@@ -153,10 +179,141 @@
     var el = document.querySelector('#invPrepView [data-tp-meta="' + key + '"]');
     if (el) el.innerHTML = metaHtml(key);
     var mk = document.querySelector('#invPrepView [data-tp-mark="' + key + '"]');
-    if (mk) mk.textContent = TP.hasRecord(S.protos[key]) ? '📝' : '';
+    if (mk) mk.textContent = (TP.hasRecord(S.protos[key]) ? '📝' : '') + (TP.hasCost(S.protos[key]) ? '💰' : '');
   }
 
   function renderDetail(t) {
+    var sub = S.sub[t.key] || 'prep';
+    var tabs = '<div class="tp-subtabs">'
+      + '<button type="button" class="tp-subtab' + (sub === 'prep' ? ' on' : '') + '" data-tp-sub="prep" data-key="' + esc(t.key) + '">🧰 준비</button>'
+      + '<button type="button" class="tp-subtab' + (sub === 'cost' ? ' on' : '') + '" data-tp-sub="cost" data-key="' + esc(t.key) + '">💰 원가'
+      + (TP.hasCost(S.protos[t.key]) ? ' · ₩' + TP.costTotal(costRows(t.key)).toLocaleString('ko-KR') : '') + '</button>'
+      + '</div>';
+    return tabs + (sub === 'cost' ? renderCost(t) : renderPrep(t));
+  }
+
+  // ── 💰 원가: 재고 품목 × 수량 (treatmentProtocols 같은 문서의 costItems·costTotal) ──
+  function invList() { try { return (typeof invItems !== 'undefined' && Array.isArray(invItems)) ? invItems : []; } catch (e) { return []; } }
+  function invById(id) { var L = invList(); for (var i = 0; i < L.length; i++) if (L[i].id === id) return L[i]; return null; }
+  function invByName(n) { var L = invList(); for (var i = 0; i < L.length; i++) if (L[i].name === n) return L[i]; return null; }
+  function unitPriceOfInv(it) {
+    if (!it) return 0;
+    try { if (typeof window._invUnitPrice === 'function') return Number(window._invUnitPrice(it)) || 0; } catch (e) { /* noop */ }
+    if (Number(it.unitPrice) > 0) return Number(it.unitPrice);
+    var pq = Number(it.purchaseQty) || 0, pp = Number(it.purchasePrice) || 0;
+    return pq > 0 ? pp / pq : 0;
+  }
+  // 편집 중이면 편집본, 아니면 저장본. 재고에 품목이 있으면 단가는 지금 재고 단가로 다시 맞춘다.
+  function costRows(key) {
+    if (S.cost[key]) return S.cost[key];
+    var saved = (S.protos[key] && Array.isArray(S.protos[key].costItems)) ? S.protos[key].costItems : [];
+    return saved.map(function (r) {
+      var it = (r.itemId && invById(r.itemId)) || invByName(r.name);
+      return { itemId: r.itemId || (it && it.id) || '', name: r.name, unit: (it && it.unit) || r.unit || '개',
+        qty: r.qty, unitPrice: it ? unitPriceOfInv(it) : (Number(r.unitPrice) || 0) };
+    });
+  }
+  function editRows(key) { if (!S.cost[key]) S.cost[key] = costRows(key).map(function (r) { return Object.assign({}, r); }); return S.cost[key]; }
+  function won(n) { return '₩' + Math.round(Number(n) || 0).toLocaleString('ko-KR'); }
+
+  function renderCost(t) {
+    var key = t.key, rows = costRows(key);
+    var p = S.protos[key] || {};
+    var html = '<div style="font-size:.72rem;color:#6b7280;margin-bottom:.35rem">재고 품목을 고르고 수량을 넣으면 <b>재고 단가 × 수량</b>으로 원가를 계산해요. 소수 수량(0.5, 2.5)도 돼요.</div>';
+    if (!rows.length) html += '<div style="font-size:.78rem;color:#9ca3af;padding:.5rem 0">아직 넣은 품목이 없어요. 아래 <b>＋ 품목 추가</b>를 눌러 주세요.</div>';
+    rows.forEach(function (r, i) {
+      html += '<div class="tp-cost-row">'
+        + '<button type="button" class="tp-cost-name" data-tp-cost-pick="' + i + '" data-key="' + esc(key) + '" title="품목 바꾸기">' + esc(r.name || '품목 선택') + '</button>'
+        + '<input class="tp-cost-qty" type="number" step="any" min="0" inputmode="decimal" data-tp-qty="' + i + '" data-key="' + esc(key) + '" value="' + esc(r.qty === '' || r.qty == null ? '' : r.qty) + '" aria-label="수량">'
+        + '<span class="tp-cost-unit">' + esc(r.unit || '개') + '</span>'
+        + '<span class="tp-cost-amt" data-tp-amt="' + esc(key) + ':' + i + '">' + won(TP.rowCost(r)) + '</span>'
+        + '<button type="button" class="tp-cost-del" data-tp-cost-del="' + i + '" data-key="' + esc(key) + '" aria-label="삭제">×</button>'
+        + '</div>'
+        + '<div class="tp-cost-sub">단가 ' + won(r.unitPrice) + ' / ' + esc(r.unit || '개') + '</div>';
+    });
+    html += '<button type="button" data-tp-cost-add="' + esc(key) + '" style="width:100%;margin-top:.5rem;padding:.5rem;border:1px dashed #a78bfa;background:#fff;color:#5b21b6;font-weight:700;font-size:.8rem;border-radius:var(--r-sm);cursor:pointer;font-family:inherit">＋ 품목 추가</button>'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:.6rem;padding:.55rem .6rem;background:#ede9fe;border-radius:var(--r-sm)">'
+      + '  <span style="font-weight:700;font-size:.82rem;color:#5b21b6">총 원가</span>'
+      + '  <span data-tp-total="' + esc(key) + '" style="font-weight:800;font-size:.95rem;color:#4c1d95">' + won(TP.costTotal(rows)) + '</span>'
+      + '</div>'
+      + '<div style="display:flex;align-items:center;gap:.5rem;margin-top:.45rem;flex-wrap:wrap">'
+      + '  <button type="button" data-tp-cost-save="' + esc(key) + '" style="padding:.42rem .9rem;border:none;background:#7c3aed;color:#fff;font-weight:700;font-size:.78rem;border-radius:var(--r-sm);cursor:pointer;font-family:inherit">원가 저장</button>'
+      + '  <span data-tp-cost-status="' + esc(key) + '" style="font-size:.7rem;color:#7c3aed;font-weight:600">' + esc(S.costStatus[key] || (S.cost[key] ? '저장 안 된 변경이 있어요' : '')) + '</span>'
+      + '</div>'
+      + '<div style="font-size:.68rem;color:#6b7280;margin-top:.35rem">' + (p.costUpdatedAt ? '마지막 수정: ' + esc(p.costUpdatedBy || '?') + ' · ' + esc(TP.fmtTime(p.costUpdatedAt)) + (typeof p.costTotal === 'number' ? ' · 저장된 합계 ' + won(p.costTotal) : '') : '아직 저장된 원가가 없습니다.') + '</div>';
+    return html;
+  }
+  function rerenderDetail(key) {
+    var td = document.querySelector('#invPrepView [data-tp-detail="' + key + '"]');
+    var t = findTreatment(key);
+    if (td && t) td.innerHTML = renderDetail(t);
+  }
+  function setCostStatus(key, txt) {
+    S.costStatus[key] = txt || '';
+    var el = document.querySelector('#invPrepView [data-tp-cost-status="' + key + '"]');
+    if (el) el.textContent = S.costStatus[key];
+  }
+  function setSub(key, sub) {
+    if (!key) return;
+    S.sub[key] = sub === 'cost' ? 'cost' : 'prep';
+    if (S.sub[key] === 'cost' && typeof window._ensureInvItems === 'function') {
+      // 재고 단가를 쓰려면 재고 목록이 있어야 한다 — 받은 뒤 다시 그림
+      Promise.resolve(window._ensureInvItems()).then(function () { rerenderDetail(key); }, function () {});
+    }
+    rerenderDetail(key);
+  }
+  function onQtyInput(key, i, val) {
+    var rows = editRows(key);
+    if (!rows[i]) return;
+    rows[i].qty = val;
+    var a = document.querySelector('#invPrepView [data-tp-amt="' + key + ':' + i + '"]');
+    if (a) a.textContent = won(TP.rowCost(rows[i]));
+    var tt = document.querySelector('#invPrepView [data-tp-total="' + key + '"]');
+    if (tt) tt.textContent = won(TP.costTotal(rows));
+    setCostStatus(key, '저장 안 된 변경이 있어요');
+  }
+  function pickCostItem(key, idx) {
+    if (!key) return;
+    if (typeof window.openItemPicker !== 'function') { alert('품목 선택 창을 열 수 없습니다.'); return; }
+    window.openItemPicker('inv', function (m) {
+      var it = invByName(m.value);
+      var row = { itemId: it ? it.id : '', name: m.value, unit: (it && it.unit) || '개', qty: 1, unitPrice: it ? unitPriceOfInv(it) : 0 };
+      var rows = editRows(key);
+      if (idx >= 0 && rows[idx]) { row.qty = rows[idx].qty; rows[idx] = row; } else rows.push(row);
+      S.costStatus[key] = '저장 안 된 변경이 있어요';
+      rerenderDetail(key);
+    }, '원가 품목 선택 (재고)');
+  }
+  function delCostRow(key, i) {
+    var rows = editRows(key);
+    if (!rows[i]) return;
+    rows.splice(i, 1);
+    S.costStatus[key] = '저장 안 된 변경이 있어요';
+    rerenderDetail(key);
+  }
+  function saveCost(key) {
+    var t = findTreatment(key), d = getDb();
+    if (!t || !d) { alert('저장할 수 없습니다(로그인·연결 확인).'); return; }
+    var rows = TP.cleanCostRows(costRows(key));
+    var total = TP.costTotal(rows);
+    var patch = { cat: t.cat, name: t.name, costItems: rows, costTotal: total,
+      costUpdatedAt: new Date().toISOString(), costUpdatedBy: whoAmI() };
+    setCostStatus(key, '저장 중…');
+    // 준비방법(protocol·note)은 건드리지 않게 merge 로 저장
+    d.collection(TP.COLLECTION).doc(key).set(patch, { merge: true }).then(function () {
+      S.protos[key] = Object.assign({}, S.protos[key] || {}, patch);
+      delete S.cost[key];
+      S.costStatus[key] = '저장됨 ✓';
+      rerenderDetail(key);
+      refreshMeta(key);
+      setTimeout(function () { if (S.costStatus[key] === '저장됨 ✓') setCostStatus(key, ''); }, 2500);
+    }).catch(function (e) {
+      setCostStatus(key, '저장 실패 — 다시 눌러 주세요');
+      alert('원가 저장 실패: ' + (e && e.message || e));
+    });
+  }
+
+  function renderPrep(t) {
     var v = currentValues(t.key);
     var ta = 'width:100%;box-sizing:border-box;font-family:inherit;font-size:.8rem;line-height:1.5;padding:.45rem .5rem;border:1px solid #ddd6fe;border-radius:var(--r-sm);background:#fff;color:var(--text);resize:vertical';
     return ''
@@ -171,7 +328,7 @@
       + '</div>'
       + '<div data-tp-meta="' + esc(t.key) + '" style="font-size:.68rem;color:#6b7280;margin-top:.35rem">' + metaHtml(t.key) + '</div>';
   }
-  function treatmentMark(t) { return TP.hasRecord(S.protos[t.key]) ? '📝' : ''; }
+  function treatmentMark(t) { return (TP.hasRecord(S.protos[t.key]) ? '📝' : '') + (TP.hasCost(S.protos[t.key]) ? '💰' : ''); }
 
   function whoAmI() {
     var u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : null;
@@ -193,11 +350,11 @@
       var v = $('invPrepView');
       if (v && v.style.display !== 'none' && S.mounted) {
         var ae = document.activeElement;
-        if (ae && ae.getAttribute && ae.getAttribute('data-tp-field') && $('tpBody').contains(ae)) {
+        if (ae && ae.getAttribute && (ae.getAttribute('data-tp-field') || ae.getAttribute('data-tp-qty') != null) && $('tpBody').contains(ae)) {
           // 입력 중이면 목록을 다시 만들지 않는다(포커스 유지) — 표시·입력 안 한 칸만 갱신
           Object.keys(S.open).forEach(refreshMeta);
           document.querySelectorAll('#invPrepView [data-tp-mark]').forEach(function (el) {
-            el.textContent = TP.hasRecord(S.protos[el.getAttribute('data-tp-mark')]) ? '📝' : '';
+            var pk = S.protos[el.getAttribute('data-tp-mark')]; el.textContent = (TP.hasRecord(pk) ? '📝' : '') + (TP.hasCost(pk) ? '💰' : '');
           });
           document.querySelectorAll('#invPrepView [data-tp-field]').forEach(function (el) {
             var k = el.getAttribute('data-key');
@@ -231,8 +388,8 @@
     };
     S.saving[key] = true;
     setStatus(key, '저장 중…');
-    d.collection(TP.COLLECTION).doc(key).set(doc).then(function () {
-      S.protos[key] = doc;
+    d.collection(TP.COLLECTION).doc(key).set(doc, { merge: true }).then(function () {
+      S.protos[key] = Object.assign({}, S.protos[key] || {}, doc);   // 원가(costItems)는 그대로 둔다
       // 저장하는 사이 더 입력했으면 drafts 를 남겨 다음 blur 때 이어서 저장
       var dr = S.drafts[key];
       if (dr && dr.protocol === v.protocol && dr.note === v.note) delete S.drafts[key];
