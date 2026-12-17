@@ -20,6 +20,10 @@
   var PRICE_URL = 'https://www.lumiclinic.co.kr/data/price.json';
   var CACHE_KEY = 'staff_price_v1';
   var COLLECTION = 'treatmentProtocols';
+  // 원가는 관리자만 — 별도 컬렉션(규칙: firestore.rules isCostAdmin). 화면도 이 목록으로 숨긴다.
+  var COST_COLLECTION = 'treatmentCosts';
+  var COST_ADMIN_EMAILS = ['clinic.lumi@gmail.com'];
+  function isCostAdmin(email) { return COST_ADMIN_EMAILS.indexOf(String(email || '').trim().toLowerCase()) >= 0; }
 
   function str(v) { return v == null ? '' : String(v).trim(); }
 
@@ -197,6 +201,7 @@
   function hasCost(p) { return !!(p && Array.isArray(p.costItems) && p.costItems.length); }
 
   return {
+    COST_COLLECTION: COST_COLLECTION, COST_ADMIN_EMAILS: COST_ADMIN_EMAILS, isCostAdmin: isCostAdmin,
     parseQty: parseQty, rowCost: rowCost, costTotal: costTotal, cleanCostRows: cleanCostRows, hasCost: hasCost,
     PRICE_URL: PRICE_URL, CACHE_KEY: CACHE_KEY, COLLECTION: COLLECTION,
     djb2: djb2, keyFor: keyFor, normalize: normalize, priceLabel: priceLabel,
