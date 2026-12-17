@@ -1659,6 +1659,9 @@
                     </button>
                 </div>
 
+                <!-- === 🧪 시술준비 (홈 카드 → 가격안내 구조 + 시술별 준비방법) · treat-prep-tab.js === -->
+                <div id="invPrepView" class="card" style="display:none;margin-bottom:0"></div>
+
                 <!-- === 재고 실사 상세 (홈에서 카테고리 선택 시 노출) === -->
                 <div id="invListView" class="card" style="display:none;margin:calc(-1 * var(--pad)) 0 0;padding-top:0;padding-bottom:.5rem;overflow-x:clip">
                     <!-- 스티키 상단바: 1행(제목·필터·뒤로가기) + 2행(검색·신규) + 실사제출 -->
@@ -18496,7 +18499,7 @@
             unused:()=>showInvListUnused(),
             unassigned:()=>showInvListUnassigned(),
             buy:()=>openSuppliesCatalog(),
-            mix:()=>openMixManager(),
+            prep:()=>showInvPrep(),
             requests:()=>openPurchaseRequestsView(),
         };
         function renderInvHome(){
@@ -18512,7 +18515,7 @@
                 {act:'unassigned',label:'위치 미지정',icon:'📍',color:'#b45309',count:_invUnassignedCount()},
                 {act:'unused',label:'안쓰는 제품',icon:'😴',color:'#7c3aed',count:_invUnusedCountCard()},
                 {act:'buy',label:'비품 구입',icon:'🛍️',color:'#16a34a',count:''},
-                {act:'mix',label:'주사제 믹스',icon:'🧪',color:'#7c3aed',count:''},
+                {act:'prep',label:'시술준비',icon:'🧪',color:'#7c3aed',count:(window.TreatPrepTab?TreatPrepTab.count():'')},
                 {act:'requests',label:'구매 요청함',icon:'🛒',color:'#dc2626',count:'',badge:_pendingPurchaseCount()},
             ];
             grid.innerHTML=cards.map(c=>`
@@ -18635,6 +18638,7 @@
         function showInvHome(){
             document.getElementById('invHomeView').style.display='';
             document.getElementById('invListView').style.display='none';
+            document.getElementById('invPrepView').style.display='none';
             // 홈으로 돌아올 때 카운트 새로고침
             renderInvHome();
         }
@@ -18648,11 +18652,19 @@
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='📦 '+(title||'재고 실사');
             document.getElementById('invHomeView').style.display='none';
+            document.getElementById('invPrepView').style.display='none';
             document.getElementById('invListView').style.display='';
             renderInvCatButtons();
             renderInvParentButtons();
             renderInvAuditList();
             if(typeof _updateInvParentDropdown==='function') _updateInvParentDropdown();
+        }
+        // 🧪 시술준비 (예전 '주사제 믹스' 카드) — 화면은 treat-prep-tab.js
+        function showInvPrep(){
+            document.getElementById('invHomeView').style.display='none';
+            document.getElementById('invListView').style.display='none';
+            document.getElementById('invPrepView').style.display='';
+            if(window.TreatPrepTab) TreatPrepTab.open();
         }
         let _invForceLowStock=false;
         function showInvListLowStock(){
@@ -23797,6 +23809,8 @@
     <script src="supplies-catalog.js?v=20260725a"></script>
     <script src="annual-leave-core.js?v=20261215a"></script>
     <script src="inventory-products.js?v=20261216b"></script>
+    <script src="treat-prep.js?v=20261217a"></script>
+    <script src="treat-prep-tab.js?v=20261217a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261216b"></script>
