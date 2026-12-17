@@ -95,7 +95,12 @@
 - 시술을 누르면 아래에 **🧰 준비 / 💰 원가** 두 탭(2026-12-17 ~).
   · 준비 = 위 준비방법. 💰 원가 = 재고 품목 검색 선택(`openItemPicker('inv')`) + 수량(소수 가능, `step=any`·`inputmode=decimal`) →
     **재고 단가(`_invUnitPrice`) × 수량** 을 행마다·합계로 표시. '＋ 품목 추가'로 행 추가, '원가 저장' 때 같은 문서에
-    `costItems[{itemId,name,unit,qty,unitPrice}]`·`costTotal`·`costUpdatedAt/By` 를 **merge** 로 저장(준비방법은 안 건드림, 준비 저장도 merge).
+    `costItems[{itemId,name,unit,qty,unitPrice}]`·`costTotal`·`costUpdatedAt/By` 를 저장.
+  · 🔒 **원가는 관리자 계정(clinic.lumi@gmail.com)만** (원장님 결정 12/17). 별도 컬렉션 **`treatmentCosts/{같은 키}`** —
+    규칙 `isCostAdmin()` 이 읽기·쓰기를 막고, 화면은 `TreatPrep.COST_ADMIN_EMAILS` 로 원가 탭·💰 표시를 숨긴다(다른 계정은 준비 탭만).
+    관리자를 더하려면 규칙의 목록과 `treat-prep.js` 의 `COST_ADMIN_EMAILS` 두 곳을 같이 고친다.
+    배포 직후 잠깐 treatmentProtocols 에 들어간 원가는 관리자가 화면을 열 때 treatmentCosts 로 옮기고 원래 칸은 지운다.
+    테스트: `test/rules/treatcost.rules.test.mjs`.
   · 다시 열면 재고에 있는 품목은 지금 재고 단가로 다시 계산(저장된 단가는 재고에서 지워진 품목의 대체값). 계산 함수는 `treat-prep.js`(`parseQty`·`rowCost`·`costTotal`).
   · 기존 주사제 믹스(`_mixCost`·`_supplyLookup`)·수가표 원가 연동은 그대로다(이 탭은 별도 계산).
 - 믹스(제품 선택·원가)는 화면 상단 **🧪 주사제 믹스(제품·원가)** 버튼 → 기존 `openMixManager()` 그대로(수가표 헤더 🧪 도 그대로).
