@@ -199,7 +199,7 @@ function renderAttendance(){
             const outCell=coPending
                 ? `<span style="color:#b45309;font-weight:600">⏳ 요청 ${a.pendingCheckOut||'-'}</span>${rsn}`
                 : (a.checkOut||'-');
-            const tag=(ciPending&&coPending)?'출근·퇴근 정정 승인대기':(ciPending?'출근 정정 승인대기':'퇴근 정정 승인대기');
+            const tag=a.missingDay?('출퇴근 누락 신청'+(a.missingReason?(' · '+String(a.missingReason).replace(/[<>&"]/g,'')):'')):((ciPending&&coPending)?'출근·퇴근 정정 승인대기':(ciPending?'출근 정정 승인대기':'퇴근 정정 승인대기'));
             let btns='';
             if(ciPending) btns+=`<button class="btn btn-sm btn-primary" onclick="approveCheckin('${a.id}')">출근승인</button> <button class="btn btn-sm btn-danger" onclick="rejectCheckin('${a.id}')">출근반려</button> `;
             if(coPending) btns+=`<button class="btn btn-sm btn-primary" onclick="approveCheckout('${a.id}')">퇴근승인</button> <button class="btn btn-sm btn-danger" onclick="rejectCheckout('${a.id}')">퇴근반려</button>`;
