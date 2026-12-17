@@ -1446,9 +1446,9 @@
                         <button id="staffAdminTab-calendar" onclick="setStaffAdminTab('calendar')"
                             style="background:none;border:none;padding:.5rem .7rem;font-size:.8rem;font-weight:600;color:#7c3aed;border-bottom:2px solid #7c3aed;cursor:pointer;white-space:nowrap">📅 캘린더</button>
                         <button id="staffAdminTab-pending" onclick="setStaffAdminTab('pending')"
-                            style="background:none;border:none;padding:.5rem .7rem;font-size:.8rem;font-weight:500;color:#6b7280;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap">📋 승인 <span id="staffAdminPendingBadge2" style="background:#f59e0b;color:#fff;font-size:.65rem;padding:1px 5px;border-radius:var(--r-sm);margin-left:.2rem;display:none">0</span></button>
+                            style="background:none;border:none;padding:.5rem .7rem;font-size:.8rem;font-weight:500;color:#6b7280;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap">🏖 연차 <span id="staffAdminPendingBadge2" style="background:#f59e0b;color:#fff;font-size:.65rem;padding:1px 5px;border-radius:var(--r-sm);margin-left:.2rem;display:none">0</span></button>
                         <button id="staffAdminTab-attendance" onclick="setStaffAdminTab('attendance')"
-                            style="background:none;border:none;padding:.5rem .7rem;font-size:.8rem;font-weight:500;color:#6b7280;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap">🕐 근태</button>
+                            style="background:none;border:none;padding:.5rem .7rem;font-size:.8rem;font-weight:500;color:#6b7280;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap">🕐 근태 <span id="staffAdminAttBadge" style="background:#f59e0b;color:#fff;font-size:.65rem;padding:1px 5px;border-radius:var(--r-sm);margin-left:.2rem;display:none">0</span></button>
                         <button id="staffAdminTab-ot" onclick="setStaffAdminTab('ot')"
                             style="background:none;border:none;padding:.5rem .7rem;font-size:.8rem;font-weight:500;color:#6b7280;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap">⏰ OT·식사</button>
                         <button id="staffAdminTab-payroll" onclick="setStaffAdminTab('payroll')"
@@ -15116,21 +15116,34 @@
         const _STAFF_EARLY_GRACE=10;
 
         // 대기 배지 (홈 카드에 노란 뱃지)
+        //  · 🏖 연차 탭 = 연차 신청 대기(leaveRequests pending) · 🕐 근태 탭 = 출근/퇴근 정정·누락 신청 대기
+        //  · 홈 STAFF 관리 배지 = 둘의 합
         let _staffAdminBadgeUnsub=null;
+        let _badgeLeaveN=0, _badgeAttIn=new Set(), _badgeAttOut=new Set();
+        function _setBadge(el,n){
+            if(!el) return;
+            if(n>0){ el.textContent=n>99?'99+':n; el.style.display='inline-block'; }
+            else{ el.style.display='none'; }
+        }
+        function _paintStaffAdminBadges(){
+            const attN=new Set([..._badgeAttIn,..._badgeAttOut]).size;
+            _setBadge(document.getElementById('staffAdminPendingBadge2'), _badgeLeaveN);
+            _setBadge(document.getElementById('staffAdminAttBadge'), attN);
+            _setBadge(document.getElementById('staffAdminPendingBadge'), _badgeLeaveN+attN);
+        }
         function _initStaffAdminBadge(){
             if(_staffAdminBadgeUnsub) return;
             try{
-                _staffAdminBadgeUnsub=db.collection('leaveRequests').where('status','==','pending')
-                    .onSnapshot(snap=>{
-                        const n=snap.size;
-                        const b1=document.getElementById('staffAdminPendingBadge');
-                        const b2=document.getElementById('staffAdminPendingBadge2');
-                        [b1,b2].forEach(el=>{
-                            if(!el) return;
-                            if(n>0){ el.textContent=n>99?'99+':n; el.style.display='inline-block'; }
-                            else{ el.style.display='none'; }
-                        });
-                    }, err=>console.warn('pending 배지 실패:',err));
+                const u1=db.collection('leaveRequests').where('status','==','pending')
+                    .onSnapshot(snap=>{ _badgeLeaveN=snap.size; _paintStaffAdminBadges(); },
+                        err=>console.warn('연차 대기 배지 실패:',err));
+                const u2=db.collection('attendance').where('checkinStatus','==','pending')
+                    .onSnapshot(snap=>{ _badgeAttIn=new Set(snap.docs.map(d=>d.id)); _paintStaffAdminBadges(); },
+                        err=>console.warn('출근 정정 배지 실패:',err));
+                const u3=db.collection('attendance').where('checkoutStatus','==','pending')
+                    .onSnapshot(snap=>{ _badgeAttOut=new Set(snap.docs.map(d=>d.id)); _paintStaffAdminBadges(); },
+                        err=>console.warn('퇴근 정정 배지 실패:',err));
+                _staffAdminBadgeUnsub=()=>{ u1(); u2(); u3(); };
                 _staffAdminUnsubs.push(()=>{ if(_staffAdminBadgeUnsub){_staffAdminBadgeUnsub();_staffAdminBadgeUnsub=null;} });
             }catch(e){ console.warn('pending 배지 초기화 실패:',e); }
         }
@@ -15242,6 +15255,13 @@
                 btn.style.borderBottom=active?'2px solid #7c3aed':'2px solid transparent';
             });
             _renderStaffAdminBody();
+            // 근태 탭을 열 때 최신 근태를 다시 받아 새로 들어온 정정·누락 신청도 목록에 보이게
+            if(t==='attendance'){
+                db.collection('attendance').get().then(s=>{
+                    _staffAdminAttendance=s.docs.map(d=>({id:d.id,...d.data()}));
+                    if(_staffAdminCurTab==='attendance') _renderStaffAdminBody();
+                }).catch(e=>console.warn('근태 새로고침 실패:',e));
+            }
         }
         function _renderStaffAdminBody(){
             const el=document.getElementById('staffAdminBody');
@@ -16424,7 +16444,7 @@
 
             const pb=document.getElementById('_staffPendingBox');
             if(pb){
-                let h='<div style="font-weight:700;font-size:.9rem;color:#92400e;margin-bottom:.4rem">📋 승인 대기 ('+pending.length+')</div>';
+                let h='<div style="font-weight:700;font-size:.9rem;color:#92400e;margin-bottom:.4rem">🏖 연차 승인 대기 ('+pending.length+')</div>';
                 h+= pending.length ? pending.map(r=>_staffLeaveCard(r,true)).join('')
                     : '<div style="color:#9ca3af;font-size:.85rem;padding:.75rem;text-align:center;background:#f9fafb;border-radius:var(--r-sm)">'+(q?'검색 결과 없음':'대기 중인 신청 없음')+'</div>';
                 pb.innerHTML=h;
@@ -16731,7 +16751,8 @@
                 return emp?.name||a.employeeName||a.employeeId||'?';
             };
             let recs=_staffAdminAttendance
-                .filter(a=>String(a.date||'').startsWith(monthPrefix))
+                // 승인 대기(정정·누락 신청)는 달과 상관없이 항상 보이게 — 탭 배지 숫자와 맞춘다
+                .filter(a=>String(a.date||'').startsWith(monthPrefix) || a.checkinStatus==='pending' || a.checkoutStatus==='pending')
                 .filter(a=>!q || _name(a).toLowerCase().includes(q))
                 .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
             if(!recs.length){
