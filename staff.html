@@ -3677,6 +3677,7 @@
         let canSns=false;
         async function refreshBizAdminStatus(email){
             const e=String(email||'').toLowerCase();
+            let ok=true;  // settings 읽기 성공 여부 — 인증 콜백만 이 값을 본다(다른 호출부는 무시)
             try{
                 const [bizDoc, highDoc, dsDoc, snsDoc]=await Promise.all([
                     db.collection('settings').doc('bizAdmins').get(),
@@ -3696,7 +3697,7 @@
                 isAdminHigh=!!e && highList.includes(e);
                 canDailySales=!!e && dsList.includes(e);
                 canSns=!!e && snsList.includes(e);
-            }catch(_){isBizAdmin=false; isAdminHigh=false; canDailySales=false; canSns=false;}
+            }catch(_){ok=false; isBizAdmin=false; isAdminHigh=false; canDailySales=false; canSns=false;}
             const btn=document.getElementById('btnAdminSettings');
             if(btn) btn.style.display=isBizAdmin?'':'none';
             const staffBtn=document.getElementById('topHomeStaffAdminBtn');
@@ -3714,6 +3715,7 @@
             if(typeof _homeSyncSections==='function') _homeSyncSections();
             // 진료일정 편집 권한이 바뀌었을 수 있으니 열려 있는 공지 달력 날짜 패널을 다시 그린다
             try{ if(_noticeSelDate) _renderNoticeDayPanel(); }catch(_){}
+            return ok;
         }
 
         function openAdminSettings(){
@@ -4822,8 +4824,11 @@
             try{
                 // 영속성 설정을 로그인 직전에 확정 (setPersistence 경합으로 첫 로그인 실패 방지)
                 try{ await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); }catch(_){}
+                _loginSeq++;              // 진행 중인 세션 복원 콜백이 '내 뒤에 직접 로그인이 있었다'를 알 수 있게
                 _interactiveLogin=true;   // 사용자가 직접 비번을 넣어 로그인 — 관리자여도 이번엔 통과
                 await auth.signInWithEmailAndPassword(email,pw);
+                // 이 창(탭)에서 비번을 직접 넣었다는 근거 — 새로고침엔 남고 앱/탭을 닫으면 사라진다
+                try{ sessionStorage.setItem(ADMIN_PASS_KEY, JSON.stringify({email:email.toLowerCase(),t:Date.now()})); }catch(_){}
                 // 후속 처리(화이트리스트, currentUser 세팅, showApp)는 onAuthStateChanged가 담당
             }catch(e){
                 _interactiveLogin=false;
@@ -5060,13 +5065,16 @@
         }
 
         let _staffAppInitialized=false;
+        let _loginSeq=0;                          // attemptLogin 마다 +1
+        const ADMIN_PASS_KEY='lumi_admin_pass_at'; // sessionStorage: 이 창에서 관리자가 직접 비번 입력한 기록
         async function checkAuth(){
             // Firebase Auth 상태 변화 → currentUser 결정 후 showApp/로그인 화면 전환
             auth.onAuthStateChanged(async user=>{
                 if(!user){
                     currentUser=null;
                     _staffAppInitialized=false;
-                    _interactiveLogin=false;
+                    // _interactiveLogin 은 여기서 되돌리지 않는다 — 가드의 signOut 이 만든 null 이벤트가
+                    //   뒤이어 도착할 직접 로그인 콜백의 플래그까지 지워 2차 signOut 을 일으켰다(이중 로그인 버그).
                     localStorage.removeItem('lumi_staff_user');
                     document.getElementById('appContainer').classList.remove('active');
                     document.getElementById('loginScreen').classList.remove('hidden');
@@ -5082,6 +5090,7 @@
                 }
                 const errEl=document.getElementById('loginError');
                 const email=(user.email||'').toLowerCase();
+                const _seqAtEntry=_loginSeq;  // 이 콜백이 기다리는 동안 직접 로그인이 있었는지 판별용
                 // 인증 토큰이 Firestore에 붙은 뒤 조회하도록 보장 (로그인 첫 시도 실패·데이터 공백 방지)
                 //   강제 갱신(true)으로 방금 로그인한 새 토큰을 확실히 받음
                 try{ await user.getIdToken(true); }catch(_){}
@@ -5133,10 +5142,16 @@
                     currentUser={...emp,role:emp.role||'employee',email};
                 }
                 localStorage.setItem('lumi_staff_user',JSON.stringify(currentUser));
-                await refreshBizAdminStatus(email);
+                const _bizOk=await refreshBizAdminStatus(email);
+                const adminCheckFailed=!_bizOk;  // settings 읽기 실패 = 관리자인지 모름 → 안전하게 차단 쪽으로
                 // 🔒 관리자(bizAdmin·adminHigh)는 '로그인 유지'로 자동 로그인 금지 — 매번 비밀번호 입력.
-                //   · 방금 직접 로그인(_interactiveLogin)한 경우만 통과, 세션 복원(앱 재오픈)은 차단.
-                if(!_staffAppInitialized && !_interactiveLogin && (isBizAdmin || isAdminHigh)){
+                //   · 방금 직접 로그인(_interactiveLogin)했거나, 이 창에서 비번을 넣은 기록(sessionStorage)이 있거나,
+                //     이 콜백이 기다리는 사이 직접 로그인이 시작됐으면(_loginSeq) 통과. 그 밖의 세션 복원(앱 재오픈)은 차단.
+                //   · 관리자 판별(settings 읽기)이 실패하면 관리자 여부를 모르므로 같은 차단을 적용한다.
+                const _passOk=(()=>{ try{ const m=JSON.parse(sessionStorage.getItem(ADMIN_PASS_KEY)||'null');
+                    return !!(m&&m.email===email); }catch(_){ return false; } })();
+                if(!_staffAppInitialized && !_interactiveLogin && !_passOk && _loginSeq===_seqAtEntry
+                   && (adminCheckFailed || isBizAdmin || isAdminHigh)){
                     _adminReauthId=email;
                     try{ await auth.signOut(); }catch(_){}   // null 분기에서 로그인 화면 + 안내
                     return;
