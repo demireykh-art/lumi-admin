@@ -20136,10 +20136,10 @@
                 const ov=document.createElement('div');
                 ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:1rem';
                 ov.innerHTML=`<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:1rem;box-shadow:0 10px 30px rgba(0,0,0,.25)">
-                    <div style="white-space:pre-wrap;font-size:.88rem;color:#111827;line-height:1.5;margin-bottom:.75rem"></div>
+                    <div data-a="msg" style="white-space:pre-wrap;font-size:.88rem;color:#111827;line-height:1.5;margin-bottom:.75rem"></div>
                     ${withInput?'<input type="text" inputmode="decimal" style="width:100%;padding:.6rem;border:1px solid #d1d5db;border-radius:8px;font-size:1rem;margin-bottom:.75rem">':''}
                     <div style="display:flex;gap:.5rem"><button type="button" data-a="no" style="flex:1;padding:.65rem;border:1px solid #d1d5db;background:#fff;border-radius:8px;font-weight:600">취소</button><button type="button" data-a="ok" style="flex:2;padding:.65rem;border:none;background:#4f46e5;color:#fff;border-radius:8px;font-weight:700">확인</button></div></div>`;
-                ov.querySelector('div>div').textContent=msg;
+                ov.querySelector('[data-a="msg"]').textContent=msg;   // ⚠️ 'div>div' 는 바깥 카드(ov 의 자식)를 잡아 버튼까지 지웠다(12/17)
                 const inp=ov.querySelector('input'); if(inp) inp.value=defVal==null?'':String(defVal);
                 const done=v=>{ ov.remove(); resolve(v); };
                 ov.querySelector('[data-a="no"]').onclick=()=>done(withInput?null:false);
