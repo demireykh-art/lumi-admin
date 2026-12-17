@@ -380,6 +380,12 @@
         .home-notice-status{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;padding:.5rem .8rem}
         .home-notice-status:empty{display:none}
         .home-notice-body{max-height:320px;overflow-y:auto;padding:.5rem .8rem .7rem;border-top:1px solid #f3f4f6}
+        /* 요청사항 섹션: 공지(노랑)와 구분되는 파란 톤 */
+        .home-sec-request .home-notice-head{display:flex;align-items:center;gap:.85rem;width:100%;
+            padding:.9rem var(--card-pad);background:#eef6ff;border:none;border-bottom:1px solid #cfe3fb;
+            cursor:pointer;text-align:left;font-family:inherit}
+        .home-sec-request .home-notice-title{color:#1e40af}
+        .home-request-count{font-weight:500;font-size:.8rem;color:#1d4ed8;margin-left:.25rem}
 
         @media(min-width:768px){
             .home-sec-title{font-size:1.15rem}
@@ -958,6 +964,16 @@
                     <div id="topHomeNoticeInline" class="home-notice-body"></div>
                 </section>
 
+                <!-- 요청사항: 헤더 클릭 → 요청사항 뷰 · 아래는 미완료 요청 인라인 -->
+                <section class="home-sec home-sec-request">
+                    <button type="button" class="home-notice-head" id="topHomeRequestHeader" onclick="showTop('request')">
+                        <span class="home-row-icon">💡</span>
+                        <span class="home-notice-title">수정요청사항 <span id="topHomeRequestCount" class="home-request-count"></span></span>
+                        <span class="home-row-arrow">→</span>
+                    </button>
+                    <div id="topHomeRequestInline" class="home-notice-body"></div>
+                </section>
+
                 <section class="home-sec">
                     <div class="home-sec-title">업무</div>
                     <div class="home-sec-list">
@@ -1248,6 +1264,34 @@
                         </select>
                     </div>
                     <div id="noticeList" style="margin-top:.6rem"></div>
+                </div>
+            </div>
+
+            <!-- === 요청사항 (Firestore 'staffRequests' 실시간 동기화) === -->
+            <div class="tab-content" id="tab-request">
+                <div class="card" id="reqComposeCard" style="margin-bottom:.75rem">
+                    <div class="card-title view-head">
+                        <button class="view-btn" onclick="showTopHome()">← 홈</button>
+                        <span class="view-title">💡 수정요청사항</span>
+                    </div>
+                    <p class="view-note">요청사항을 적어주면 빨리 반영됩니다. 공지와 별개로 모아 보고, 처리되면 완료로 체크해요.</p>
+                    <textarea id="reqTextInput" placeholder="요청사항을 적어주면 빨리 반영됩니다 (최대 500자)" rows="2" maxlength="500"
+                        oninput="this.style.height='auto';this.style.height=(this.scrollHeight)+'px'"
+                        style="display:block;width:100%;margin-top:.5rem;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box;resize:vertical;min-height:44px;font-family:inherit;line-height:1.4"></textarea>
+                    <div style="text-align:right;margin-top:.4rem">
+                        <button type="button" id="reqAddBtn" onclick="addRequest()" style="display:inline-block;padding:.45rem 1.1rem;font-size:.85rem;font-weight:700;background:#1d4ed8;color:#fff;border:none;border-radius:var(--r-sm);cursor:pointer">등록</button>
+                    </div>
+                </div>
+                <div class="card" style="margin-bottom:0">
+                    <div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">
+                        <select id="reqFilter" onchange="renderRequestList()" style="padding:.4rem .5rem;font-size:.85rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
+                            <option value="open">미완료</option>
+                            <option value="all">전체</option>
+                            <option value="done">완료</option>
+                        </select>
+                        <span id="reqCount" style="font-size:.78rem;color:#6b7280"></span>
+                    </div>
+                    <div id="reqList" style="margin-top:.6rem"></div>
                 </div>
             </div>
 
@@ -1658,6 +1702,9 @@
                         🧾 구매제품 이관 · 데이터 점검 (관리자)
                     </button>
                 </div>
+
+                <!-- === 🧪 시술준비 (홈 카드 → 가격안내 구조 + 시술별 준비방법) · treat-prep-tab.js === -->
+                <div id="invPrepView" class="card" style="display:none;margin-bottom:0"></div>
 
                 <!-- === 재고 실사 상세 (홈에서 카테고리 선택 시 노출) === -->
                 <div id="invListView" class="card" style="display:none;margin:calc(-1 * var(--pad)) 0 0;padding-top:0;padding-bottom:.5rem;overflow-x:clip">
@@ -4909,6 +4956,7 @@
             document.getElementById('userName').textContent=currentUser.name||currentUser.id;
             // 공지 실시간 동기화 시작 (전 기기 즉시 반영)
             _migrateLocalNoticesToFirestore().finally(()=>_initNoticesRealtime());
+            _initRequestsRealtime();
             // 병원 진료일정 · 직원 연차(달력 표시용) 실시간 동기화
             _initClinicSchedRealtime();
             _initCalLeaveRealtime();
@@ -8711,6 +8759,8 @@
             renderInvParentButtons();
             renderInvAuditList();
             renderLowStockAlert();
+            // 🧪 시술준비 준비방법 기록 수(홈 카드 건수) — 로그인 후 한 번만 읽는다(진입할 때는 화면이 다시 읽음)
+            if(window.TreatPrepTab && !window._tpProtosRequested){ window._tpProtosRequested=true; TreatPrepTab.loadProtocols(); }
             // 홈 화면(카테고리 카드) 렌더 후 화면 상태 결정
             renderInvHome();
             // nurse/desk/skin 처럼 자동 카테고리가 지정된 계정은 바로 리스트로 이동
@@ -8772,6 +8822,7 @@
             // 오늘 진료일정·연차 + 오늘 공지 인라인 갱신
             if(typeof _renderHomeNoticeInline==='function') _renderHomeNoticeInline();
             if(typeof _renderHomeTodayStatus==='function') _renderHomeTodayStatus();
+            if(typeof _renderRequestViews==='function') _renderRequestViews();
             _homeSyncSections();
         }
         // 권한에 따라 행이 전부 숨겨진 섹션은 빈 카드만 남으므로 카드째 숨긴다.
@@ -10926,6 +10977,8 @@
                 await ensureConsultData();
                 if(!opts.keepPath){ _consultDraft=[]; }
                 renderConsult();
+            }else if(view==='request'){
+                renderRequestList();
             }else if(view==='notice'){
                 // 진입 시 오늘 날짜 선택 + 달력(진료일정·연차·공지) 렌더
                 _initClinicSchedRealtime();
@@ -12807,6 +12860,162 @@
                     ? notices.map(n=>_noticeRowHtml(n,true)).join('')
                     : '<div style="padding:.6rem;text-align:center;color:#9ca3af;font-size:.8rem">오늘 공지 없음</div>';
             }
+        }
+
+        // ================================================================
+        //  💡 요청사항 (Firestore 'staffRequests' — 직원·원장 사이 일반 요청·건의 보드)
+        //   · 공지(notices)·비품요청(purchaseRequests)과 별개. 날짜 달력 없이 한 줄 목록.
+        //   · 상태는 미완료/완료. 원장·실장이 완료 처리할 때만 처리 메모(note)를 받는다.
+        //   · 권한은 firestore.rules 의 staffRequests 블록이 실제로 막는다(화면은 버튼만 숨김).
+        //   · localStorage 는 첫 로딩·오프라인 캐시로만 사용
+        // ================================================================
+        const REQ_LS_KEY='staff_requests_v1';
+        const REQ_HOME_MAX=3;
+        let _requests=[];
+        let _reqUnsub=null;
+        let _reqOpen=new Set();             // 펼쳐진 요청 id
+        try{ _requests=JSON.parse(localStorage.getItem(REQ_LS_KEY))||[]; }catch(_){ _requests=[]; }
+        function _reqMyEmail(){
+            return String((auth&&auth.currentUser&&auth.currentUser.email)||(currentUser&&currentUser.email)||'').toLowerCase();
+        }
+        function _reqIsAdmin(){ return !!(isBizAdmin||isAdminHigh); }
+        function _initRequestsRealtime(){
+            if(_reqUnsub) return; // 이미 구독 중
+            try{
+                _reqUnsub=db.collection('staffRequests').onSnapshot(snap=>{
+                    _requests=snap.docs.map(d=>({id:d.id, ...d.data()}));
+                    try{ localStorage.setItem(REQ_LS_KEY,JSON.stringify(_requests)); }catch(_){}
+                    _renderRequestViews();
+                }, err=>console.error('staffRequests 스냅샷 실패:', err));
+            }catch(e){ console.error('staffRequests 실시간 구독 초기화 실패:',e); }
+        }
+        function _reqOpenCount(){ return (_requests||[]).filter(r=>!r.done).length; }
+        // 미완료 먼저, 그 안에서는 최신순
+        function _reqSorted(list){
+            return list.slice().sort((a,b)=>{
+                if((a.done?1:0)!==(b.done?1:0)) return (a.done?1:0)-(b.done?1:0);
+                return String(b.createdAt||'').localeCompare(String(a.createdAt||''));
+            });
+        }
+        function _reqFmtTime(iso){
+            const d=new Date(iso||''); if(isNaN(d)) return '';
+            const p=n=>String(n).padStart(2,'0');
+            return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+        }
+        async function addRequest(){
+            const textEl=document.getElementById('reqTextInput');
+            const text=(textEl?.value||'').trim();
+            if(!text){ alert('요청사항을 입력하세요.'); textEl?.focus(); return; }
+            if(text.length>500){ alert('요청사항은 500자까지 입력할 수 있습니다.'); textEl?.focus(); return; }
+            const byEmail=_reqMyEmail();
+            if(!byEmail){ alert('로그인 정보를 확인할 수 없습니다. 다시 로그인해 주세요.'); return; }
+            const btn=document.getElementById('reqAddBtn'); if(btn) btn.disabled=true;
+            try{
+                await db.collection('staffRequests').add({
+                    text, done:false,
+                    createdAt:new Date().toISOString(),
+                    createdBy:currentUser?.name||currentUser?.id||'staff',
+                    byEmail
+                });
+                // 스냅샷 리스너가 UI 자동 갱신
+                if(textEl){ textEl.value=''; textEl.style.height='auto'; textEl.focus(); }
+            }catch(e){ alert('요청사항 저장 실패: '+(e?.message||e)); }
+            finally{ if(btn) btn.disabled=false; }
+        }
+        async function toggleRequestDone(id){
+            const r=_requests.find(x=>x.id===id); if(!r) return;
+            const newDone=!r.done;
+            let note=r.note||'';
+            // 원장·실장이 완료로 바꿀 때만 처리 메모를 받는다 (취소하면 체크도 취소)
+            if(newDone&&_reqIsAdmin()){
+                const p=_uiPrompt('처리 메모 (선택)', '');
+                // _uiDialog 입력칸은 숫자 키패드(inputmode=decimal)라 글자 입력용으로 바꾼다
+                const ovs=document.body.querySelectorAll(':scope > div[style*="z-index:100000"] input');
+                if(ovs.length) ovs[ovs.length-1].setAttribute('inputmode','text');
+                const v=await p;
+                if(v==null){ _renderRequestViews(); return; }
+                note=String(v).trim();
+            }
+            const patch=newDone
+                ? {done:true, doneAt:new Date().toISOString(), doneBy:currentUser?.name||currentUser?.id||'staff', note}
+                : {done:false, doneAt:null, doneBy:null};
+            const backup={done:r.done, doneAt:r.doneAt, doneBy:r.doneBy, note:r.note};
+            // 즉각 로컬 반영 (반응 속도)
+            Object.assign(r, patch); _renderRequestViews();
+            try{ await db.collection('staffRequests').doc(id).update(patch); }
+            catch(e){
+                Object.assign(r, backup); _renderRequestViews();
+                alert('상태 변경 실패: '+(e?.message||e));
+            }
+        }
+        async function deleteRequest(id){
+            if(!(await _uiConfirm('이 요청사항을 삭제하시겠습니까?'))) return;
+            try{
+                await db.collection('staffRequests').doc(id).delete();
+                _requests=_requests.filter(x=>x.id!==id);
+                _renderRequestViews();
+            }catch(e){ alert('삭제 실패: '+(e?.message||e)); }
+        }
+        function toggleRequestExpand(id){
+            if(_reqOpen.has(id)) _reqOpen.delete(id); else _reqOpen.add(id);
+            _renderRequestViews();
+        }
+        function _reqRowHtml(n, home){
+            const done=!!n.done;
+            const id=_esc(n.id);
+            const expanded=_reqOpen.has(n.id);
+            const strike=done?'text-decoration:line-through;color:#9ca3af':'color:#111827';
+            // 홈은 1줄, 목록은 2줄 말줄임 → 누르면 전체
+            const clamp=expanded?'white-space:pre-wrap'
+                : (home?'white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
+                       :'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap');
+            const meta=`<div style="margin-top:.2rem;font-size:.7rem;color:#9ca3af">${_esc(n.createdBy||'')}${n.createdBy?' · ':''}${_esc(home?String(n.createdAt||'').slice(0,10):_reqFmtTime(n.createdAt))}${(!home&&done&&n.doneBy)?' · 완료 '+_esc(n.doneBy):''}</div>`;
+            const note=(!home&&n.note)?`<div style="margin-top:.2rem;font-size:.75rem;color:#6b7280;white-space:pre-wrap">↳ ${_esc(n.note)}</div>`:'';
+            const canDel=!home&&((n.byEmail&&n.byEmail===_reqMyEmail())||_reqIsAdmin());
+            const del=canDel?`<button onclick="event.stopPropagation();deleteRequest('${id}')" style="background:none;border:1px solid #ef4444;color:#dc2626;padding:.15rem .45rem;border-radius:var(--r-sm);font-size:.7rem;cursor:pointer;flex-shrink:0">삭제</button>`:'';
+            return `<div style="display:flex;align-items:flex-start;gap:.5rem;padding:.5rem .6rem;border:1px solid #e5e7eb;border-radius:var(--r-sm);background:${done?'#f9fafb':'#fff'};margin-bottom:.3rem">
+                <input type="checkbox" ${done?'checked':''} onclick="event.stopPropagation()" onchange="toggleRequestDone('${id}')" style="margin-top:.15rem;width:18px;height:18px;flex-shrink:0;cursor:pointer">
+                <div onclick="${home?"showTop('request')":`toggleRequestExpand('${id}')`}" style="flex:1;min-width:0;cursor:pointer">
+                    <div style="font-size:.85rem;line-height:1.4;word-break:break-word;${clamp};${strike}">${_esc(n.text||'')}</div>
+                    ${note}${meta}
+                </div>
+                ${del}
+            </div>`;
+        }
+        function renderRequestList(){
+            const wrap=document.getElementById('reqList');
+            if(!wrap) return;
+            const filter=document.getElementById('reqFilter')?.value||'open';
+            let list=(_requests||[]).slice();
+            if(filter==='open') list=list.filter(r=>!r.done);
+            else if(filter==='done') list=list.filter(r=>!!r.done);
+            list=_reqSorted(list);
+            const cnt=document.getElementById('reqCount');
+            if(cnt) cnt.textContent=`${list.length}건 · 미완료 ${_reqOpenCount()}건`;
+            wrap.innerHTML=list.length
+                ? list.map(r=>_reqRowHtml(r,false)).join('')
+                : '<div style="padding:1.25rem;text-align:center;color:#9ca3af;font-size:.85rem">조건에 맞는 요청사항이 없습니다.</div>';
+        }
+        function _renderRequestHomeInline(){
+            const openCnt=_reqOpenCount();
+            const cntEl=document.getElementById('topHomeRequestCount');
+            if(cntEl) cntEl.textContent=openCnt?`(${openCnt})`:'';
+            const box=document.getElementById('topHomeRequestInline');
+            if(!box) return;
+            const open=_reqSorted((_requests||[]).filter(r=>!r.done));
+            if(!open.length){
+                box.innerHTML='<div style="padding:.6rem;text-align:center;color:#9ca3af;font-size:.8rem">요청사항 없음</div>';
+                return;
+            }
+            let html=open.slice(0,REQ_HOME_MAX).map(r=>_reqRowHtml(r,true)).join('');
+            if(open.length>REQ_HOME_MAX){
+                html+=`<div onclick="showTop('request')" style="padding:.35rem .2rem;text-align:right;font-size:.78rem;font-weight:600;color:#1d4ed8;cursor:pointer">전체 ${open.length}건 보기 →</div>`;
+            }
+            box.innerHTML=html;
+        }
+        function _renderRequestViews(){
+            _renderRequestHomeInline();
+            if(document.getElementById('reqList')) renderRequestList();
         }
 
         // ================================================================
@@ -18530,7 +18739,7 @@
             unused:()=>showInvListUnused(),
             unassigned:()=>showInvListUnassigned(),
             buy:()=>openSuppliesCatalog(),
-            mix:()=>openMixManager(),
+            prep:()=>showInvPrep(),
             requests:()=>openPurchaseRequestsView(),
         };
         function renderInvHome(){
@@ -18546,7 +18755,7 @@
                 {act:'unassigned',label:'위치 미지정',icon:'📍',color:'#b45309',count:_invUnassignedCount()},
                 {act:'unused',label:'안쓰는 제품',icon:'😴',color:'#7c3aed',count:_invUnusedCountCard()},
                 {act:'buy',label:'비품 구입',icon:'🛍️',color:'#16a34a',count:''},
-                {act:'mix',label:'주사제 믹스',icon:'🧪',color:'#7c3aed',count:''},
+                {act:'prep',label:'시술준비',icon:'🧪',color:'#7c3aed',count:(window.TreatPrepTab?TreatPrepTab.count():'')},
                 {act:'requests',label:'구매 요청함',icon:'🛒',color:'#dc2626',count:'',badge:_pendingPurchaseCount()},
             ];
             grid.innerHTML=cards.map(c=>`
@@ -18669,6 +18878,7 @@
         function showInvHome(){
             document.getElementById('invHomeView').style.display='';
             document.getElementById('invListView').style.display='none';
+            document.getElementById('invPrepView').style.display='none';
             // 홈으로 돌아올 때 카운트 새로고침
             renderInvHome();
         }
@@ -18682,11 +18892,19 @@
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='📦 '+(title||'재고 실사');
             document.getElementById('invHomeView').style.display='none';
+            document.getElementById('invPrepView').style.display='none';
             document.getElementById('invListView').style.display='';
             renderInvCatButtons();
             renderInvParentButtons();
             renderInvAuditList();
             if(typeof _updateInvParentDropdown==='function') _updateInvParentDropdown();
+        }
+        // 🧪 시술준비 (예전 '주사제 믹스' 카드) — 화면은 treat-prep-tab.js
+        function showInvPrep(){
+            document.getElementById('invHomeView').style.display='none';
+            document.getElementById('invListView').style.display='none';
+            document.getElementById('invPrepView').style.display='';
+            if(window.TreatPrepTab) TreatPrepTab.open();
         }
         let _invForceLowStock=false;
         function showInvListLowStock(){
@@ -23831,6 +24049,8 @@
     <script src="supplies-catalog.js?v=20260725a"></script>
     <script src="annual-leave-core.js?v=20261215a"></script>
     <script src="inventory-products.js?v=20261216b"></script>
+    <script src="treat-prep.js?v=20261217c"></script>
+    <script src="treat-prep-tab.js?v=20261217c"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261216b"></script>

@@ -81,6 +81,26 @@
   한 번 누르면 confirm 이 창 없이 false 를 돌려줘 저장이 조용히 멈추고(폼 안 닫힘) 단가 보정 버튼이 무반응이 된다(12/16 장갑 S 사례).
 - 테스트: `node --test "test/**/*.test.mjs"` (`test/inventory/`).
 
+## 🧪 시술준비 (재고 홈 카드, 예전 '주사제 믹스' · 2026-12-17)
+
+- 위치: 재고 홈 → **🧪 시술준비** 카드 → `#invPrepView`(`showInvPrep()`). 카드 건수 = 준비방법이 기록된 시술 수.
+- 코드: **`treat-prep.js`**(`window.TreatPrep`, 화면 없음 — price.json 로드·캐시·묶음·검색·문서 키) +
+  **`treat-prep-tab.js`**(화면). `staff.html` 은 마운트 지점·카드·`showInvPrep`·스크립트 태그만.
+- 목록 원본은 **홈페이지 가격안내** `https://www.lumiclinic.co.kr/data/price.json`(홈페이지 저장소 `lumiclinic/data/price.json`).
+  `cat+name` 으로 묶어 홈페이지처럼 분류 → 시술 / 범위 / 가격 표로 보여 준다. 캐시 `localStorage.staff_price_v1`(오프라인 폴백),
+  화면 하단에 `가격안내 v{version} · 시각` 표시. ⚠️ 통합앱 수가표(`settings/feeSchedule`)와 섞지 않는다.
+- 준비방법: `treatmentProtocols/{tp_+djb2(분류|시술명)}` — `{cat, name, protocol, note, updatedAt, updatedBy}`.
+  칸을 벗어나면(blur) 자동 저장 + 저장 버튼, 실패하면 저장돼 있던 값으로 되돌린다. 분류명·시술명이 바뀌면 키가 바뀐다(이전 기록은 남지만 연결이 끊김).
+  규칙은 믹스와 같이 직원 전원 읽기·쓰기(`signedIn()`). 원장·실장만 수정하게 하려면 write 를 `isLeaveAdmin()` 으로.
+- 시술을 누르면 아래에 **🧰 준비 / 💰 원가** 두 탭(2026-12-17 ~).
+  · 준비 = 위 준비방법. 💰 원가 = 재고 품목 검색 선택(`openItemPicker('inv')`) + 수량(소수 가능, `step=any`·`inputmode=decimal`) →
+    **재고 단가(`_invUnitPrice`) × 수량** 을 행마다·합계로 표시. '＋ 품목 추가'로 행 추가, '원가 저장' 때 같은 문서에
+    `costItems[{itemId,name,unit,qty,unitPrice}]`·`costTotal`·`costUpdatedAt/By` 를 **merge** 로 저장(준비방법은 안 건드림, 준비 저장도 merge).
+  · 다시 열면 재고에 있는 품목은 지금 재고 단가로 다시 계산(저장된 단가는 재고에서 지워진 품목의 대체값). 계산 함수는 `treat-prep.js`(`parseQty`·`rowCost`·`costTotal`).
+  · 기존 주사제 믹스(`_mixCost`·`_supplyLookup`)·수가표 원가 연동은 그대로다(이 탭은 별도 계산).
+- 믹스(제품 선택·원가)는 화면 상단 **🧪 주사제 믹스(제품·원가)** 버튼 → 기존 `openMixManager()` 그대로(수가표 헤더 🧪 도 그대로).
+- 테스트: `node --test test/treatprep`.
+
 ## 📣 SNS 탭 (관리자 전용) — 촬영 슬레이트
 
 - 위치: 통합앱 홈 → `관리` 섹션 → **SNS** (`tab-sns`, `showTop('sns')`).
@@ -194,4 +214,10 @@
 - 승인: 통합앱 STAFF 관리 근태 목록 맨 위 **✓ 출근·퇴근 승인**(한 번에 확정, 지각·조퇴 계산) / 관리자앱은 기존 출근승인·퇴근승인 버튼 두 번.
   반려하면 기록이 남아 직원 화면에 사유가 보이고 직원이 '지우기'.
 - 기록이 이미 있는 날은 이 신청이 막힌다 → 기존 '출근 시간 정정 요청' / 퇴근 누락 정정을 쓴다.
+
+## 💡 수정요청사항 (홈 공지 아래, 2026-12-17 ~)
+
+- 홈 공지 카드 바로 아래 파란 카드 **💡 수정요청사항** → `#tab-request`(`showTop('request')`). 공지(notices)와 별개 컬렉션 **`staffRequests`**.
+- 입력 안내: "요청사항을 적어주면 빨리 반영됩니다". 미완료/전체/완료 필터, 완료 체크(원장·실장은 처리 메모), 삭제는 작성자·원장·실장.
+- 규칙: `firestore.rules` `staffRequests` 블록(작성 byEmail=토큰 이메일, 1~500자). 테스트 `test/rules/requests.rules.test.mjs` 17케이스(에뮬레이터).
 
