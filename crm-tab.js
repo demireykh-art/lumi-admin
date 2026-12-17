@@ -6,7 +6,8 @@
      postMessage 로 넘긴다 (lumi-crm AuthGate.tsx 와 짝: 'lumi-crm:need-token' → 'lumi-crm:id-token').
    · 토큰은 "고정된 CRM 출처 + 우리가 띄운 iframe" 에만 보낸다. '*' 로 보내지 않는다.
    · CRM_ORIGIN 이 비어 있으면(배포 주소 미정) 홈 버튼·상담 화면 버튼을 숨긴다 → 이 파일이 먼저 배포돼도 화면 변화 없음.
-   · 권한: 버튼 노출은 상담 차팅과 같은 조건(_chartVisible = 개인계정 ∥ 관리자). 실제 권한은 lumi-crm 서버가
+   · 권한: 버튼 노출 = 개인계정 ∥ 관리자 ∥ settings/crmAccess 로 켠 공용계정(급여가 안 보이는 원내 PC용).
+     실제 권한은 lumi-crm 서버가
      settings/* 화이트리스트로 다시 판정한다(화면 숨김은 편의일 뿐).
    · Node 단위 테스트: test/crm/crm-tab.test.mjs (순수 로직만 — CrmTab.lib)
    =========================================================== */
@@ -50,9 +51,10 @@
       && frameWindow && evt.source === frameWindow
       && evt.data && evt.data.type === 'lumi-crm:need-token');
   }
-  function canSee(user, isBizAdmin, isAdminHigh) {
+  /** 개인계정 ∥ 관리자 ∥ ⚙ 관리자 설정에서 CRM 을 켠 계정(settings/crmAccess — 데스크·간호·피부 공용계정 등) */
+  function canSee(user, isBizAdmin, isAdminHigh, canCrm) {
     if (!user) return false;
-    return user.role !== 'shared' || !!isBizAdmin || !!isAdminHigh;
+    return user.role !== 'shared' || !!isBizAdmin || !!isAdminHigh || !!canCrm;
   }
 
   var lib = {

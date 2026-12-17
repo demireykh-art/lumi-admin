@@ -52,4 +52,8 @@ test('노출 대상 = 상담 차팅과 같음 (개인계정 ∥ 관리자)', () 
   assert.equal(lib.canSee({ role: 'shared' }, true, false), true);
   assert.equal(lib.canSee({ role: 'shared' }, false, true), true);
   assert.equal(lib.canSee(null, true, true), false);
+  // ⚙ 관리자 설정 › 💬 상담 CRM 권한(settings/crmAccess)으로 켠 공용계정
+  assert.equal(lib.canSee({ role: 'shared' }, false, false, true), true);
+  assert.equal(lib.canSee({ role: 'shared' }, false, false, false), false);
+  assert.equal(lib.canSee(null, false, false, true), false);
 });

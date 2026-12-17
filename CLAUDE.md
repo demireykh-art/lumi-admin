@@ -209,7 +209,10 @@
 - 로그인: 통합앱 Firebase ID 토큰을 postMessage 로 넘김(`lumi-crm:need-token` → `lumi-crm:id-token`).
   `crm-tab.js` 의 `CRM_ORIGIN_DEFAULT` 와 정확히 같은 출처 + 우리가 띄운 iframe 에만 응답한다. **비어 있으면 버튼이 안 보인다**(배포 주소 확정 후 한 줄 수정).
   프리뷰 확인: 브라우저 콘솔에서 `localStorage.lumiCrmOrigin='http://localhost:3000'` (허용 형태만 — `ALLOWED_ORIGIN_RE`).
-- 노출 대상: `_chartVisible` 과 같음(개인계정 ∥ 관리자). 실제 권한은 lumi-crm 서버가 `settings/*` 로 다시 판정 (`settings/crmAccess` = 공용계정 개별 허용).
+- 노출 대상: 개인계정 ∥ 관리자 ∥ **`settings/crmAccess` 로 켠 공용계정**(`canCrm`). 실제 권한은 lumi-crm 서버가 같은 목록으로 다시 판정.
+  · 공용계정 허용은 ⚙ 관리자 설정 → **💬 상담 CRM 권한** 스위치(`loadCrmPerms`·`toggleCrmPerm`, 대상은 `settings/staff` 공용계정만).
+  · 이유(원장님 12/18): 데스크·시술실·피부실 PC는 여러 직원이 같이 써서 개인계정(급여 표시)으로 로그인하면 안 된다 → 공용계정(staff@·nurse@·skin@·desk@ 등)에 CRM 을 연다.
+    공용계정에서 남긴 메모는 계정 이름으로만 남아 처리자 구분이 안 된다(실발송 켤 때 데스크 전용 계정 분리 검토).
 - 규칙: `firestore.rules` 의 `💬 lumi-crm` 블록 — `inquiries`·`callLogs` 읽기 전용, 원문(private) 관리자만, `crmInquiryStates`(+`notes` append-only).
 - 테스트: `node --test test/crm` · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/crm.rules.test.mjs"`
 

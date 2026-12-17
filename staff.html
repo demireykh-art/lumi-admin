@@ -3061,6 +3061,21 @@
                 </div>
 
                 <div style="border-top:1px solid #e5e7eb;margin:1rem 0;padding-top:.75rem">
+                    <div style="font-weight:600;font-size:.95rem;margin-bottom:.35rem">💬 상담 CRM 권한</div>
+                    <div style="font-size:.8rem;color:#666;margin-bottom:.6rem">
+                        어느 <b>공용 계정</b>에서 <b>💬 상담 CRM</b>(070 AI 접수 · 통합 수신함)을 볼지
+                        <b>오른쪽 스위치로 켜고 끕니다.</b>
+                        데스크·시술실·피부실 PC처럼 여러 사람이 같이 쓰는 컴퓨터는 급여가 보이는 개인계정 대신
+                        공용계정으로 로그인하고 여기서 CRM 을 켜 주세요.<br>
+                        켠 계정에서 처리한 메모는 <b>그 공용계정 이름</b>으로 남습니다(누가 했는지는 구분 안 됨).<br>
+                        ※ 개인 직원 계정과 관리자 계정은 목록과 무관하게 항상 됩니다.
+                    </div>
+                    <div id="crmPermList" style="display:flex;flex-direction:column;gap:.4rem">
+                        <div style="color:#888;font-size:.85rem">로딩 중...</div>
+                    </div>
+                </div>
+
+                <div style="border-top:1px solid #e5e7eb;margin:1rem 0;padding-top:.75rem">
                     <div style="font-weight:600;font-size:.95rem;margin-bottom:.35rem">🌳 상담 트리 관리</div>
                     <div style="font-size:.8rem;color:#666;margin-bottom:.5rem">
                         노션 스타일 텍스트 붙여넣기·시각 편집·백업 복원을 지원합니다.
@@ -3733,15 +3748,18 @@
         let canDailySales=false;
         // 📣 SNS 탭 허용 계정 (settings/snsAccess.emails) — ⚙ 관리자 설정에서 스위치로 켠다
         let canSns=false;
+        // 💬 상담 CRM 허용 계정 (settings/crmAccess.emails) — 공용계정(데스크·간호·피부 PC)도 여기서 켜면 CRM 이 보인다
+        let canCrm=false;
         async function refreshBizAdminStatus(email){
             const e=String(email||'').toLowerCase();
             let ok=true;  // settings 읽기 성공 여부 — 인증 콜백만 이 값을 본다(다른 호출부는 무시)
             try{
-                const [bizDoc, highDoc, dsDoc, snsDoc]=await Promise.all([
+                const [bizDoc, highDoc, dsDoc, snsDoc, crmDoc]=await Promise.all([
                     db.collection('settings').doc('bizAdmins').get(),
                     db.collection('settings').doc('adminHigh').get(),
                     db.collection('settings').doc('dailySales').get(),
-                    db.collection('settings').doc('snsAccess').get()
+                    db.collection('settings').doc('snsAccess').get(),
+                    db.collection('settings').doc('crmAccess').get()
                 ]);
                 const bizList=(bizDoc.exists&&Array.isArray(bizDoc.data().emails))
                     ? bizDoc.data().emails.map(x=>String(x).toLowerCase()) : [];
@@ -3755,7 +3773,10 @@
                 isAdminHigh=!!e && highList.includes(e);
                 canDailySales=!!e && dsList.includes(e);
                 canSns=!!e && snsList.includes(e);
-            }catch(_){ok=false; isBizAdmin=false; isAdminHigh=false; canDailySales=false; canSns=false;}
+                const crmList=(crmDoc.exists&&Array.isArray(crmDoc.data().emails))
+                    ? crmDoc.data().emails.map(x=>String(x).toLowerCase()) : [];
+                canCrm=!!e && crmList.includes(e);
+            }catch(_){ok=false; isBizAdmin=false; isAdminHigh=false; canDailySales=false; canSns=false; canCrm=false;}
             const btn=document.getElementById('btnAdminSettings');
             if(btn) btn.style.display=isBizAdmin?'':'none';
             const staffBtn=document.getElementById('topHomeStaffAdminBtn');
@@ -3782,6 +3803,7 @@
             loadSharedStaffAccountsStaff();
             loadDailySalesPerms();
             loadSnsPerms();
+            loadCrmPerms();
             _locSettingsInit();
         }
         // ── 📍 클리닉 위치(GPS) 설정 ──
@@ -4784,6 +4806,70 @@
             await toggleSnsPerm(e,true);
         }
 
+        // ── 💬 상담 CRM 권한 (settings/crmAccess.emails) ────────────────────
+        //  공용계정(settings/staff)만 대상 — 개인계정·관리자는 원래 보인다.
+        //  화면 노출(crm-tab.js canSee)·firestore.rules isCrmUser()·lumi-crm 서버(staffAuth)가 같은 목록을 본다.
+        async function loadCrmPerms(){
+            const box=document.getElementById('crmPermList');
+            if(!box) return;
+            box.innerHTML='<div style="color:#888;font-size:.85rem">로딩 중...</div>';
+            try{
+                const [staffDoc,crmDoc]=await Promise.all([
+                    db.collection('settings').doc('staff').get(),
+                    db.collection('settings').doc('crmAccess').get()
+                ]);
+                const list=(doc)=>(doc.exists&&Array.isArray(doc.data().emails)?doc.data().emails:[])
+                    .map(e=>String(e).trim().toLowerCase()).filter(Boolean);
+                const sharedEmails=list(staffDoc);
+                const onEmails=list(crmDoc);
+                if(!sharedEmails.length){
+                    box.innerHTML='<div style="color:#888;font-size:.85rem;padding:.5rem 0;text-align:center">'
+                        +'등록된 공용 계정이 없습니다. 위 <b>+ 새 공용 계정 추가</b>로 먼저 만드세요.</div>';
+                    return;
+                }
+                box.innerHTML=sharedEmails.map(email=>{
+                    const on=onEmails.indexOf(email)>=0;
+                    const safe=email.replace(/'/g,"\\'");
+                    const state=on
+                        ? '💬 CRM 켜짐 — 홈 상담 섹션에 상담 CRM 이 보입니다'
+                        : 'CRM 꺼짐 — 상담 CRM 이 안 보입니다';
+                    return '<div class="perm-row'+(on?' on':'')+'">'
+                        +'<span class="perm-main">'
+                        +'<span class="perm-email">'+_esc(email)+'</span>'
+                        +'<span class="perm-kind">공용</span>'
+                        +'<span class="perm-state">'+state+'</span>'
+                        +'</span>'
+                        +'<button type="button" role="switch" aria-checked="'+(on?'true':'false')+'" '
+                        +'title="'+(on?'누르면 끕니다':'누르면 켭니다')+'" '
+                        +'aria-label="'+_esc(email)+' 상담 CRM '+(on?'끄기':'켜기')+'" '
+                        +'class="perm-sw'+(on?' on':'')+'" '
+                        +'onclick="toggleCrmPerm(\''+safe+'\','+(on?'false':'true')+')"></button>'
+                        +'</div>';
+                }).join('');
+            }catch(e){
+                box.innerHTML='<div style="color:var(--red);font-size:.85rem">로드 실패: '+_esc(e&&e.message||String(e))+'</div>';
+            }
+        }
+
+        async function toggleCrmPerm(email,on){
+            const e=String(email||'').trim().toLowerCase();
+            if(!e) return;
+            try{
+                const doc=await db.collection('settings').doc('crmAccess').get();
+                const cur=(doc.exists&&Array.isArray(doc.data().emails)?doc.data().emails:[])
+                    .map(x=>String(x).trim().toLowerCase()).filter(Boolean);
+                const next=on ? (cur.indexOf(e)>=0?cur:cur.concat([e]))
+                              : cur.filter(x=>x!==e);
+                await db.collection('settings').doc('crmAccess').set({emails:next},{merge:true});
+                if(currentUser&&String(currentUser.email||'').toLowerCase()===e){
+                    await refreshBizAdminStatus(e);
+                }
+                await loadCrmPerms();
+            }catch(err){
+                alert('변경 실패: '+((err&&err.message)||err));
+            }
+        }
+
         async function addSharedStaffAccountStaff(){
             if(!functions){alert('Cloud Functions 모듈이 로드되지 않았습니다. 새로고침 후 다시 시도하세요.');return;}
             const email=prompt('추가할 공용 계정 이메일:\n\n예: nurse@lumiclinic.co.kr / desk@lumiclinic.co.kr / skin@lumiclinic.co.kr');
@@ -4998,7 +5084,7 @@
             const surveyBtn=document.getElementById('topHomeSurveyBtn');
             if(surveyBtn) surveyBtn.style.display=_chartVisible?'flex':'none';
             // 💬 상담 CRM(lumi-crm): 상담 차팅과 같은 대상. 배포 주소 미설정이면 crm-tab.js 가 계속 숨긴다
-            if(window.CrmTab) CrmTab.syncButtons(_chartVisible);
+            if(window.CrmTab) CrmTab.syncButtons(_chartVisible || canCrm);
             // 이전 태그 캐시 로드 (자동완성용)
             _chartingLoadRecentTags();
             // 고객채팅: 개인계정에만 노출 + 실시간 스레드 구독
@@ -10965,7 +11051,7 @@
             //    (데이터 자체는 firestore.rules 의 snsSeries 규칙이 서버에서 차단한다)
             if(view==='sns' && !isSnsAdmin()){ alert('SNS 탭 권한이 없는 계정입니다.'); showTopHome(); return; }
             // 💬 상담 CRM — 공용 재고계정은 홈 버튼만 숨겨진 게 아니라 라우터에서도 막는다 (서버 권한은 lumi-crm 이 다시 판정)
-            if(view==='crm' && !(window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh))){ alert('상담 CRM 권한이 없는 계정입니다.'); showTopHome(); return; }
+            if(view==='crm' && !(window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm))){ alert('상담 CRM 권한이 없는 계정입니다.'); showTopHome(); return; }
             if(typeof fineshotFlush==='function') fineshotFlush();   // 파인샷 입력값 저장 후 이동
             document.querySelectorAll('.tab-content').forEach(t=>{
                 t.classList.remove('active');
