@@ -177,7 +177,8 @@ service cloud.firestore {
     //    fineshotVisits : 💾 기록 저장 시점의 회차 스냅샷 — 부위·루닛·에너지(kJ) 통계 집계용
     match /fineshotRecords/{id}                 { allow read, write: if signedIn(); }
     match /fineshotVisits/{id}                  { allow read, write: if signedIn(); }
-    match /injectionMixes/{id}                  { allow read, write: if signedIn(); }
+    // 🧪 주사제 믹스: 읽기는 직원 전원(수가표 소모품·원가 계산이 씀), 만들기·수정·삭제는 관리자 계정만(isCostAdmin, 12/18).
+    match /injectionMixes/{id}                  { allow read: if signedIn(); allow write: if isCostAdmin(); }
     // 🧪 시술준비: 시술별 준비방법 (문서ID = 'tp_' + djb2(분류|시술명), treat-prep.js keyFor).
     //    같은 화면의 믹스(injectionMixes)와 같은 기준 — 직원 전원 읽기·쓰기, 화면이 updatedBy·updatedAt 을 남긴다.
     //    원장·실장만 수정하게 바꾸려면 write 를 isLeaveAdmin() 으로.

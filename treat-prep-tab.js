@@ -107,6 +107,7 @@
       + '<div id="tpFoot"></div>';
     $('tpBackBtn').onclick = function () { if (typeof window.showInvHome === 'function') window.showInvHome(); };
     $('tpMixBtn').onclick = function () { if (typeof window.openMixManager === 'function') window.openMixManager(); };
+    $('tpMixBtn').style.display = canCost() ? '' : 'none';   // 🔒 주사제 믹스(원가)도 관리자 계정만
     $('tpSearch').addEventListener('input', function () { S.q = this.value; renderList(); });
     $('tpBody').addEventListener('click', onBodyClick);
     // 입력은 drafts 에 담고, 칸을 벗어나면(blur → change) 자동 저장
