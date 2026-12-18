@@ -134,3 +134,46 @@ for (const c of NORMAL) {
     if (c.items) assert.deepEqual(amounts(r), c.items);
   });
 }
+
+// ── 줄 복원 회귀: 반듯하거나 전체가 고르게 기운 영수증은 예전(전역 기울기)과 같은 줄 ──
+function gridReceipt(rows, {tilt = 0, pitch = 42, h = 34} = {}) {
+  // rows: [[text, x], ...] 줄 목록. 사진 전체가 tilt 만큼 기운 상태(글자 윗변도 같은 기울기)
+  const words = [];
+  rows.forEach((row, r) => row.forEach(([text, x]) => {
+    const y = 200 + r * pitch + tilt * x;
+    words.push([text, x, y, h]);
+  }));
+  return toVision(words, [tilt]);
+}
+const SAMPLE_ROWS = [
+  [['컴포즈커피', 200], ['1809호점', 420]],
+  [['상품명', 120], ['단가', 380], ['수량', 520], ['금액', 680]],
+  [['카페라떼(ICE)', 160], ['2,900', 380], ['1', 520], ['2,900', 690]],
+  [['아메리카노', 150], ['1,800', 380], ['2', 520], ['3,600', 690]],
+  [['합계', 120], ['6,500', 690]],
+  [['청구금액', 140], ['6,500', 690]],
+  [['신용카드', 140], ['6,500', 690]],
+  [['승인번호:', 160], ['21257325', 420]],
+  [['받은금액', 140], ['6,500', 690]],
+];
+for (const tilt of [0, 0.02, -0.03, 0.06]) {
+  test(`줄 복원: 고르게 기운 영수증(tilt ${tilt}) → 국소 보정 결과가 예전과 같다`, () => {
+    const v = gridReceipt(SAMPLE_ROWS, {tilt});
+    const txt = (rows) => rows.map((r) => r.map((w) => w.text).join(' '));
+    const before = txt(P.layoutWordRows(v));
+    const after = txt(P.layoutWordRows(v, {localSlope: true}));
+    assert.deepEqual(after, before);
+    assert.equal(after.length, SAMPLE_ROWS.length);
+    assert.equal(P.parseReceiptText('', P.layoutLines(v)).totalAmount, 6500);
+  });
+}
+
+test('줄 복원: 단어 600개 영수증도 1초 안에 끝난다', () => {
+  const rows = [];
+  for (let r = 0; r < 150; r++) rows.push([['품목' + r, 150], ['1,000', 380], ['1', 520], ['1,000', 690]]);
+  const v = gridReceipt(rows, {tilt: 0.01});
+  const t0 = Date.now();
+  const out = P.layoutWordRows(v, {localSlope: true});
+  assert.ok(Date.now() - t0 < 1000, `${Date.now() - t0}ms`);
+  assert.equal(out.length, 150);
+});

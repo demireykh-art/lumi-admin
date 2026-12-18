@@ -63,7 +63,7 @@ function parseWon(token) {
  *   3) 보정된 y 로 같은 줄을 묶고, 줄 안에서는 x 순으로 이어 붙인다.
  * Vision 호출은 그대로라 추가 비용이 없다.
  */
-function layoutWordRows(fullTextAnnotation) {
+function layoutWordRows(fullTextAnnotation, {localSlope = false} = {}) {
   const words = [];
   const pages = (fullTextAnnotation && fullTextAnnotation.pages) || [];
   for (const page of pages) {
@@ -111,6 +111,8 @@ function layoutWordRows(fullTextAnnotation) {
   const medianH = heights.length ? heights[Math.floor(heights.length / 2)] : 10;
   const tol = Math.max(medianH * 0.6, 4);
 
+  if (localSlope) applyLocalSlope(words, slope, medianH);
+
   words.sort((a, b) => a.ry - b.ry);
   const rows = [];
   let cur = [];
@@ -131,11 +133,68 @@ function layoutWordRows(fullTextAnnotation) {
 }
 
 /**
+ * 줄 기울기를 영역별로 다시 구해 w.ry 를 고친다 (영수증 경로 전용).
+ *
+ * 2026-12-18 CU 영수증: 종이가 휘어 실제 줄 기울기가 위쪽 ≈0.05 → 아래쪽 ≈0.1 로 변하는데,
+ * 글자 상자 윗변 기울기(전역 중앙값)는 0~0.03 이라 오른쪽 "승인번호: 06636298" 이
+ * 왼쪽 아래 "결제금액:" 과 한 줄로 묶였다 → 승인번호가 총액이 됐다.
+ *
+ * 방법(투영 점수): 글자 높이 간격의 띠마다 위아래 ±2.5줄 안의 단어 쌍을 보고,
+ * 후보 기울기 s 로 폈을 때 같은 높이에 놓이는 쌍이 가장 많은 s 를 그 띠의 기울기로 쓴다.
+ * 가로로 떨어진 쌍(라벨↔금액)만 기울기를 가려 주므로 가까운 쌍은 뺀다.
+ * 점수가 같으면 글자 기울기(s0)에 가까운 쪽 — 반듯한 영수증은 예전과 같은 결과가 된다.
+ * 각 단어의 ry 는 페이지 가운데(xc) 기준으로 잡아, 띠마다 기울기가 달라도 어긋남이 작다.
+ */
+function applyLocalSlope(words, s0, medianH) {
+  const H = Math.max(medianH, 4);
+  const win = H * 2.5;
+  const sig = H * 0.25;
+  const xs = words.map((w) => w.x).sort((a, b) => a - b);
+  const xc = xs[Math.floor(xs.length / 2)];
+  const ys = words.map((w) => w.y);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const byY = [...words].sort((a, b) => a.y - b.y);
+  const bandSlopes = [];
+  for (let c = minY; c <= maxY + H; c += H) {
+    const nb = byY.filter((w) => Math.abs(w.y - c) <= win);
+    let best = s0;
+    if (nb.length >= 3) {
+      let bestScore = -1;
+      for (let k = -24; k <= 24; k++) {
+        const s = s0 + k * 0.005;
+        let sc = 0;
+        for (let a = 0; a < nb.length; a++) {
+          for (let b = a + 1; b < nb.length; b++) {
+            const dx = nb[b].x - nb[a].x;
+            if (Math.abs(dx) < H) continue;
+            const r = ((nb[b].y - nb[a].y) - s * dx) / sig;
+            sc += Math.exp(-(r * r));
+          }
+        }
+        if (sc > bestScore + 1e-6 ||
+          (Math.abs(sc - bestScore) <= 1e-6 && Math.abs(s - s0) < Math.abs(best - s0))) {
+          best = s;
+          bestScore = sc;
+        }
+      }
+    }
+    bandSlopes.push(best);
+  }
+  for (const w of words) {
+    const bi = Math.min(bandSlopes.length - 1, Math.max(0, Math.round((w.y - minY) / H)));
+    w.ry = w.y - bandSlopes[bi] * (w.x - xc);
+  }
+}
+
+/**
  * Vision 응답의 글자 좌표로 "실제 인쇄된 줄"을 복원한다. (문자열 버전)
  * 표 파서는 열 좌표가 필요해서 layoutWordRows() 를 직접 쓴다.
  */
 function layoutLines(fullTextAnnotation) {
-  const rows = layoutWordRows(fullTextAnnotation);
+  // 영수증은 종이가 휘어 줄마다 기울기가 달라서 띠별 기울기 보정을 켠다.
+  // (표 OCR 은 layoutWordRows 를 기본값으로 불러 예전 동작 그대로)
+  const rows = layoutWordRows(fullTextAnnotation, {localSlope: true});
   if (!rows) return null;
   return rows
     .map((row) => row.map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim())
@@ -793,5 +852,5 @@ module.exports = {
   isAmountOnlyLine, isMoneyLikeLine, amountFromLine, amountNear,
   MIN_TOTAL_WON, ITEM_SKIP, itemAmountTokens, cleanItemName, extractItems,
   guessSingleCommaAmount, RECEIPT_EXCLUDE, guessTotalByRepetition, parseReceiptText,
-  MAX_TOTAL_WON, TOTAL_NUMBER_CONTEXT, isTotalToken, totalLabelTail, reconcileItems,
+  applyLocalSlope, MAX_TOTAL_WON, TOTAL_NUMBER_CONTEXT, isTotalToken, totalLabelTail, reconcileItems,
 };

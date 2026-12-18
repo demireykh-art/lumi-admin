@@ -830,6 +830,7 @@ exports.ocrReceipt = onCall(
         menuAmount: parsed.menuAmount,
         deliveryTip: parsed.deliveryTip,
         discount: parsed.discount,
+        warnings: parsed.warnings || [],   // 교차검증 경고 — 있으면 화면이 "확인 필요"로 막는다
       },
     };
    } catch (e) {
