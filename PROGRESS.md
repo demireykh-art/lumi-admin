@@ -1,0 +1,17 @@
+# PROGRESS — 식사 영수증 OCR 승인번호 오인식 수정 (2026-12-18)
+
+브랜치: `claude/receipt-ocr-fix` (main 44a0475 기준). push·배포 안 함.
+
+- [x] 0. 파서 순수 함수 분리: `functions/receipt-parser.js` (index.js 는 require)
+- [x] 1. CU 재현 테스트 `test/receipt/` (현재 코드로 6,636,298 재현 확인)
+- [x] 2. 파서 방어: amountNear 같은 줄 엄격성·번호 문맥·상한·교차검증·품목 분리 + warnings
+- [x] 3. layoutWordRows 국소 기울기 보정
+- [x] 4. staff.html 확인 필요 경고·자동 채움 차단
+- [x] 5. 검증·결과요약 (아래)
+
+## 결과 (2026-12-18)
+- 커밋: 0218ea0(분리) → 5e0d0a8(파서 방어·교차검증) → 75b70ab(줄 복원·warnings 응답) → a64ab0b(통합앱 확인 필요)
+- 테스트: `node --test test/receipt` 35/35 통과. 전체 `node --test "test/**/*.test.mjs"` 104 중 99 통과,
+  실패 5건은 모두 test/rules/* — Firestore 에뮬레이터 미실행(ECONNREFUSED 127.0.0.1:8080), 이번 변경과 무관.
+- CU 사고 영수증: 26줄 입력·대조군·단어 좌표 입력 모두 총액 5,500 · high, 품목 3,900 + 1,600, warnings 없음.
+- 남은 수동 단계: push/PR·병합 → Functions 배포(Actions Deploy Cloud Functions, only: ocrReceipt) + Vercel 재배포(staff.html).

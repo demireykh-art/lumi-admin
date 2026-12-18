@@ -7145,12 +7145,48 @@
             return digits?parseInt(digits,10):0;
         }
 
+        // ── OCR 결과 검증 (2026-12-18 CU 영수증: 5,500원이 ₩6,636,298 로 읽힌 사고) ──
+        // 서버 파서도 막지만, 화면에서 한 번 더 본다 — 잔액 검사에만 기대지 않는다.
+        // 문제가 있으면 금액 칸을 자동으로 채우지 않고 빨간 "확인 필요"로 직접 입력을 유도한다.
+        const OCR_TOTAL_LIMIT=1000000;   // 식사 영수증 한 장으로는 나올 수 없는 금액
+        const _OCR_WARN_TEXT={
+            ITEM_SUM_MISMATCH:'품목 합계가 결제금액과 맞지 않습니다',
+            ITEM_EXCEEDS_TOTAL:'결제금액보다 큰 품목이 있습니다',
+            TOTAL_REPLACED_BY_ITEMS:'결제금액을 품목 합계로 다시 추정했습니다',
+            TOTAL_CANDIDATES_DISAGREE:'영수증 안의 금액들이 서로 다릅니다'
+        };
+        function _mealOcrIssues(total, items, warnings){
+            const out=[];
+            if(!(total>0) || total>=OCR_TOTAL_LIMIT) out.push('금액이 비정상적으로 큽니다');
+            const amts=(items||[]).map(it=>Number(it&&it.amount)||0);
+            const sum=amts.reduce((a,b)=>a+b,0);
+            if(amts.some(a=>a>total)) out.push('결제금액보다 큰 품목이 있습니다');
+            else if(sum>total) out.push('품목 합계가 결제금액보다 큽니다');
+            (warnings||[]).forEach(w=>{
+                const t=_OCR_WARN_TEXT[w]||String(w);
+                if(!out.includes(t)) out.push(t);
+            });
+            return out;
+        }
+
         // 인식에 성공한 영수증들의 결제금액 합계를 금액 칸에 반영.
         // 영수증의 결제금액에는 배달비가 이미 들어 있어서 따로 나눠 담지 않는다.
         // (1/N 분배는 기존 로직 그대로)
+        // 확인이 필요한 영수증이 한 장이라도 있으면 자동으로 채우지 않는다(직접 입력).
         function _applyMealReceiptTotals(target){
             const ok=_mealReceipts[target].filter(r=>r.ok);
             if(!ok.length) return;
+            if(ok.some(r=>r.needsCheck)){
+                // 앞서 자동으로 넣은 합계가 남아 있으면 일부 금액만 저장될 수 있어 비운다
+                if(target==='personal'){
+                    document.getElementById('personalMealAmount').value='';
+                    updatePersonalMealHint();
+                }else{
+                    document.getElementById('mealAmount').value='';
+                    onMealAmountChange();
+                }
+                return;
+            }
             const total=ok.reduce((s,r)=>s+r.total,0);
             if(target==='personal'){
                 document.getElementById('personalMealAmount').value=moneyText(total);
@@ -7183,9 +7219,15 @@
                             +'</div>';
                         return;
                     }
-                    // 값을 추측한 경우에만 확인 표시를 남긴다
-                    const warn=(r.confidence==='low')
+                    // 검증에 걸린 영수증은 빨간 "확인 필요" + 사유, 값을 추측한 경우는 주황 표시
+                    const warn=r.needsCheck
+                        ? ' <span style="color:var(--red);font-size:.68rem;font-weight:700">⚠ 확인 필요</span>'
+                        : (r.confidence==='low')
                         ? ' <span style="color:#d97706;font-size:.68rem">확인 필요</span>' : '';
+                    const issues=r.needsCheck
+                        ? '<div style="color:var(--red);font-size:.7rem;padding-top:.2rem;line-height:1.45">'
+                          +_esc((r.issues||[]).join(' · '))+'<br>금액을 자동으로 넣지 않았습니다. 영수증을 보고 직접 입력해주세요.</div>'
+                        : '';
                     const items=(r.items||[]).map(it=>
                         '<div class="rcpt-row" style="color:var(--text-muted);font-size:.72rem;padding-top:.15rem">'
                         +'<span class="rcpt-name">'+_esc(it.name)+'</span>'
@@ -7193,11 +7235,14 @@
                     html+='<div style="'+cell+'">'
                         +'<div class="rcpt-row" style="align-items:center">'
                         +'<span class="rcpt-name">영수증 '+(i+1)+warn+'</span>'
-                        +'<span class="rcpt-amt" style="display:flex;align-items:center;gap:.5rem"><strong>'+formatCurrency(r.total)+'</strong>'+del+'</span>'
-                        +'</div>'+items+'</div>';
+                        +'<span class="rcpt-amt" style="display:flex;align-items:center;gap:.5rem"><strong'+(r.needsCheck?' style="color:var(--red);text-decoration:line-through"':'')+'>'+formatCurrency(r.total)+'</strong>'+del+'</span>'
+                        +'</div>'+issues+items+'</div>';
                 });
                 const ok=list.filter(r=>r.ok);
-                if(ok.length){
+                if(ok.length && ok.some(r=>r.needsCheck)){
+                    html+='<div style="padding:.5rem .55rem;background:var(--bg);color:var(--red);font-weight:700;font-size:.78rem">'
+                        +'⚠ 확인이 필요한 영수증이 있어 금액 칸을 자동으로 채우지 않았습니다. 직접 입력해주세요.</div>';
+                }else if(ok.length){
                     const sum=ok.reduce((t,r)=>t+r.total,0);
                     html+='<div style="padding:.5rem .55rem;background:var(--bg);display:flex;justify-content:space-between;font-weight:700">'
                         +'<span>합계 ('+ok.length+'장)</span><span>'+formatCurrency(sum)+'</span></div>';
@@ -7235,11 +7280,19 @@
                         // 어떤 라벨을 못 잡았는지 바로 알 수 있어 개선에 도움이 된다
                         entry={ok:false, reason:d.reason||'금액을 찾지 못했습니다', text:d.text};
                     }else{
+                        const total=Math.max(0, Number(p.totalAmount)||0);   // 배달비 포함 결제금액
+                        const items=Array.isArray(p.items)?p.items:[];
+                        const warnings=Array.isArray(p.warnings)?p.warnings:[];
+                        // confidence 가 high 여도 총액 상한·품목 대조에 걸리면 확인 필요
+                        const issues=_mealOcrIssues(total, items, warnings);
                         entry={
                             ok:true,
-                            total:Math.max(0, Number(p.totalAmount)||0),   // 배달비 포함 결제금액
+                            total,
                             confidence:p.confidence,
-                            items:Array.isArray(p.items)?p.items:[],
+                            items,
+                            warnings,
+                            issues,
+                            needsCheck:issues.length>0,
                             text:d.text
                         };
                     }
