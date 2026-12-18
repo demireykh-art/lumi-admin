@@ -221,3 +221,14 @@
 - 입력 안내: "요청사항을 적어주면 빨리 반영됩니다". 미완료/전체/완료 필터, 완료 체크(원장·실장은 처리 메모), 삭제는 작성자·원장·실장.
 - 규칙: `firestore.rules` `staffRequests` 블록(작성 byEmail=토큰 이메일, 1~500자). 테스트 `test/rules/requests.rules.test.mjs` 17케이스(에뮬레이터).
 
+
+## 🧾 식사 영수증 OCR (`ocrReceipt`, 2026-12-18 승인번호 오인식 수정)
+
+- 파서·줄 복원 순수 함수는 **`functions/receipt-parser.js`** (index.js 의 `ocrReceipt`·`ocrDailySales` 가 require). Vision DOCUMENT_TEXT_DETECTION + 정규식, LLM 없음.
+- 총액 방어: 라벨 뒤·번호 문맥(승인번호·카드번호·TEL·NO·할부·가맹점 등) 앞만 보고, 선행 0 번호·구분자 없는 5자리+·100만 원 초과(`MAX_TOTAL_WON`)는 총액 후보 아님.
+  `RECEIPT_EXCLUDE` 는 품목 파서와 공용이라 건드리지 않고 총액 전용 `TOTAL_NUMBER_CONTEXT`/`isTotalToken` 을 따로 둔다.
+- 교차검증 `reconcileItems`: 품목 > 총액이면 앞자리 수량 분리(13,900→3,900)로 합이 정확히 맞을 때만 채택, 아니면 큰 품목 제외 + `confidence:'low'` + `parsed.warnings`.
+- 줄 복원: 영수증 경로(`layoutLines`)만 띠별 국소 기울기 보정(`applyLocalSlope`) — 표 OCR 은 예전 전역 기울기 그대로.
+- 통합앱(`staff.html` `_mealOcrIssues`): 총액 ≥ 100만·품목 > 총액·품목합 > 총액·warnings 이면 금액 칸 자동 채움 없이 빨간 "확인 필요"(잔액 검사와 무관).
+- 테스트: `node --test test/receipt` (CU 사고 영수증 좌표·26줄, 정상 영수증 회귀, 화면 하네스).
+- `functions/**` 변경은 main push 시 GitHub Actions `Deploy Cloud Functions` 로 배포(수동: Run workflow → only: `ocrReceipt`).
