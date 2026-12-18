@@ -165,12 +165,59 @@ function isMoneyLikeLine(line) {
   return /[,.'，·]\s?\d{3}|원/.test(String(line || ''));
 }
 
-function amountFromLine(line, {strict, prefer}) {
+function amountFromLine(line, {strict, prefer, tokOk = null}) {
   if (!isAmountOnlyLine(line)) return null;
   if (strict && !isMoneyLikeLine(line)) return null;
   const toks = moneyTokens(line);
   if (!toks.length) return null;
-  return tokenToWon(prefer === 'first' ? toks[0] : toks[toks.length - 1]);
+  const tok = prefer === 'first' ? toks[0] : toks[toks.length - 1];
+  if (tokOk && !tokOk(tok)) return null;
+  return tokenToWon(tok);
+}
+
+// ── 총액 전용 방어 (2026-12-18 CU 영수증 ₩6,636,298 사고) ──
+// 승인번호 06636298 이 "결제금액:" 라벨과 한 줄로 묶여 총액이 됐다.
+// 품목 파서와 같이 쓰는 RECEIPT_EXCLUDE 는 건드리지 않고 총액에만 따로 적용한다.
+
+// 식사 영수증 한 장의 총액 상한 — guessTotalByRepetition·guessSingleCommaAmount 와 같은 값
+const MAX_TOTAL_WON = 1000000;
+
+// 번호 문맥 — 이 낱말 뒤의 숫자는 금액이 아니라 번호다
+const TOTAL_NUMBER_CONTEXT =
+  /승\s*인\s*번\s*호|카\s*드\s*번\s*호|사\s*업\s*자|등\s*록\s*번\s*호|전\s*화|TEL|\bNO\b|할\s*부|가\s*맹\s*점|바\s*코\s*드/i;
+
+/**
+ * 총액 후보로 쓸 수 있는 금액 토큰인지.
+ *   · 0 으로 시작하는 번호(06636298, 005)      → 아니다
+ *   · 구분자 없는 5자리 이상 맨숫자(21257325)  → 번호일 확률이 높다
+ *   · 상한(100만 원) 초과                       → 식사 영수증 총액이 아니다
+ * "5,500" · "2,900" · "2900" 처럼 구분자가 있거나 4자리 이하인 금액은 통과.
+ */
+function isTotalToken(tok) {
+  const s = String(tok || '').replace(/^-/, '');
+  if (/^0\d/.test(s)) return false;
+  const hasSep = /[,.'，·]/.test(s);
+  if (!hasSep && /^\d{5,}$/.test(s)) return false;
+  const n = tokenToWon(s);
+  if (n === null || n > MAX_TOTAL_WON) return false;
+  return true;
+}
+
+/**
+ * 총액 라벨 줄에서 금액을 찾을 부분만 잘라낸다.
+ * 라벨 뒤만 보고, 그 뒤에 번호 문맥(승인번호: 등)이 붙어 오면 거기서 끊는다.
+ *   "결제금액: 승인번호: 06636298" → ": "      (금액 없음 → 이웃 줄에서 찾는다)
+ *   "총 구 매 액 2 5,500"          → " 2 5,500"
+ */
+function totalLabelTail(line, labelRe) {
+  let s = String(line || '');
+  if (labelRe) {
+    const m = s.match(labelRe);
+    if (m) s = s.slice(m.index + m[0].length);
+  }
+  const c = s.match(TOTAL_NUMBER_CONTEXT);
+  if (c) s = s.slice(0, c.index);
+  return s;
 }
 
 /**
@@ -185,15 +232,20 @@ function amountFromLine(line, {strict, prefer}) {
  *   2차 — 그래도 없으면 맨숫자 줄까지 허용
  */
 function amountNear(lines, idx, {prefer = 'last', maxAhead = 8, maxBack = 4, min = null,
-  strictOnly = false} = {}) {
+  strictOnly = false, forTotal = false, labelRe = null} = {}) {
   const okValue = (v) => v !== null && (min === null || v >= min);
+  // 총액을 찾을 때는 번호처럼 생긴 토큰(선행 0·구분자 없는 5자리+·상한 초과)을 버린다
+  const tokOk = forTotal ? isTotalToken : null;
 
-  // 같은 줄에 있으면 그게 답
-  const ownTokens = moneyTokens(lines[idx]);
+  // 같은 줄에 있으면 그게 답.
+  // 총액이면 라벨 뒤만, 번호 문맥(승인번호: …) 앞까지만 본다 — 줄 복원이 윗줄의
+  // "승인번호: 06636298" 을 라벨 줄에 붙여도 그 번호를 집지 않게.
+  const own = forTotal ? totalLabelTail(lines[idx], labelRe) : lines[idx];
+  const ownTokens = moneyTokens(own);
   if (ownTokens.length) {
     const tok = prefer === 'first' ? ownTokens[0] : ownTokens[ownTokens.length - 1];
     const v = tokenToWon(tok);
-    if (okValue(v)) return {value: v, distance: 0};
+    if (okValue(v) && (!tokOk || tokOk(tok))) return {value: v, distance: 0};
   }
 
   // 금액 줄이 연달아 나오면 하나만 보고 끝내지 않는다.
@@ -206,7 +258,7 @@ function amountNear(lines, idx, {prefer = 'last', maxAhead = 8, maxBack = 4, min
     const vals = [];
     while (k >= 0 && k < lines.length && Math.abs(k - idx) <= (step > 0 ? maxAhead : maxBack)) {
       if (!isAmountOnlyLine(lines[k])) break;
-      const v = amountFromLine(lines[k], {strict: false, prefer});
+      const v = amountFromLine(lines[k], {strict: false, prefer, tokOk});
       if (okValue(v)) vals.push({v, k});
       k += step;
     }
@@ -217,7 +269,7 @@ function amountNear(lines, idx, {prefer = 'last', maxAhead = 8, maxBack = 4, min
     // 아래쪽 먼저 (라벨 다음에 금액이 오는 일반적인 배치)
     const fwdEnd = Math.min(idx + maxAhead, lines.length - 1);
     for (let k = idx + 1; k <= fwdEnd; k++) {
-      const v = amountFromLine(lines[k], {strict, prefer});
+      const v = amountFromLine(lines[k], {strict, prefer, tokOk});
       if (!okValue(v)) continue;
       const run = runFrom(k, 1);
       const hit = (prefer === 'first' || !run.length) ? {v, k} : run[run.length - 1];
@@ -226,7 +278,7 @@ function amountNear(lines, idx, {prefer = 'last', maxAhead = 8, maxBack = 4, min
     // 그다음 위쪽 (CU 처럼 "결제금액:" 라벨이 값보다 아래 찍히는 형식)
     const backEnd = Math.max(idx - maxBack, 0);
     for (let k = idx - 1; k >= backEnd; k--) {
-      const v = amountFromLine(lines[k], {strict, prefer});
+      const v = amountFromLine(lines[k], {strict, prefer, tokOk});
       if (okValue(v)) return {value: v, distance: idx - k};
     }
   }
@@ -520,7 +572,7 @@ function parseReceiptText(text, layoutRows) {
       for (let i = lines.length - 1; i >= 0; i--) {
         if (!re.test(lines[i])) continue;
         if (RECEIPT_EXCLUDE.some((x) => x.test(lines[i]))) continue;
-        const hit = amountNear(lines, i, {min: MIN_TOTAL_WON, strictOnly});
+        const hit = amountNear(lines, i, {min: MIN_TOTAL_WON, strictOnly, forTotal: true, labelRe: re});
         if (hit) {
           if (hit.distance >= 2) farMatch = true;
           matchedLabel = name;
@@ -551,6 +603,18 @@ function parseReceiptText(text, layoutRows) {
   // 1차 — 라벨 주변에서 "금액이 확실한 줄"(구분자·원 표기)만 본다.
   // 기울어진 사진처럼 줄 순서가 뒤섞여도 주문번호·수량을 집지 않는다.
   const total = pickBottomUp(TOTAL_TIERS, {strictOnly: true});
+
+  // 교차검증용 — 라벨마다 맨 아래 것 하나씩, 금액이 확실한 줄에서 읽은 후보.
+  // (총액 결정 자체는 위 1순위 규칙 그대로. 이 목록은 검증·대체에만 쓴다.)
+  const tierCandidates = [];
+  for (const {re, name} of TOTAL_TIERS) {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!re.test(lines[i])) continue;
+      if (RECEIPT_EXCLUDE.some((x) => x.test(lines[i]))) continue;
+      const hit = amountNear(lines, i, {min: MIN_TOTAL_WON, strictOnly: true, forTotal: true, labelRe: re});
+      if (hit) { tierCandidates.push({name, value: hit.value}); break; }
+    }
+  }
 
   const menu = pick([/메뉴\s*금액/, /메뉴금액/, /상품\s*금액/, /음식\s*금액/]);
   const tip = pick([/배달\s*팁/, /배달팁/, /배달\s*비/, /배달\s*요금/, /배달\s*료/]);
@@ -597,10 +661,47 @@ function parseReceiptText(text, layoutRows) {
     totalAmount = pickBottomUp(TOTAL_TIERS);
     confidence = 'low';
   }
+  // 상한 — 라벨 경로·메뉴 합산 경로 모두. 100만 원을 넘으면 번호를 금액으로 읽은 것이다.
+  if (totalAmount !== null && totalAmount > MAX_TOTAL_WON) totalAmount = null;
   if (totalAmount === null || totalAmount < MIN_TOTAL_WON) {
-    return {ok: false, confidence: null, matchedLabel: null, foodAmount: null,
+    return {ok: false, warnings: [], confidence: null, matchedLabel: null, foodAmount: null,
       deliveryFee: null, totalAmount: null, menuAmount: menu, deliveryTip: tip,
       discount, lines};
+  }
+
+  // ── 교차검증 — 총액 · 품목 · 다른 라벨 후보 ──
+  const warnings = [];
+  const repeated = guessTotalByRepetition(lines);
+  // 할인·메뉴금액이 있으면 품목 합이 결제금액보다 클 수 있다(배달앱 할인)
+  const itemLimit = (t) => Math.max(t + Math.abs(discount || 0), menu || 0);
+  let items = extractItems(lines);
+  let chk = reconcileItems(items, totalAmount, itemLimit(totalAmount));
+  if (chk.violation) {
+    // 품목과 맞지 않으면 다른 후보(라벨별 금액·반복 금액) 중 품목과 정확히 맞는 값이 있는지 본다
+    const alts = [...new Set([...tierCandidates.map((c) => c.value), repeated]
+      .filter((v) => v !== null && v !== totalAmount && v >= MIN_TOTAL_WON && v <= MAX_TOTAL_WON))];
+    const alt = alts.map((v) => ({v, r: reconcileItems(items, v, itemLimit(v))}))
+      .find((a) => !a.r.violation && a.r.sum === a.v);
+    if (alt) {
+      totalAmount = alt.v;
+      matchedLabel = (tierCandidates.find((c) => c.value === alt.v) || {name: '반복 금액 추정'}).name;
+      confidence = 'low';
+      warnings.push('TOTAL_REPLACED_BY_ITEMS');
+      chk = alt.r;
+    }
+  }
+  items = chk.items;
+  if (chk.violation) {
+    confidence = 'low';
+    warnings.push(...chk.warnings);
+  }
+  // 1순위 라벨 값이 다른 어떤 라벨과도 맞지 않는데, 영수증에 3번 이상 찍힌 금액은
+  // 따로 있고 품목 합으로도 확인되지 않으면 사람이 봐야 한다(값은 그대로 둔다).
+  if (menu === null && repeated !== null && repeated !== totalAmount &&
+      !tierCandidates.some((c) => c.value === totalAmount && c.name !== matchedLabel) &&
+      chk.sum !== totalAmount) {
+    confidence = 'low';
+    warnings.push('TOTAL_CANDIDATES_DISAGREE');
   }
 
   // 음식/배달비 배분 — 합계가 항상 결제금액과 정확히 맞도록.
@@ -623,7 +724,68 @@ function parseReceiptText(text, layoutRows) {
   const foodAmount = totalAmount - deliveryFee;
 
   return {ok: true, confidence, matchedLabel, foodAmount, deliveryFee, totalAmount,
-    menuAmount: menu, deliveryTip: tip, discount, items: extractItems(lines), lines};
+    menuAmount: menu, deliveryTip: tip, discount, items, warnings, lines};
+}
+
+/**
+ * 품목 금액이 총액과 맞는지 보고, OCR 이 수량과 금액을 붙여 읽은 품목을 바로잡는다.
+ *
+ * 불변식: 개별 품목 ≤ 총액, 품목 합 ≤ 총액 (limit = 할인·메뉴금액을 감안한 상한)
+ * CU 사례: "얼큰 오뎅 한그릇 1 3,900" 을 Vision 이 "13,900" 한 단어로 읽었다.
+ *   → 앞자리(수량 1)를 떼어 3,900 으로 바꿨을 때 품목 합이 총액과 정확히 맞으면 채택.
+ *   → 맞지 않으면 총액보다 큰 품목만 버리고 경고를 남긴다(확신 없음).
+ * 반환: {items, sum, violation, warnings}
+ */
+function reconcileItems(items, total, limit = total) {
+  const list = (items || []).map((it) => ({...it}));
+  const sumOf = (arr) => arr.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+  const bad = (arr) => arr.some((it) => it.amount > limit) || sumOf(arr) > limit;
+  if (!list.length || total === null) return {items: list, sum: sumOf(list), violation: false, warnings: []};
+  if (!bad(list)) return {items: list, sum: sumOf(list), violation: false, warnings: []};
+
+  // 앞 1~2자리를 수량으로 떼어낸 후보 (13900 → 3900 / 900)
+  const splits = (n) => {
+    const d = String(n);
+    const out = [];
+    for (let k = 1; k <= 2 && d.length - k >= 3; k++) {
+      const rest = d.slice(k);
+      if (/^0/.test(rest)) continue;
+      const v = parseInt(rest, 10);
+      if (v >= MIN_TOTAL_WON) out.push(v);
+    }
+    return out;
+  };
+  // 총액보다 큰 품목 → 그것만 고쳐 본다. 없으면(합만 넘침) 모든 품목을 고쳐 본다.
+  const over = list.map((it, i) => (it.amount > limit ? i : -1)).filter((i) => i >= 0);
+  const targets = over.length ? over : list.map((_, i) => i);
+  // 고칠 품목(최대 4개)마다 "그대로 / 앞자리 뗀 값" 을 조합해 보고,
+  // 품목 합이 총액과 정확히 맞는 조합이 딱 하나일 때만 채택한다.
+  const pool = targets.slice(0, 4);
+  const found = [];
+  const walk = (k, cur) => {
+    if (found.length > 1) return;
+    if (k === pool.length) {
+      if (cur.some((it, i) => it.amount !== list[i].amount) && !bad(cur) && sumOf(cur) === total) {
+        found.push(cur);
+      }
+      return;
+    }
+    const i = pool[k];
+    for (const v of [list[i].amount, ...splits(list[i].amount)]) {
+      walk(k + 1, cur.map((it, j) => (j === i ? {...it, amount: v} : it)));
+    }
+  };
+  walk(0, list);
+  if (found.length === 1) {
+    return {items: found[0], sum: total, violation: false, warnings: [], split: true};
+  }
+
+  // 확신 없음 — 총액보다 큰 품목은 버리고 경고
+  const warnings = [];
+  const kept = list.filter((it) => it.amount <= limit);
+  if (kept.length !== list.length) warnings.push('ITEM_EXCEEDS_TOTAL');
+  if (sumOf(list) > limit) warnings.push('ITEM_SUM_MISMATCH');
+  return {items: kept, sum: sumOf(kept), violation: true, warnings};
 }
 
 module.exports = {
@@ -631,4 +793,5 @@ module.exports = {
   isAmountOnlyLine, isMoneyLikeLine, amountFromLine, amountNear,
   MIN_TOTAL_WON, ITEM_SKIP, itemAmountTokens, cleanItemName, extractItems,
   guessSingleCommaAmount, RECEIPT_EXCLUDE, guessTotalByRepetition, parseReceiptText,
+  MAX_TOTAL_WON, TOTAL_NUMBER_CONTEXT, isTotalToken, totalLabelTail, reconcileItems,
 };
