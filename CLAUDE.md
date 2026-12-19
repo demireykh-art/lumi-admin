@@ -437,3 +437,22 @@
 - 시간: 계획 = minutes → procMin. 원장 = `doctorMin`(선택 입력) → minutes → procMin. procedureTimes/main 오더명(`_ptNorm` 규칙) 표본 ≥3 이면 시술시간을 실측 평균으로 대체(`timeReplaced`), 원장 시간은 계획값 유지.
   doctorInvolved=false → doctorHourlyMargin null. n<3 → lowSample. 위생비 = settings.hygieneCostPerCase(기본 1,000) × n.
 - 테스트: `node --test test/erp` (`test/erp/roi.test.mjs` 14건 — 보톡스·토닝·필러 고정 시나리오 포함).
+
+## 📊 ERP 4-2 경영 대시보드 탭 · 시술 ROI 표 (2026-12-20)
+
+- 위치: 홈 `관리` → **📊 경영 대시보드**(`topHomeErpDashBtn`) → `#tab-erpDashboard`(`showTop('erpDashboard')`).
+  노출 = `_isStockAdminUser()`(ErpCore.isStockAdmin — 원가 관리자 ∪ adminHigh ∪ settings/erp.visibleAlert). 홈 카드는 `_saApplyHomeUi()` 가 🚨 알림 카드와 같이 켜고 끈다.
+  권한 없는 계정이 라우터로 들어와도 `ErpDashTab.init` 이 **Firestore 를 읽지 않고** 안내만 그린다(alert 없음).
+- 코드: 화면 **`erp-dashboard-tab.js`**(`window.ErpDashTab`) — staff.html 은 마운트 지점·홈 카드·라우터 두 줄·스크립트 태그만.
+  스크립트 순서: `equipment.js` → `erp-core.js` → **`erp-roi.js?v=20261220f`** → `erp-dashboard-tab.js`.
+- 화면용 순수 헬퍼는 `erp-roi.js` 끝(4-1 계산 함수는 그대로): `dashboardPeriod(kind, now, custom)`(this_month 기본 | last_month | last_30 | last_90 | custom — KST, 양 끝 포함,
+  역전은 맞바꿈 `swapped`, 형식 오류는 이번 달 + `error:'INVALID_RANGE'`) · `periodQueryBounds`(visits `date` 문자열 범위, tx `createdAt` ISO — to 다음날 + 여유 1일 전) ·
+  `ROI_COLUMNS`(11컬럼) · `sortRoiRows`/`nextSort`/`sortArrow`(기본 총 순마진 ▼, null 은 항상 아래) · `roiTopChips`(💎 총 순마진 Top5 · ⏱ doctorHourlyMargin Top5 ·
+  📉 마진율<30% 또는 재료 원가율≥40% 또는 매출 0·원가 발생) · `fmtWon/fmtPct/fmtMult/fmtMin/fmtCell` · `formatCategorySubtotal` · `buildRoiTable`(카테고리 합계 행 토글, 칩 필터 중이면 보이는 행으로 소계 재합산) ·
+  `dashboardSummary` · `buildRoiProcedures(feeData, procDocs)`(수가표 명칭·분류·price·procMin + procedures 문서 필드) · `voucherRefsOf` · `canViewDashboard` ·
+  `buildRoiDetail(key, ctx)`(매출 구성 · 실차감 vs 표준 폴백 · 장비 · 위생비 · BOM).
+- 데이터 읽기(컬렉션별 실패 허용 → 빈 값 + 상단 노란 안내): visits(`date` 범위 + `visitDate` 범위 합침, `_migrateVisit` 적용) · inventoryTransactions(createdAt 범위) ·
+  procedures · erpEquipment(규칙상 원가 관리자만 — 다른 stockAdmin 은 장비원가 0 + 안내) · procedureTimes/main · settings/erp(`loadErpSettings`) · vouchers(voucherRef 문서별 get) · 재고(`_ensureInvItems`) · 수가표(`ensureFeeData`).
+- 매출 구성의 현금/카드: 차팅 오더에 결제수단 필드가 없어 단건은 '결제수단 미기록'으로 묶는다(오더에 `payMethod:'cash'|'card'` 가 있으면 나눔).
+- 서브 탭: 시술 ROI(구현) / 제품·브랜드 ROI(준비 중 — 4-3) / 로스·누출(🚨 알림 바로가기) / 발주 최적화(준비 중).
+- 테스트: `node --test test/erp` (`test/erp/dashboard.test.mjs` — 순수 8 + 탭 하네스 2).

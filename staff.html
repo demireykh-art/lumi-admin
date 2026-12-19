@@ -1121,6 +1121,14 @@
                             <span id="stockAlertNewBadge" class="home-badge" style="display:none">0</span>
                             <span class="home-row-arrow">›</span>
                         </button>
+                        <button type="button" class="home-row" id="topHomeErpDashBtn" style="display:none" onclick="showTop('erpDashboard')">
+                            <span class="home-row-icon">📊</span>
+                            <span class="home-row-body">
+                                <span class="home-row-title">경영 대시보드 <span class="home-row-tag">원장 전용</span></span>
+                                <span class="home-row-desc">시술별 매출·실원가·순마진·원장 시간당 마진 — 기간별 ROI 표</span>
+                            </span>
+                            <span class="home-row-arrow">›</span>
+                        </button>
                         <button type="button" class="home-row" id="topHomeSnsBtn" style="display:none" onclick="showTop('sns')">
                             <span class="home-row-icon">📣</span>
                             <span class="home-row-body">
@@ -1310,6 +1318,24 @@
                         <span id="saStatusLine" style="font-size:.75rem;color:var(--text-secondary)"></span>
                     </div>
                     <div id="saList" style="margin-top:.6rem"><div class="empty">불러오는 중...</div></div>
+                </div>
+            </div>
+
+            <!-- === 📊 경영 대시보드 (ERP 4-2 · erp-dashboard-tab.js · 원장 전용 isStockAdmin) === -->
+            <div class="tab-content" id="tab-erpDashboard">
+                <div class="card" style="margin-bottom:.75rem">
+                    <div class="card-title view-head">
+                        <button class="view-btn" onclick="showTopHome()">← 홈</button>
+                        <span class="view-title">📊 경영 요약</span>
+                        <button class="view-btn" onclick="window.ErpDashTab&&ErpDashTab.init(true)">↻ 다시 계산</button>
+                    </div>
+                    <div id="erpDashPeriod" style="margin-top:.4rem"></div>
+                    <div id="erpDashSummary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.4rem;margin-top:.6rem"></div>
+                    <div id="erpDashStatus" style="display:none;margin-top:.5rem;padding:.4rem .6rem;border-radius:var(--r-sm);background:#fef3c7;color:#92400e;font-size:.74rem;line-height:1.5"></div>
+                </div>
+                <div class="card" style="margin-bottom:0">
+                    <div id="erpDashSubTabs" style="display:flex;gap:.2rem;overflow-x:auto;border-bottom:1px solid #e5e7eb;margin-bottom:.6rem"></div>
+                    <div id="erpDashBody"><div class="empty">불러오는 중...</div></div>
                 </div>
             </div>
 
@@ -9343,6 +9369,7 @@
         function _saApplyHomeUi(){
             const ok=_isStockAdminUser();
             const b=document.getElementById('topHomeStockAlertBtn'); if(b) b.style.display=ok?'flex':'none';
+            const d=document.getElementById('topHomeErpDashBtn'); if(d) d.style.display=ok?'flex':'none';   // 📊 ERP 4-2 경영 대시보드 (같은 기준)
             if(typeof _homeSyncSections==='function') _homeSyncSections();
             if(ok) _saRefreshBadge(); else _saSetBadge(0);
         }
@@ -11822,6 +11849,8 @@
             if(view==='crm' && !(window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm))){ alert('상담 CRM 권한이 없는 계정입니다.'); showTopHome(); return; }
             // 🚨 비정상 재고 알림 — 원장 전용 (실제 차단은 ERP 3-4 stockAlerts 규칙)
             if(view==='stockAlerts' && !_isStockAdminUser()){ alert('비정상 재고 알림은 원장·관리자 계정만 볼 수 있어요.'); showTopHome(); return; }
+            // 📊 경영 대시보드 — 권한 없는 계정은 탭이 열려도 데이터를 읽지 않고 안내만 그린다(ErpDashTab.init 이 판정 · alert 없음)
+            if(view!=='erpDashboard' && window.ErpDashTab) ErpDashTab.closeDetail();
             if(typeof fineshotFlush==='function') fineshotFlush();   // 파인샷 입력값 저장 후 이동
             document.querySelectorAll('.tab-content').forEach(t=>{
                 t.classList.remove('active');
@@ -11889,6 +11918,9 @@
                 if(window.CrmTab) CrmTab.open(opts.crmView);
             }else if(view==='stockAlerts'){
                 _initStockAlerts();
+            }else if(view==='erpDashboard'){
+                if(window.ErpDashTab) ErpDashTab.init(!!opts.force);
+                else { const b=document.getElementById('erpDashBody'); if(b) b.innerHTML='<div class="empty">대시보드 화면(erp-dashboard-tab.js)을 불러오지 못했습니다.</div>'; }
             }
         }
         function _feeBack(){
@@ -25744,6 +25776,8 @@
     <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="equipment.js?v=20261219a"></script>
     <script src="erp-core.js?v=20261220f"></script>
+    <script src="erp-roi.js?v=20261220f"></script>
+    <script src="erp-dashboard-tab.js?v=20261220a"></script>
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>

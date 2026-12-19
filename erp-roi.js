@@ -482,6 +482,407 @@
     };
   }
 
+  // =====================================================================
+  //  ERP 4-2 📊 경영 대시보드 — 화면용 순수 헬퍼 (기존 계산 함수는 그대로 두고 덧붙임)
+  //  기간 · 정렬 · Top 칩 · 카테고리 소계 · 요약 · 상세(매출 구성·원가·BOM) · 수가표 합본 · 권한
+  // =====================================================================
+  var DAY_MS = 86400000;
+  var PERIOD_KINDS = ['this_month', 'last_month', 'last_30', 'last_90', 'custom'];
+  var PERIOD_LABEL = { this_month: '이번 달', last_month: '지난 달', last_30: '최근 30일', last_90: '최근 90일', custom: '사용자 지정' };
+
+  function kstYmd(ms) { return new Date(ms + KST_OFFSET_MS).toISOString().slice(0, 10); }
+  function isYmd(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    var d = new Date(s + 'T00:00:00Z');
+    return isFinite(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  }
+  function ymdAddDays(ymd, n) { return new Date(Date.parse(ymd + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10); }
+  function lastDayOfMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); } // m: 1~12
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  // 기간 범위(KST, 양 끝 포함). kind: this_month(기본) | last_month | last_30 | last_90 | custom
+  // custom: {from, to} 'YYYY-MM-DD'. 한쪽만 있으면 그 하루, 역전이면 맞바꾸고 swapped:true, 형식 오류면 이번 달 + error.
+  // 반환 { kind, label, from, to, days, swapped?, error? }
+  function dashboardPeriod(kind, now, custom) {
+    var t = toMs(now == null ? Date.now() : now);
+    if (!isFinite(t)) t = Date.now();
+    var today = kstYmd(t);
+    var y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7));
+    if (PERIOD_KINDS.indexOf(kind) < 0) kind = 'this_month';
+    var from, to, out = {};
+    if (kind === 'this_month') { from = today.slice(0, 8) + '01'; to = today; }
+    else if (kind === 'last_month') {
+      var py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+      from = py + '-' + pad2(pm) + '-01'; to = py + '-' + pad2(pm) + '-' + pad2(lastDayOfMonth(py, pm));
+    } else if (kind === 'last_30') { from = ymdAddDays(today, -29); to = today; }
+    else if (kind === 'last_90') { from = ymdAddDays(today, -89); to = today; }
+    else {
+      custom = custom || {};
+      var f = typeof custom.from === 'string' ? custom.from.trim() : '';
+      var e = typeof custom.to === 'string' ? custom.to.trim() : '';
+      var fOk = isYmd(f), eOk = isYmd(e);
+      if ((f && !fOk) || (e && !eOk) || (!fOk && !eOk)) {
+        var fb = dashboardPeriod('this_month', t);
+        fb.error = 'INVALID_RANGE';
+        fb.requestedKind = 'custom';
+        return fb;
+      }
+      if (!fOk) f = e; if (!eOk) e = f;
+      if (e < f) { var tmp = f; f = e; e = tmp; out.swapped = true; }
+      from = f; to = e;
+    }
+    out.kind = kind; out.label = PERIOD_LABEL[kind]; out.from = from; out.to = to;
+    out.days = Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / DAY_MS) + 1;
+    return out;
+  }
+
+  // Firestore 조회 경계. visits 는 'date' 문자열 범위(양 끝 포함),
+  // inventoryTransactions.createdAt(ISO) 는 KST 시작 시각 ~ (to 다음날 + txSlackDays) 시작 전. 실사용 기록은 당일에 잠기지만 여유 1일.
+  function periodQueryBounds(period, txSlackDays) {
+    var p = normPeriod(period);
+    var slack = txSlackDays == null ? 1 : Math.max(0, Number(txSlackDays) || 0);
+    var fromIso = p.from ? new Date(Date.parse(p.from + 'T00:00:00Z') - KST_OFFSET_MS).toISOString() : '';
+    var toIso = p.to ? new Date(Date.parse(ymdAddDays(p.to, 1 + slack) + 'T00:00:00Z') - KST_OFFSET_MS).toISOString() : '';
+    return { fromYmd: p.from, toYmd: p.to, fromIso: fromIso, toIsoExclusive: toIso };
+  }
+
+  // 표 컬럼(왼→오 11개). sortKey 는 computeProcedureRoi rows 필드.
+  var ROI_COLUMNS = [
+    { key: 'procName', label: '시술', type: 'text' },
+    { key: 'count', label: '건수', type: 'int' },
+    { key: 'revenuePerCase', label: '건당매출', type: 'won' },
+    { key: 'costPerCase', label: '건당실원가', type: 'won' },
+    { key: 'marginPerCase', label: '건당순마진', type: 'won' },
+    { key: 'marginPct', label: '마진율', type: 'pct' },
+    { key: 'avgMin', label: '소요분', type: 'min' },
+    { key: 'hourlyMargin', label: '시간당 마진', type: 'won' },
+    { key: 'doctorHourlyMargin', label: '원장1h 마진', type: 'won' },
+    { key: 'roiMultiple', label: 'ROI배수', type: 'mult' },
+    { key: 'count', label: '표본', type: 'sample', sortKey: 'count', id: 'sample' }
+  ];
+  var DEFAULT_SORT = { key: 'margin', dir: 'desc' };
+
+  function sortVal(r, key) {
+    var v = r ? r[key] : null;
+    if (v == null || v === '') return null;
+    if (key === 'procName' || key === 'category') return String(v);
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+  // 정렬된 새 배열(입력 불변). null(계산 불가)은 방향과 무관하게 맨 아래. 동률은 총 순마진 내림차순 → key.
+  function sortRoiRows(rows, sort) {
+    sort = sort || DEFAULT_SORT;
+    var key = sort.key || DEFAULT_SORT.key;
+    var sign = sort.dir === 'asc' ? 1 : -1;
+    return (Array.isArray(rows) ? rows.slice() : []).sort(function (a, b) {
+      var va = sortVal(a, key), vb = sortVal(b, key);
+      if (va == null && vb != null) return 1;
+      if (vb == null && va != null) return -1;
+      if (va != null && vb != null && va !== vb) {
+        if (typeof va === 'string') return sign * va.localeCompare(vb, 'ko');
+        return sign * (va - vb);
+      }
+      var m = num(b.margin) - num(a.margin);
+      if (m) return m;
+      return String(a.key || '') < String(b.key || '') ? -1 : String(a.key || '') > String(b.key || '') ? 1 : 0;
+    });
+  }
+  // 헤더 클릭: 같은 컬럼이면 방향 전환, 새 컬럼이면 숫자 내림차순 · 시술명 오름차순부터.
+  function nextSort(current, key) {
+    current = current || DEFAULT_SORT;
+    if (!key) return { key: current.key, dir: current.dir };
+    if (current.key === key) return { key: key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
+    return { key: key, dir: key === 'procName' ? 'asc' : 'desc' };
+  }
+  function sortArrow(sort, key) {
+    if (!sort || sort.key !== key) return '';
+    return sort.dir === 'asc' ? '▲' : '▼';
+  }
+
+  // 재료 원가율(%) = 실재료비 ÷ 매출
+  function materialPctOf(r) { return r && num(r.revenue) > 0 ? r2(num(r.materialCost) / num(r.revenue) * 100) : null; }
+
+  // Top 칩. opts { limit=5, lowMarginPct=30, highMaterialPct=40 }
+  //  topMargin: 총 순마진(=건당 순마진×건수) 상위(양수만) · topDoctorHourly: doctorHourlyMargin 상위(null 제외)
+  //  caution: 매출>0 이면서 마진율<lowMarginPct 또는 재료 원가율≥highMaterialPct, 매출 0인데 원가가 있으면 손실로 포함 — 마진율 낮은 순
+  function roiTopChips(rows, opts) {
+    opts = opts || {};
+    var limit = opts.limit > 0 ? opts.limit : 5;
+    var lowM = opts.lowMarginPct != null ? Number(opts.lowMarginPct) : 30;
+    var highC = opts.highMaterialPct != null ? Number(opts.highMaterialPct) : 40;
+    var list = (Array.isArray(rows) ? rows : []).filter(function (r) { return r && num(r.count) > 0; });
+    function pick(r, extra) {
+      var o = { key: r.key, procName: r.procName, category: r.category, count: r.count, margin: r.margin, lowSample: !!r.lowSample };
+      for (var k in extra) if (has(extra, k)) o[k] = extra[k];
+      return o;
+    }
+    var topMargin = sortRoiRows(list.filter(function (r) { return num(r.margin) > 0; }), { key: 'margin', dir: 'desc' })
+      .slice(0, limit).map(function (r) { return pick(r, { value: r.margin }); });
+    var topDoctorHourly = sortRoiRows(list.filter(function (r) { return r.doctorHourlyMargin != null; }), { key: 'doctorHourlyMargin', dir: 'desc' })
+      .slice(0, limit).map(function (r) { return pick(r, { value: r.doctorHourlyMargin }); });
+    var caution = list.map(function (r) {
+      var mp = r.marginPct == null ? null : Number(r.marginPct);
+      var cp = materialPctOf(r);
+      var reasons = [];
+      if (num(r.revenue) <= 0) { if (num(r.cost) > 0) reasons.push('매출 0 · 원가만 발생'); }
+      else {
+        if (mp != null && mp < lowM) reasons.push('마진율 ' + mp + '%');
+        if (cp != null && cp >= highC) reasons.push('재료 원가율 ' + cp + '%');
+      }
+      return reasons.length ? pick(r, { value: mp, marginPct: mp, materialPct: cp, reasons: reasons }) : null;
+    }).filter(Boolean).sort(function (a, b) {
+      var ma = a.marginPct == null ? -Infinity : a.marginPct, mb = b.marginPct == null ? -Infinity : b.marginPct;
+      return ma - mb || num(a.margin) - num(b.margin);
+    }).slice(0, limit);
+    return { topMargin: topMargin, topDoctorHourly: topDoctorHourly, caution: caution, thresholds: { lowMarginPct: lowM, highMaterialPct: highC } };
+  }
+
+  // ---------- 포맷 ----------
+  function fmtWon(n) {
+    if (n == null || n === '' || !isFinite(Number(n))) return '—';
+    var v = Math.round(Number(n));
+    var s = String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (v < 0 ? '−' : '') + s + '원';
+  }
+  function fmtPct(n, digits) {
+    if (n == null || n === '' || !isFinite(Number(n))) return '—';
+    var d = digits == null ? 1 : digits;
+    var v = Number(Number(n).toFixed(d));
+    return (v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%';
+  }
+  function fmtMult(n) { return n == null || !isFinite(Number(n)) ? '—' : Number(n).toFixed(2) + '×'; }
+  function fmtMin(n) { return n == null || !(Number(n) > 0) ? '—' : (Math.round(Number(n) * 10) / 10) + '분'; }
+  function fmtCell(r, col) {
+    var v = r ? r[col.key] : null;
+    switch (col.type) {
+      case 'text': return String(v == null ? '' : v);
+      case 'int': return String(num(v));
+      case 'won': return fmtWon(v);
+      case 'pct': return fmtPct(v);
+      case 'min': return fmtMin(v);
+      case 'mult': return fmtMult(v);
+      case 'sample': return r && r.lowSample ? '표본 부족(<' + MIN_SAMPLE + ')' : String(num(r && r.count)) + '건';
+      default: return String(v == null ? '' : v);
+    }
+  }
+
+  // 카테고리 소계 행 — computeProcedureRoi().categories 1건 → 표 셀 문자열
+  function formatCategorySubtotal(cat) {
+    cat = cat || {};
+    var n = num(cat.count);
+    var rev = num(cat.revenue), cost = num(cat.cost), margin = num(cat.margin);
+    var mp = cat.marginPct != null ? cat.marginPct : (rev > 0 ? r2(margin / rev * 100) : null);
+    return {
+      kind: 'category', category: cat.category || '기타',
+      label: (cat.category || '기타') + ' 합계 (' + num(cat.procedures) + '종)',
+      count: n, revenue: rev, cost: cost, margin: margin, marginPct: mp,
+      revenueText: fmtWon(rev), costText: fmtWon(cost), marginText: fmtWon(margin), marginPctText: fmtPct(mp),
+      revenuePerCaseText: n > 0 ? fmtWon(rev / n) : '—',
+      costPerCaseText: n > 0 ? fmtWon(cost / n) : '—',
+      marginPerCaseText: n > 0 ? fmtWon(margin / n) : '—',
+      roiMultipleText: cost > 0 ? fmtMult(r2(rev / cost)) : '—'
+    };
+  }
+
+  // 표에 그릴 행 목록. opts { sort, groupByCategory, onlyKeys(배열 — 칩 필터) }
+  //  groupByCategory=true: 카테고리(총 순마진 순)마다 [소계 행, 그 카테고리 행들(정렬)] · false: 정렬된 행만
+  function buildRoiTable(result, opts) {
+    opts = opts || {};
+    var rows = result && Array.isArray(result.rows) ? result.rows : [];
+    if (Array.isArray(opts.onlyKeys)) {
+      var set = {}; opts.onlyKeys.forEach(function (k) { set[k] = true; });
+      rows = rows.filter(function (r) { return set[r.key]; });
+    }
+    var sorted = sortRoiRows(rows, opts.sort);
+    if (!opts.groupByCategory) return sorted.map(function (r) { return { kind: 'row', row: r }; });
+    var cats = result && Array.isArray(result.categories) ? result.categories : [];
+    var out = [];
+    var present = {};
+    sorted.forEach(function (r) { present[r.category] = true; });
+    var catOrder = cats.map(function (c) { return c.category; }).filter(function (c) { return present[c]; });
+    sorted.forEach(function (r) { if (catOrder.indexOf(r.category) < 0) catOrder.push(r.category); });
+    catOrder.forEach(function (c) {
+      var inCat = sorted.filter(function (r) { return r.category === c; });
+      var cat = null;
+      if (!Array.isArray(opts.onlyKeys)) for (var i = 0; i < cats.length; i++) if (cats[i].category === c) { cat = cats[i]; break; }
+      if (!cat) { // 필터 중이면 보이는 행으로 다시 합산
+        cat = { category: c, count: 0, revenue: 0, cost: 0, margin: 0, procedures: inCat.length };
+        inCat.forEach(function (r) { cat.count += num(r.count); cat.revenue += num(r.revenue); cat.cost += num(r.cost); cat.margin += num(r.margin); });
+      }
+      out.push(formatCategorySubtotal(cat));
+      inCat.forEach(function (r) { out.push({ kind: 'row', row: r }); });
+    });
+    return out;
+  }
+
+  // 📊 경영 요약 카드
+  function dashboardSummary(result) {
+    var rows = result && Array.isArray(result.rows) ? result.rows : [];
+    var s = { revenue: 0, materialCost: 0, equipCost: 0, hygieneCost: 0, cost: 0, margin: 0, procedureCount: 0, caseCount: 0, lowSampleCount: 0 };
+    rows.forEach(function (r) {
+      if (!r) return;
+      s.revenue += num(r.revenue); s.materialCost += num(r.materialCost); s.equipCost += num(r.equipCost);
+      s.hygieneCost += num(r.hygieneCost); s.cost += num(r.cost); s.margin += num(r.margin);
+      s.caseCount += num(r.count); s.procedureCount += 1; if (r.lowSample) s.lowSampleCount += 1;
+    });
+    s.equipHygieneCost = s.equipCost + s.hygieneCost;
+    s.materialPct = s.revenue > 0 ? r2(s.materialCost / s.revenue * 100) : null;
+    s.marginPct = s.revenue > 0 ? r2(s.margin / s.revenue * 100) : null;
+    s.empty = rows.length === 0;
+    return s;
+  }
+
+  // 수가표(feeSchedule) + procedures 문서 → computeProcedureRoi 의 procedures 인자.
+  //  feeData: [{name(카테고리), treatments:[{name, variants:[{id, label, price(만원), procMin, anesMin}]}]}]
+  //  procDocs: 맵/배열 — procedures/{procId} 원본(recipe·minutes·doctorInvolved·equipmentUsage·equipCostPerUse·doctorMin). 문서 필드가 우선.
+  function buildRoiProcedures(feeData, procDocs) {
+    var out = {};
+    (Array.isArray(feeData) ? feeData : []).forEach(function (c) {
+      (c && Array.isArray(c.treatments) ? c.treatments : []).forEach(function (t) {
+        (t && Array.isArray(t.variants) ? t.variants : []).forEach(function (v) {
+          if (!v || !v.id) return;
+          var label = v.label || t.name || '(무명)';
+          out[v.id] = {
+            procId: v.id,
+            name: (t.name && v.label && t.name !== v.label) ? t.name + ' · ' + v.label : label,
+            category: (c && c.name) || '기타',
+            price: num(v.price) * 10000,
+            procMin: num(v.procMin), anesMin: num(v.anesMin)
+          };
+        });
+      });
+    });
+    var docs = toMap(procDocs, ['procId', 'id']);
+    for (var id in docs) if (has(docs, id)) {
+      var d = docs[id], base = out[id] || { procId: id, name: d.name || id, category: d.category || '기타' };
+      var m = {};
+      for (var k in base) if (has(base, k)) m[k] = base[k];
+      for (var k2 in d) if (has(d, k2) && d[k2] != null && k2 !== 'id') {
+        if ((k2 === 'name' || k2 === 'category') && base[k2] && m[k2]) continue; // 수가표 명칭·분류 우선
+        m[k2] = d[k2];
+      }
+      m.procId = id;
+      out[id] = m;
+    }
+    return out;
+  }
+
+  // 기간 안 오더가 쓰는 바우처 id 목록(중복 제거)
+  function voucherRefsOf(visits) {
+    var seen = {}, out = [];
+    (Array.isArray(visits) ? visits : []).forEach(function (v) {
+      ordersOf(v).forEach(function (o) {
+        if (o && o.voucherConsumed && o.voucherRef && !seen[o.voucherRef]) { seen[o.voucherRef] = true; out.push(String(o.voucherRef)); }
+      });
+    });
+    return out;
+  }
+
+  // 권한 게이트 — ErpCore.isStockAdmin 와 같은 기준. 예외는 false.
+  function canViewDashboard(staff, erpSettings) {
+    try { return !!core().isStockAdmin(staff || {}, erpSettings || {}); } catch (_) { return false; }
+  }
+
+  // 행 상세(모달용) — computeProcedureRoi 와 같은 입력으로 한 variant 를 다시 분해한다(4-1 계산 결과는 그대로).
+  //  ctx { visits, txs, procedures, erpEquipment, period, opts, row }
+  //  매출 구성: 단건 결제는 오더의 payMethod('cash'|'card')가 있으면 나누고, 없으면 '단건(수단 미기록)'.
+  function buildRoiDetail(key, ctx) {
+    ctx = ctx || {};
+    var opts = ctx.opts || {};
+    var C = core();
+    var rev = attributeOrderRevenue(ctx.visits, ctx.procedures, ctx.period, opts);
+    var g = rev.byVariant[key] || null;
+    var procMap = normalizeProcedures(ctx.procedures);
+    var proc = g && g.procId ? procMap[g.procId] || null : null;
+    var invMap = toMap(opts.inventory, ['id', 'itemId']);
+    var visitMap = {};
+    (Array.isArray(ctx.visits) ? ctx.visits : []).forEach(function (v) { if (v && v.id) visitMap[v.id] = v; });
+    var mix = { cash: 0, card: 0, single_unknown: 0, voucher_session: 0, voucher_sv: 0, voucher_amount: 0 };
+    var mixCount = { cash: 0, card: 0, single_unknown: 0, voucher_session: 0, voucher_sv: 0, voucher_amount: 0 };
+    var orders = g ? g.orders : [];
+    orders.forEach(function (o) {
+      var b = o.revenueSource;
+      if (b === 'single') {
+        var src = visitMap[o.visitId] ? ordersOf(visitMap[o.visitId])[o.orderIndex] : null;
+        var pm = String((src && (src.payMethod || src.paymentMethod)) || '').toLowerCase();
+        b = pm === 'cash' || pm === '현금' ? 'cash' : (pm === 'card' || pm === '카드' ? 'card' : 'single_unknown');
+      }
+      if (!has(mix, b)) b = 'single_unknown';
+      mix[b] = r4(mix[b] + num(o.revenue)); mixCount[b] += 1;
+    });
+    var revenueMix = [
+      { key: 'cash', label: '현금', amount: won(mix.cash), count: mixCount.cash },
+      { key: 'card', label: '카드', amount: won(mix.card), count: mixCount.card },
+      { key: 'single_unknown', label: '단건(결제수단 미기록)', amount: won(mix.single_unknown), count: mixCount.single_unknown },
+      { key: 'voucher_session', label: '회차권', amount: won(mix.voucher_session), count: mixCount.voucher_session },
+      { key: 'voucher_sv', label: 'S/V', amount: won(mix.voucher_sv), count: mixCount.voucher_sv },
+      { key: 'voucher_amount', label: '금액권', amount: won(mix.voucher_amount), count: mixCount.voucher_amount }
+    ];
+
+    // 실차감 tx (해당 variant 카드들) — 품목별 합
+    var cardIds = {}, vpKeys = {};
+    orders.forEach(function (o) { if (o.cardId) cardIds[o.cardId] = true; else if (o.visitId && o.procId) vpKeys[o.visitId + '|' + o.procId] = true; });
+    var txList = Array.isArray(ctx.txs) ? ctx.txs : [];
+    var refunded = {};
+    txList.forEach(function (tx) { if (tx && tx.type === 'refund' && tx.refundedFrom) refunded[tx.refundedFrom] = true; });
+    var actualByItem = {}, actualTotal = 0, actualTxCount = 0;
+    var cardsWithTx = {};
+    txList.forEach(function (tx) {
+      if (!tx || (tx.id && refunded[tx.id])) return;
+      var mine = tx.cardId ? cardIds[tx.cardId] : (tx.visitId && tx.procId && vpKeys[tx.visitId + '|' + tx.procId]);
+      if (!mine) return;
+      var cost = txMaterialCost(tx, invMap);
+      if (cost == null) return;
+      var ck = tx.cardId || (tx.visitId + '|' + tx.procId);
+      cardsWithTx[ck] = true;
+      var it = invMap[tx.itemId] || {};
+      var a = actualByItem[tx.itemId] || (actualByItem[tx.itemId] = { itemId: tx.itemId, name: it.name || tx.itemName || tx.itemId, baseUnit: it.baseUnit || '', qtyBase: 0, cost: 0, txCount: 0 });
+      var q = Number(tx.qty);
+      if (isFinite(q)) a.qtyBase = r4(a.qtyBase + (tx.type === 'adjust' ? -q : Math.abs(q)));
+      a.cost = r4(a.cost + cost); a.txCount += 1;
+      actualTotal += cost; actualTxCount += 1;
+    });
+    var fallbackCases = orders.filter(function (o) {
+      var ck = o.cardId || (o.visitId && o.procId ? o.visitId + '|' + o.procId : '');
+      return !(ck && cardsWithTx[ck]);
+    }).length;
+
+    // 표준 레시피 BOM (1건 기준)
+    var bom = [], stdPerCase = 0;
+    (proc && Array.isArray(proc.recipe) ? proc.recipe : []).forEach(function (r, i) {
+      if (!r || !r.itemId) return;
+      var item = invMap[r.itemId];
+      var line = { idx: i, itemId: r.itemId, name: item ? (item.name || r.itemId) : (r.itemName || r.itemId), qty: r.qty, unit: r.unit || '',
+        baseQty: null, baseUnit: item ? (item.baseUnit || '') : '', unitCost: null, cost: null, error: null, optional: !!r.optional };
+      if (!item) { line.error = 'NOITEM'; bom.push(line); return; }
+      var base = (r.baseQty != null && r.baseQty !== '' && isFinite(Number(r.baseQty))) ? Number(r.baseQty) : C.toBase(item, r.qty, r.unit);
+      if (base == null) { line.error = 'UNIT'; bom.push(line); return; }
+      line.baseQty = r4(Math.abs(base));
+      line.unitCost = r4(C.invUnitCost(item));
+      line.cost = r4(line.baseQty * line.unitCost);
+      stdPerCase += line.cost;
+      bom.push(line);
+    });
+    var eq = computeEquipCost(proc, ctx.erpEquipment, opts);
+    var settings = C.normalizeErpSettings(opts.settings || {});
+    var n = orders.length;
+    return {
+      key: key, found: !!g, procId: g ? g.procId : '', procName: g ? g.procName : '', category: g ? g.category : '',
+      count: n, revenue: g ? won(g.revenue) : 0, revenueMix: revenueMix,
+      material: {
+        actualTotal: won(actualTotal), actualTxCount: actualTxCount, actualCases: n - fallbackCases,
+        actualItems: Object.keys(actualByItem).map(function (k) { var a = actualByItem[k]; a.cost = won(a.cost); return a; })
+          .sort(function (a, b) { return b.cost - a.cost; }),
+        standardPerCase: won(stdPerCase), fallbackCases: fallbackCases, standardTotal: won(stdPerCase * fallbackCases),
+        source: ctx.row ? ctx.row.materialCostSource : (n - fallbackCases === 0 ? 'standard_fallback' : (fallbackCases === 0 ? 'actual_tx' : 'mixed'))
+      },
+      equipment: { perCase: eq.perCase, total: won(eq.perCase * n), source: eq.source, missingEq: eq.missingEq },
+      hygiene: { perCase: num(settings.hygieneCostPerCase), total: won(num(settings.hygieneCostPerCase) * n) },
+      bom: bom,
+      row: ctx.row || null
+    };
+  }
+
   return {
     MIN_SAMPLE: MIN_SAMPLE,
     normName: normName,
@@ -495,6 +896,30 @@
     measuredTimesByName: measuredTimesByName,
     plannedMinOf: plannedMinOf,
     doctorMinOf: doctorMinOf,
-    computeProcedureRoi: computeProcedureRoi
+    computeProcedureRoi: computeProcedureRoi,
+    // ERP 4-2 대시보드 헬퍼
+    PERIOD_KINDS: PERIOD_KINDS,
+    PERIOD_LABEL: PERIOD_LABEL,
+    ROI_COLUMNS: ROI_COLUMNS,
+    DEFAULT_SORT: DEFAULT_SORT,
+    dashboardPeriod: dashboardPeriod,
+    periodQueryBounds: periodQueryBounds,
+    sortRoiRows: sortRoiRows,
+    nextSort: nextSort,
+    sortArrow: sortArrow,
+    materialPctOf: materialPctOf,
+    roiTopChips: roiTopChips,
+    fmtWon: fmtWon,
+    fmtPct: fmtPct,
+    fmtMult: fmtMult,
+    fmtMin: fmtMin,
+    fmtCell: fmtCell,
+    formatCategorySubtotal: formatCategorySubtotal,
+    buildRoiTable: buildRoiTable,
+    dashboardSummary: dashboardSummary,
+    buildRoiProcedures: buildRoiProcedures,
+    voucherRefsOf: voucherRefsOf,
+    canViewDashboard: canViewDashboard,
+    buildRoiDetail: buildRoiDetail
   };
 });
