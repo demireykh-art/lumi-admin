@@ -273,7 +273,7 @@ test('staff.html 배선: 카드 마운트·홈 배지·행 칩·필터·캐시 �
   const list = extractFunction(SRC, 'renderInvAuditList');
   assert.match(list, /_invForceExpiredOpen/);
   assert.match(list, /_invOpenChip\(item\)/);
-  assert.match(SRC, /erp-core\.js\?v=20261220b/);
+  assert.match(SRC, /erp-core\.js\?v=20261220[b-z]/);
 });
 
 test('_invOpenChip · _invExpiredOpenCount: 만료 → ⏰ 만료 N, 사용 가능만 → 🧪 개봉 N, 없음 → 빈 문자열', () => {

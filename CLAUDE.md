@@ -328,3 +328,27 @@
   품목 행 칩 `_invOpenChip`: ⏰ 만료 N / 🧪 개봉 N → `openEditItemModal(id,{focusOpen:true})`.
 - 2-3 의 single_use 잔량 dispose tx 는 usageQty 가 양수로 남아 있다(2-4 dispose 는 음수). 집계 시 qty(base, 음수)를 기준으로 쓴다.
 - 테스트: `node --test test/erp` (`test/erp/open-ui.test.mjs`).
+
+## 📝 ERP 2-5 실사용 차액 기록 · 당일 잠금 (2026-12-20)
+
+- 순수 헬퍼(`erp-core.js`): **`isPrepAdjustLocked(card, visit, now?)`** — 기준 시각 `card.doneAt → card.preparedAt → visit.visitDate → visit.date → visit.createdAt`
+  를 한국 시간 날짜(`kstDateOf`, UTC+9)로 바꿔 오늘(KST)과 다르면 잠김. 기준이 없으면 잠김. (원장님 확정 전 기본값: 당일 자정까지 수정, 익일 잠금)
+  **`buildAdjustPlanV2(item, deductedBase, actualBase, prevTx, now?)`** — diff = round4(actual − deducted). |diff|<1e-6 → `noop`.
+  diff>0 → `buildDeductionPlanV2(item, diff)` (개봉 잔량 선소진·소분 개봉·single_use 폐기 그대로, SHORT 면 `ok:false, shortageBase`) /
+  diff<0 → `buildRefundPlanV2(item, {...prevTx, qty: diff})` (openUnits 먼저 → prevTx.locBreakdown 역순 sealed).
+  반환 `qty`(부호 base: 차감 −, 환원 +)·`usageQty`(같은 부호)·`costWon`(추가 사용 +, 환원 −)·`locationsAfter`·`openUnits`·`openTx[]`·`disposeTx[]`·`tx`.
+- 화면(`staff.html`): 준비카드 `_cePrepCardHtml` — prepared/done · 차감된 카드(`deductionTxIds` 있음, `deductionSkipped` 아님)에 **📝 실사용 기록**
+  (기록 후 `📝 실사용 수정` + 머리 `📝실사용` 배지), 잠기면 **🔒 당일 마감**. → `openPrepAdjustModal(cardId)`(화면 안 창, 행별 수량) → `chartingPrepAdjust(cardId, [{idx, qty}])`.
+  준비 전 수량칸(`chartingPrepUpdateQty`)은 예전처럼 prepared/done 에서 잠겨 있다.
+- `chartingPrepAdjust`: ① 트랜잭션 밖에서 읽어 미리보기 → `_prepAsk` 로 차액 요약(예 `보톡스 100U: 0.3 → 0.2 개, +0.1개 환원`) →
+  ② `db.runTransaction` 에서 visit → 카드 원장 tx → inventory 를 다시 읽고 다시 계산, 미리보기와 차액이 다르면 `CHANGED` 로 중단, 잠금도 서버 카드로 다시 판정.
+  하나라도 SHORT·단위 불일치(`unitErrorMessage`, 1:1 금지)·품목 없음이면 전체 중단(부분 쓰기 없음).
+  쓰기: inventory `{locations, currentStock, openUnits(정책 있거나 기존 필드 있을 때), updatedAt}` + `inventoryTransactions` **adjust 1건/품목**
+  `{type:'adjust', reason:'actual_diff', adjustsTxId(=그 품목 procedure_use tx id), qty, baseQty, usageQty, usageUnit, unitCost, costWon, balanceAfter,
+  locBreakdown, openBreakdown, deductedBase, actualBase, visitId, procId, cardId, orderId, staff*, createdBy, createdAt}` + 필요 시 open/dispose tx(`adjustTxId` 연결)
+  + 카드 `recipeSnapshot[].actualQty/actualUnit/actualBase`, `actualRecorded:true`, `adjustTxIds[]`(누적), `adjustedAt/By`. 전부 noop 이면 tx 없이 카드만 저장.
+- **기차감량 기준 = 원장**: 카드 `deductionTxIds + adjustTxIds` 문서 중 type `procedure_use`·`adjust` 의 `−qty` 합(품목별). open(qty 0)·dispose(폐기)는 빼고,
+  adjust 는 부호 그대로 한 번만 더해서 재수정해도 이중 계산이 없다.
+- 되돌리기·방문 삭제(`_erpPlanRefunds`)는 adjust 도 받는다: 환원 adjust(qty>0) 합을 품목별 공제액으로 procedure_use·추가차감 adjust 환원량에서 빼고,
+  추가차감 adjust(qty<0)는 1건당 refund 1건. 되돌리기는 `adjustTxIds:[]` 로 비운다.
+- 테스트: `node --test test/erp` (`test/erp/adjust-v2.test.mjs`).

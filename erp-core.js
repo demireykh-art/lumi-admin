@@ -748,6 +748,108 @@
     };
   }
 
+  // ---------- 3-6) 실사용 차액 · 당일 잠금 (ERP 2-5) ----------
+  // 한국 시간(Asia/Seoul, UTC+9·서머타임 없음) 날짜 'YYYY-MM-DD'. 'YYYY-MM-DD' 문자열은 그대로(방문 date 필드).
+  var KST_OFFSET_MS = 9 * 3600 * 1000;
+  function kstDateOf(v) {
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return v.trim();
+    var t = toMs(v);
+    if (!isFinite(t)) return '';
+    return new Date(t + KST_OFFSET_MS).toISOString().slice(0, 10);
+  }
+  // 기준 시각: card.doneAt → card.preparedAt → visit.visitDate → visit.date → visit.createdAt.
+  // 기준 날짜(KST) ≠ 오늘(KST) 이면 잠김(true). 기준이 없으면 보수적으로 잠김. 입력 불변.
+  function prepAdjustRefOf(card, visit) {
+    card = card || {}; visit = visit || {};
+    var cands = [card.doneAt, card.preparedAt, visit.visitDate, visit.date, visit.createdAt];
+    for (var i = 0; i < cands.length; i++) {
+      var d = kstDateOf(cands[i]);
+      if (d) return d;
+    }
+    return '';
+  }
+  function isPrepAdjustLocked(card, visit, now) {
+    var ref = prepAdjustRefOf(card, visit);
+    if (!ref) return true;
+    return ref !== kstDateOf(nowMs(now));
+  }
+
+  // buildAdjustPlanV2 — 이미 차감된 deductedBase 와 실사용 actualBase 의 차액만 adjust 로 계획.
+  //   diff > 0 (더 씀) : buildDeductionPlanV2(item, diff) — 개봉 잔량 선소진·소분 개봉·single_use 폐기 규칙 그대로. qty 음수.
+  //   diff < 0 (덜 씀) : buildRefundPlanV2(item, {...prevTx, qty: diff}) — openUnits 먼저 복원 → prevTx.locBreakdown 역순 sealed. qty 양수.
+  //   tx 부호: qty·baseQty·usageQty 는 재고 증감 방향(차감 −, 환원 +), costWon 은 원가 증감(추가 사용 +, 환원 −) — procedure_use 와 합하면 총 원가.
+  function buildAdjustPlanV2(item, deductedBase, actualBase, prevTx, now) {
+    item = item || {};
+    var ded = Number(deductedBase), act = Number(actualBase);
+    if (!isFinite(ded)) ded = 0;
+    if (!isFinite(act) || act < 0) {
+      return { ok: false, error: 'BAD_ACTUAL', message: '실사용 수량이 올바르지 않습니다.', diffBase: null };
+    }
+    var diff = r4(act - ded);
+    var adjustsTxId = (prevTx && prevTx.id) || null;
+    var base = { ok: true, noop: false, deductedBase: r4(ded), actualBase: r4(act), diffBase: diff, adjustsTxId: adjustsTxId,
+      baseUnit: baseUnitOf(item) };
+    if (Math.abs(diff) < EPS) {
+      base.noop = true; base.diffBase = 0; base.qty = 0; base.openTx = []; base.disposeTx = [];
+      return base;
+    }
+    var c = contentOf(item);
+    var hasContent = c.qty > 0 && !!c.unit;
+    var cq = c.qty > 0 ? c.qty : 1;
+    var usageUnit = hasContent ? c.unit : baseUnitOf(item);
+    var locations = clone(item.locations || {});
+
+    if (diff > 0) {
+      var p = buildDeductionPlanV2(item, diff, now);
+      if (!p.ok) {
+        base.ok = false; base.error = 'SHORT'; base.shortageBase = p.shortageBase;
+        base.usableOpenBase = p.usableOpenBase; base.sealedTotalBase = p.sealedTotalBase; base.plan = p;
+        return base;
+      }
+      Object.keys(p.fromSealed || {}).forEach(function (loc) {
+        locations[loc] = r4((Number(locations[loc]) || 0) - p.fromSealed[loc]);
+      });
+      base.direction = 'deduct';
+      base.qty = -diff;
+      base.usageQty = -p.usageQty;
+      base.usageUnit = p.usageUnit;
+      base.unitCost = p.unitCost;
+      base.costWon = p.costWon;
+      base.plan = p;
+      base.locationsAfter = locations;
+      base.openUnits = p.openUnits;
+      base.locBreakdown = p.locBreakdown || {};
+      base.openBreakdown = p.openBreakdown || {};
+      base.openTx = p.openTx || [];
+      base.disposeTx = p.disposeTx || [];
+    } else {
+      var amt = r4(-diff);
+      var refTx = {};
+      if (prevTx) for (var k in prevTx) if (Object.prototype.hasOwnProperty.call(prevTx, k)) refTx[k] = prevTx[k];
+      refTx.qty = -amt; // buildRefundPlanV2 는 |qty| 를 환원량으로 쓴다
+      delete refTx.qtyBase; delete refTx.needBase;
+      var rp = buildRefundPlanV2(item, refTx, now);
+      var uc = prevTx && Number(prevTx.unitCost) > 0 ? Number(prevTx.unitCost) : invUnitCost(item);
+      base.direction = 'refund';
+      base.qty = amt;
+      base.usageQty = hasContent ? r4(amt * cq) : amt;
+      base.usageUnit = usageUnit;
+      base.unitCost = uc;
+      base.costWon = -Math.round(amt * uc);
+      base.plan = rp;
+      base.locationsAfter = rp.locationsAfter;
+      base.openUnits = rp.openUnits;
+      base.locBreakdown = rp.toSealed || {};
+      base.openBreakdown = rp.openBreakdown || {};
+      base.openTx = [];
+      base.disposeTx = [];
+    }
+    base.tx = { type: 'adjust', reason: 'actual_diff', adjustsTxId: adjustsTxId, qty: base.qty, baseQty: base.qty,
+      usageQty: base.usageQty, usageUnit: base.usageUnit, unitCost: base.unitCost, costWon: base.costWon,
+      locBreakdown: base.locBreakdown, openBreakdown: base.openBreakdown, deductedBase: base.deductedBase, actualBase: base.actualBase };
+    return base;
+  }
+
   // ---------- 3-4) 준비카드 recipeSnapshot → 품목별 필요량(base) (ERP 2-3) ----------
   // 행 우선순위: actualBase(숫자) → 실사용 입력(actualQty ≠ plannedQty)이면 toBase(actualQty)
   //            → plannedBase(숫자, 시술 마스터 baseQty) → toBase(actualQty ?? plannedQty).
@@ -917,6 +1019,10 @@
     invUnitCost: invUnitCost,
     summarizeOpenUnits: summarizeOpenUnits,
     buildDisposeOpenPlan: buildDisposeOpenPlan,
+    kstDateOf: kstDateOf,
+    prepAdjustRefOf: prepAdjustRefOf,
+    isPrepAdjustLocked: isPrepAdjustLocked,
+    buildAdjustPlanV2: buildAdjustPlanV2,
     prepRowNeedBase: prepRowNeedBase,
     aggregatePrepNeeds: aggregatePrepNeeds,
     unitErrorMessage: unitErrorMessage,
