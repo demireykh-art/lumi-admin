@@ -375,3 +375,22 @@
 - ⚠️ `stockCounts`·`stockCountDrafts` 는 아직 `firestore.rules` 에 없다(catch-all deny) → **ERP 3-4 규칙과 함께 배포해야 제출이 된다.** 그 전엔 권한 거부로 전체 롤백·입력 유지.
 - 범위 밖: stockAlerts upsert·🚨 알림 탭(3-3), 규칙(3-4), 주간 high_value 스팟 진입 필터(3-5).
 - 테스트: `node --test test/erp` (`test/erp/stock-count.test.mjs` — 순수 15 + 통합앱 하네스 6).
+
+## 🚨 ERP 3-3 비정상 재고 알림 · stockAlerts (2026-12-20)
+
+- 순수 로직(`erp-core.js` ⑦): **`isStockAdmin(staff, erpSettings)`** = 원가 관리자(`staff.isCostAdmin` 또는 기본 `clinic.lumi@gmail.com`) ∪ adminHigh(`staff.isAdminHigh`/`adminHighEmails`) ∪ `settings/erp.visibleAlert`(이메일 배열, 소문자 비교) ·
+  **`collectStockAlertInputs`**(원시 데이터 → 입력: 최근 24h 실사 행 · `weeklySeriesFromCounts`(stockCounts → KST 주별 오차) · 카드 기준 기대/기록 소진·차감 스킵 · 무단 adjust · audit_loss 패턴 이벤트 · tx 요약) ·
+  **`buildStockAlertsPlan`** → `{alerts, upserts[{id, op:create|update, doc}], evaluations, summary}` ·
+  **`resolveStockAlertUpsert`/`mergeStockAlert`/`findRecentStockAlert`** · **`applyStockAlertAction`** · **`summarizeStockAlerts`**.
+- 규칙 → 알림: single_gap(실사 행) · trend(주별 시계열) · unrecorded_out(triggered, info 사유 제외) · **missing_deduction(evalUnrecorded 의 info 사유를 별도 `level:'info'` 알림)** ·
+  pattern(품목별 요일·시간대·준비자·시술자 신호 + 전체 실행의 같은 주 같은 계열 → `itemId:'brand:{계열}'` high). 패턴 estLossWon 은 0(단발·추세와 이중 합산 방지).
+- 중복 방지: `alertKey = rule|itemId`. 24시간 안 같은 alertKey 문서가 있으면 그 문서를 갱신(status·reviewedBy·memo·history·createdAt 보존, `hits+1`).
+  문서 id `sa_{rule}_{itemId}_{KST YYYYMMDD}` — 트랜잭션은 `stockAlertCandidateIds`(오늘·24시간 전 날짜) 두 문서만 읽으면 된다.
+- 스키마 `stockAlerts/{id}`: `alertId, alertKey, createdAt, updatedAt, rule, level, itemId, itemName, itemClass, baseUnit, window{from,to}, observedBase, expectedBase, errorBase,
+  allowedBase, errorPct, estLossWon, evidence{countId, weeks, pattern, reasons, tx}, message, status, reviewedBy, reviewedAt, memo, hits, history[]`.
+- 상태 전이: new → reviewed(memo 선택) · new|reviewed → dismissed(**사유 필수**) · reviewed|dismissed → new(reopen, 처리 칸 비움, 이력은 남김) · 같은 상태·dismissed→reviewed 는 거부.
+- 화면(`staff.html`): 홈 `관리` → **🚨 비정상 재고 알림**(`topHomeStockAlertBtn`, new 배지 `stockAlertNewBadge`) → `tab-stockAlerts`(`showTop('stockAlerts')`, 라우터 가드 `_isStockAdminUser()`).
+  요약(30일 high/medium · 손실 합) · 필터 new/reviewed/dismissed/전체 · 펼침 근거(주별 오차 표·패턴 분포·근거 사유·관련 원장 요약) · [✓ 확인함] / [무시(사유)](화면 안 입력칸) + `_uiConfirm`.
+  생성: 탭 진입(`_initStockAlerts` → `_saGenerate`) · 실사 제출 성공 후(`submitInventoryAudit` → `_saGenerate({countRows:preview.rows, countId})`, 백그라운드). 처리: `_saAct`(트랜잭션 read → apply → update).
+- ⚠️ `stockAlerts` 는 아직 `firestore.rules` 에 없다 → permission-denied 는 잡아서 "규칙 미배포(ERP 3-4)" 배너 + 계산 미리보기만 보여 준다(저장·확인/무시 안 됨). 3-4 에서 규칙(isStockAdmin 상당) 추가.
+- 테스트: `node --test test/erp` (`test/erp/stock-alerts.test.mjs` — 순수 16 + 통합앱 하네스 5).

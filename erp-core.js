@@ -9,6 +9,7 @@
      ④ 이론재고 theoretical = ledgerStart.qty + 이후 거래(tx.qty, 부호 포함) 합
      ⑤ 비정상 재고 탐지 룰 evalSingleGap · evalTrend · evalUnrecorded · evalPattern (ERP 3-1)
      ⑥ 실사 v2 정산 계획 buildStockCountPlan · stockCountRow · errorBar (ERP 3-2)
+     ⑦ stockAlerts 알림 계획 buildStockAlertsPlan · 24h 중복 방지 · 확인/무시 전이 · isStockAdmin (ERP 3-3)
    · 새 필드(baseUnit·contentQty·contentUnit·itemClass·openPolicy·openValidHours·openUnits·
      ledgerStart·products[].packUnit)가 없는 기존 품목에서도 동작한다(unit·volumeMl 폴백).
    · 단위가 안 맞으면 null — 절대 1:1 로 빼지 않는다.
@@ -1586,6 +1587,569 @@
     return { countDoc: countDoc, rows: rows, txs: txs, inventoryUpdates: updates, summary: summary };
   }
 
+  // ---------- 7) stockAlerts 알림 계획 (ERP 3-3) ----------
+  // 탐지 룰 4계열 결과를 stockAlerts/{id} 문서 계획으로 바꾼다. 저장은 통합앱이 트랜잭션으로(read → write).
+  // 중복 방지: alertKey = rule|itemId. 같은 alertKey 문서가 24시간 안에 만들어졌으면 새로 만들지 않고 그 문서를 갱신한다.
+  // 문서 id = sa_{rule}_{itemId}_{KST YYYYMMDD} — 트랜잭션은 [오늘, 24시간 전 날짜] 두 id 만 읽으면 24시간 창을 다 덮는다
+  // (어제 문서가 24시간 안이면 그걸 갱신, 지났으면 오늘 id 로 새로 만든다 → 오늘 id 문서는 항상 24시간 안).
+  var STOCK_ALERT_RULES = ['single_gap', 'trend', 'unrecorded_out', 'pattern', 'missing_deduction'];
+  var STOCK_ALERT_LEVELS = ['high', 'medium', 'info'];
+  var STOCK_ALERT_STATUSES = ['new', 'reviewed', 'dismissed'];
+  var STOCK_ALERT_DEDUP_MS = 24 * 3600 * 1000;
+  var STOCK_ALERT_HISTORY_MAX = 20;
+  // 원가 관리자 기본 목록 — treat-prep.js COST_ADMIN_EMAILS·firestore.rules isCostAdmin() 와 같은 값.
+  // 통합앱은 staff.isCostAdmin(TreatPrep.isCostAdmin 결과)을 넘기므로 이 목록은 그 값이 없을 때만 쓴다.
+  var COST_ADMIN_EMAILS_DEFAULT = ['clinic.lumi@gmail.com'];
+
+  function lowerEmail(v) { return v == null ? '' : String(v).trim().toLowerCase(); }
+  function emailListOf(v) {
+    if (Array.isArray(v)) return v.map(lowerEmail).filter(Boolean);
+    if (isPlainObj(v) && Array.isArray(v.emails)) return v.emails.map(lowerEmail).filter(Boolean);
+    if (typeof v === 'string' && v.trim()) return v.split(/[,\s]+/).map(lowerEmail).filter(Boolean);
+    return [];
+  }
+
+  // 🚨 알림 탭을 볼 수 있는 계정: 원가 관리자(isCostAdmin) ∪ adminHigh ∪ settings/erp.visibleAlert.
+  // staff = { email, isCostAdmin?, isAdminHigh?, costAdminEmails?, adminHighEmails? } — 입력 불변.
+  function isStockAdmin(staff, erpSettings) {
+    staff = staff || {};
+    if (staff.isCostAdmin === true || staff.isAdminHigh === true) return true;
+    var em = lowerEmail(staff.email);
+    if (!em) return false;
+    var cost = staff.costAdminEmails != null ? emailListOf(staff.costAdminEmails) : COST_ADMIN_EMAILS_DEFAULT;
+    if (cost.indexOf(em) >= 0) return true;
+    if (emailListOf(staff.adminHighEmails).indexOf(em) >= 0) return true;
+    return emailListOf(erpSettings && erpSettings.visibleAlert).indexOf(em) >= 0;
+  }
+
+  function djb2(s) {
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+  // 문서 id 조각 — 영숫자·_·- 만 남기고, 바뀐 글자가 있으면 원문 해시를 붙여 충돌을 막는다(한글 계열명 등).
+  function idPart(v) {
+    var raw = String(v == null ? '' : v);
+    var s = raw.replace(/[^0-9A-Za-z_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    if (s !== raw) s = (s ? s + '-' : '') + djb2(raw);
+    return s || 'x';
+  }
+  function stockAlertKey(rule, itemId) { return String(rule || '') + '|' + String(itemId == null ? '' : itemId); }
+  function stockAlertDocId(alertKey, at) {
+    var k = String(alertKey || '');
+    var i = k.indexOf('|');
+    var rule = i >= 0 ? k.slice(0, i) : k;
+    var item = i >= 0 ? k.slice(i + 1) : '';
+    return 'sa_' + idPart(rule) + '_' + idPart(item) + '_' + kstDateOf(nowMs(at)).replace(/-/g, '');
+  }
+  // 트랜잭션에서 읽을 후보 id — [오늘(KST), 24시간 전 날짜]. 같은 날이면 1개.
+  function stockAlertCandidateIds(alertKey, now) {
+    var t = nowMs(now);
+    var a = stockAlertDocId(alertKey, t);
+    var b = stockAlertDocId(alertKey, t - STOCK_ALERT_DEDUP_MS);
+    return a === b ? [a] : [a, b];
+  }
+  function isoOrNull(v) { var t = toMs(v); return isFinite(t) ? new Date(t).toISOString() : null; }
+  function numOrNull(v) { return (v != null && v !== '' && isFinite(Number(v))) ? r4(Number(v)) : null; }
+
+  function baseAlert(rule, level, item, fields) {
+    item = item || {};
+    var itemId = item.id != null ? String(item.id) : '';
+    var f = fields || {};
+    var w = f.window || {};
+    var ev = f.evidence || {};
+    return {
+      alertId: null,
+      alertKey: stockAlertKey(rule, itemId),
+      createdAt: null,
+      rule: rule,
+      level: STOCK_ALERT_LEVELS.indexOf(level) >= 0 ? level : 'medium',
+      itemId: itemId,
+      itemName: itemLabel(item),
+      itemClass: item.itemClass != null ? String(item.itemClass) : '',
+      window: { from: isoOrNull(w.from), to: isoOrNull(w.to) },
+      observedBase: numOrNull(f.observedBase),
+      expectedBase: numOrNull(f.expectedBase),
+      errorBase: numOrNull(f.errorBase),
+      allowedBase: numOrNull(f.allowedBase),
+      errorPct: numOrNull(f.errorPct),
+      estLossWon: Math.round(Number(f.estLossWon) || 0),
+      evidence: {
+        countId: ev.countId != null && ev.countId !== '' ? String(ev.countId) : null,
+        weeks: Array.isArray(ev.weeks) ? cloneJson(ev.weeks) : [],
+        pattern: ev.pattern ? cloneJson(ev.pattern) : null,
+        reasons: Array.isArray(ev.reasons) ? cloneJson(ev.reasons) : [],
+        tx: ev.tx ? cloneJson(ev.tx) : null
+      },
+      message: f.message != null ? String(f.message) : '',
+      baseUnit: unitLabel(item),
+      status: 'new',
+      reviewedBy: '',
+      reviewedAt: null,
+      memo: '',
+      hits: 1
+    };
+  }
+
+  function mapById(v) {
+    if (Array.isArray(v)) {
+      var m = {};
+      v.forEach(function (x) { if (x && x.id != null) m[String(x.id)] = x; });
+      return m;
+    }
+    return isPlainObj(v) ? v : {};
+  }
+
+  // 편중 패턴 근거용 분포 — evalPattern 과 같은 표본 규칙(창 안, 순수 부족 > 0)으로 요일·시간대·합계만 센다.
+  function patternDistribution(events, opts) {
+    opts = opts || {};
+    var s = normalizeErpSettings(opts.settings);
+    var ps = isPlainObj(s.pattern) ? s.pattern : {};
+    var weeks = numOr(opts.weeks, numOr(ps.weeks, PATTERN_DEFAULTS.weeks));
+    var tNow = nowMs(opts.now);
+    var tStart = tNow - weeks * 7 * DAY_MS;
+    var weekday = {}, timeBucket = {}, total = 0, n = 0;
+    (Array.isArray(events) ? events : []).forEach(function (ev) {
+      if (!ev || typeof ev !== 'object' || ev.type === 'dispose') return;
+      var tm = eventMs(ev);
+      if (!isFinite(tm.t) || !(tm.t > tStart && tm.t <= tNow)) return;
+      var pure = r4(numOr(ev.shortageBase, 0) - numOr(ev.disposeBase, 0) - numOr(ev.actualDiffBase, 0));
+      if (!(pure > EPS)) return;
+      n++; total += pure;
+      var wd = ev.weekday != null && ev.weekday !== '' ? weekdayLabel(ev.weekday) : WEEKDAY_KO[new Date(tm.t + KST_OFFSET_MS).getUTCDay()];
+      weekday[wd] = (weekday[wd] || 0) + 1;
+      var hour = numOr(ev.hour, NaN);
+      if (!isFinite(hour) && !tm.dateOnly) hour = new Date(tm.t + KST_OFFSET_MS).getUTCHours();
+      if (isFinite(hour)) {
+        var b = bucketOfHour(Math.max(0, Math.min(23, Math.floor(hour))));
+        timeBucket[b] = (timeBucket[b] || 0) + 1;
+      }
+    });
+    return { sampleSize: n, shortageBase: r4(total), weekday: weekday, timeBucket: timeBucket,
+      from: new Date(tStart).toISOString(), to: new Date(tNow).toISOString(), weeks: weeks };
+  }
+  function signalLite(sig) {
+    var o = { dim: sig.dim, key: sig.key, count: sig.count, total: sig.total, share: sig.share, expected: sig.expected,
+      level: sig.level, message: sig.message };
+    if (sig.offHours) o.offHours = true;
+    if (sig.week) o.week = sig.week;
+    if (sig.itemIds) o.itemIds = sig.itemIds.slice();
+    return o;
+  }
+
+  // 같은 alertKey 문서가 24시간 안에 있으면 갱신 대상으로 고른다(가장 최근 것).
+  function findRecentStockAlert(alertKey, existing, now) {
+    var t = nowMs(now);
+    var best = null, bestT = -Infinity;
+    var list = Array.isArray(existing) ? existing : Object.keys(mapById(existing)).map(function (k) {
+      var d = existing[k]; return d && d.id == null ? Object.assign({ id: k }, d) : d;
+    });
+    list.forEach(function (d) {
+      if (!d || d.alertKey !== alertKey) return;
+      var c = toMs(d.createdAt);
+      if (!isFinite(c) || t - c >= STOCK_ALERT_DEDUP_MS || c > t + STOCK_ALERT_DEDUP_MS) return;
+      if (c > bestT) { best = d; bestT = c; }
+    });
+    return best;
+  }
+
+  // 기존 문서 + 새 판정 → 갱신 문서. 처리 상태(status·reviewedBy·reviewedAt·memo·history)와 alertId·createdAt 은 보존.
+  function mergeStockAlert(existing, fresh, now) {
+    var iso = new Date(nowMs(now)).toISOString();
+    var out = cloneJson(fresh);
+    var ex = existing || {};
+    out.alertId = ex.alertId || ex.id || fresh.alertId;
+    out.createdAt = isoOrNull(ex.createdAt) || iso;
+    out.status = STOCK_ALERT_STATUSES.indexOf(ex.status) >= 0 ? ex.status : 'new';
+    out.reviewedBy = ex.reviewedBy != null ? ex.reviewedBy : '';
+    out.reviewedAt = ex.reviewedAt != null ? ex.reviewedAt : null;
+    out.memo = ex.memo != null ? ex.memo : '';
+    if (Array.isArray(ex.history)) out.history = cloneJson(ex.history);
+    out.hits = (Number(ex.hits) || 1) + 1;
+    out.updatedAt = iso;
+    delete out.id;
+    return out;
+  }
+
+  // 새 판정 1건의 upsert 결정. existing = 트랜잭션에서 읽은 후보 문서(+ 화면이 이미 받은 목록), 배열 또는 {id: doc}.
+  // 반환 { id, op:'create'|'update', doc }
+  function resolveStockAlertUpsert(fresh, existing, now) {
+    var t = nowMs(now);
+    var iso = new Date(t).toISOString();
+    var hit = findRecentStockAlert(fresh.alertKey, existing, t);
+    if (hit) {
+      var hid = hit.alertId || hit.id;
+      return { id: hid, op: 'update', doc: mergeStockAlert(Object.assign({}, hit, { alertId: hid }), fresh, t) };
+    }
+    var id = stockAlertDocId(fresh.alertKey, t);
+    var doc = cloneJson(fresh);
+    doc.alertId = id; doc.createdAt = iso; doc.updatedAt = iso;
+    doc.status = 'new'; doc.reviewedBy = ''; doc.reviewedAt = null; doc.memo = ''; doc.hits = 1;
+    return { id: id, op: 'create', doc: doc };
+  }
+
+  // 탐지 룰 4계열 실행 → stockAlerts upsert 계획.
+  // input = {
+  //   items: [item] | {id: item},
+  //   countRows: [stockCountRow | stockCounts.items[] 행 (+countId, windowFrom)], countId, countAt,
+  //   weeklyByItem: { itemId: [{week, errorBase, theoreticalBase, ...}] },
+  //   unrecordedByItem: { itemId: evalUnrecorded 인자(item·settings 제외) + windowFrom/windowTo },
+  //   patternEvents: [evalPattern 이벤트(itemId·itemName·brandGroup 포함)],
+  //   txSummaryByItem: { itemId: {type: {count, qtyBase, costWon}} } (근거 표시용, 선택),
+  //   existing: 기존 stockAlerts 문서(배열 또는 {id: doc}), settings, now }
+  // 반환 { alerts(새 판정, id 미정), upserts[{id, op, doc}], evaluations, summary }
+  function buildStockAlertsPlan(input) {
+    input = input || {};
+    var tNow = nowMs(input.now);
+    var iso = new Date(tNow).toISOString();
+    var s = normalizeErpSettings(input.settings);
+    var items = mapById(input.items);
+    var txSum = isPlainObj(input.txSummaryByItem) ? input.txSummaryByItem : {};
+    var alerts = [];
+    var evaluations = [];
+    function itemOf(id, row) {
+      var it = items[id];
+      if (it) return it.id != null ? it : Object.assign({ id: id }, it);
+      row = row || {};
+      return { id: id, name: row.itemName || id, itemClass: row.itemClass, baseUnit: row.baseUnit };
+    }
+    function ucOf(item, given) {
+      var n = Number(given);
+      return n > 0 && isFinite(n) ? n : invUnitCost(item);
+    }
+    function txOf(id) { return txSum[id] ? cloneJson(txSum[id]) : null; }
+
+    // ① single_gap — 실사 행
+    var countAt = isoOrNull(input.countAt) || iso;
+    (Array.isArray(input.countRows) ? input.countRows : []).forEach(function (row) {
+      if (!row || row.itemId == null || row.itemId === '') return;
+      if (!isFinite(Number(row.theoreticalBase)) || !isFinite(Number(row.actualBase))) return;
+      var id = String(row.itemId);
+      var item = itemOf(id, row);
+      var uc = ucOf(item, row.unitCost);
+      var r = evalSingleGap({ item: item, theoreticalBase: row.theoreticalBase, actualBase: row.actualBase, unitCost: uc, settings: s });
+      evaluations.push({ rule: 'single_gap', itemId: id, triggered: r.triggered });
+      if (!r.triggered) return;
+      alerts.push(baseAlert('single_gap', r.level, item, {
+        window: { from: row.windowFrom, to: row.countAt || countAt },
+        observedBase: row.actualBase, expectedBase: row.theoreticalBase, errorBase: r.errorBase, allowedBase: r.allowedBase,
+        errorPct: r.errorPct, estLossWon: r.estLossWon, message: r.message,
+        evidence: { countId: row.countId || input.countId, tx: txOf(id) }
+      }));
+    });
+
+    // ② trend — 주별 시계열
+    var weekly = isPlainObj(input.weeklyByItem) ? input.weeklyByItem : {};
+    Object.keys(weekly).forEach(function (id) {
+      var series = Array.isArray(weekly[id]) ? weekly[id] : [];
+      var item = itemOf(id);
+      var r = evalTrend(series, { item: item, unitCost: ucOf(item), settings: s });
+      evaluations.push({ rule: 'trend', itemId: id, triggered: r.triggered });
+      if (!r.triggered) return;
+      var recent = series.slice(series.length - r.weeks);
+      var first = recent[0] || {}, last = recent[recent.length - 1] || {};
+      var baseline = numOr(first.theoreticalBase, 0);
+      alerts.push(baseAlert('trend', r.level, item, {
+        window: { from: first.from || first.week, to: last.to || last.week },
+        errorBase: r.cumulativeErrorBase, allowedBase: r.thresholdBase,
+        errorPct: baseline > 0 ? r4(r.cumulativeErrorBase / baseline) : null,
+        estLossWon: r.estLossWon, message: r.message,
+        evidence: { countId: last.countId || (Array.isArray(last.countIds) ? last.countIds[last.countIds.length - 1] : null),
+          weeks: series.slice(-12), tx: txOf(id) }
+      }));
+    });
+
+    // ③ unrecorded_out (+ missing_deduction info 는 별도 알림)
+    var unrec = isPlainObj(input.unrecordedByItem) ? input.unrecordedByItem : {};
+    Object.keys(unrec).forEach(function (id) {
+      var a = unrec[id] || {};
+      var item = itemOf(id);
+      var args = Object.assign({}, a, { item: item, settings: s, unitCost: ucOf(item, a.unitCost) });
+      var r = evalUnrecorded(args);
+      evaluations.push({ rule: 'unrecorded_out', itemId: id, triggered: r.triggered });
+      var win = { from: a.windowFrom, to: a.windowTo || iso };
+      var main = r.reasons.filter(function (x) { return x.level !== 'info'; });
+      if (r.triggered && main.length) {
+        var lm = main.filter(function (x) { return x.code === 'ledger_mismatch'; })[0];
+        var ex = main.filter(function (x) { return x.code === 'excess_recorded_use'; })[0];
+        var f = { window: win, allowedBase: r.allowedBase, message: main.map(function (x) { return x.message; }).join(' / '),
+          estLossWon: main.reduce(function (t, x) { return t + (Number(x.estLossWon) || 0); }, 0),
+          evidence: { reasons: main, tx: txOf(id) } };
+        if (lm) { f.observedBase = lm.currentStockBase; f.expectedBase = lm.ledgerTheoreticalBase; f.errorBase = lm.diffBase;
+          f.errorPct = lm.ledgerTheoreticalBase > 0 ? r4(lm.diffBase / lm.ledgerTheoreticalBase) : null; }
+        else if (ex) { f.observedBase = ex.recordedBase; f.expectedBase = ex.expectedBase; f.errorBase = -ex.unexplainedBase;
+          f.allowedBase = ex.limitBase; f.errorPct = ex.expectedBase > 0 ? r4(-ex.unexplainedBase / ex.expectedBase) : null; }
+        alerts.push(baseAlert('unrecorded_out', r.level, item, f));
+      }
+      r.reasons.filter(function (x) { return x.code === 'missing_deduction'; }).forEach(function (md) {
+        evaluations.push({ rule: 'missing_deduction', itemId: id, triggered: true });
+        alerts.push(baseAlert('missing_deduction', 'info', item, {
+          window: win, observedBase: md.recordedBase, expectedBase: md.expectedBase, errorBase: -md.missingBase,
+          allowedBase: md.limitBase, errorPct: md.expectedBase > 0 ? r4(-md.missingBase / md.expectedBase) : null,
+          estLossWon: md.estLossWon, message: md.message,
+          evidence: { reasons: [md], tx: txOf(id) }
+        }));
+      });
+    });
+
+    // ④ pattern — 품목별(요일·시간대·준비자·시술자) + 전체(같은 주 같은 계열 동시 부족 → brand:{계열})
+    var events = Array.isArray(input.patternEvents) ? input.patternEvents.filter(function (e) { return e && typeof e === 'object'; }) : [];
+    var byItem = {};
+    events.forEach(function (e) { var k = e.itemId == null ? '' : String(e.itemId); if (!k) return; (byItem[k] = byItem[k] || []).push(e); });
+    Object.keys(byItem).forEach(function (id) {
+      var r = evalPattern(byItem[id], { now: tNow, settings: s });
+      var sigs = (r.signals || []).filter(function (x) { return x.dim !== 'brandGroup'; });
+      evaluations.push({ rule: 'pattern', itemId: id, triggered: sigs.length > 0 });
+      if (!sigs.length) return;
+      var item = itemOf(id, { itemName: byItem[id][0].itemName });
+      var dist = patternDistribution(byItem[id], { now: tNow, settings: s, weeks: r.weeks });
+      var lvl = sigs.reduce(function (m, x) { return maxLevel(m, x.level); }, 'info');
+      alerts.push(baseAlert('pattern', lvl === 'info' ? 'medium' : lvl, item, {
+        window: { from: dist.from, to: dist.to }, errorBase: -dist.shortageBase,
+        estLossWon: 0, // 패턴은 신호일 뿐 — 같은 부족이 single_gap·trend 손실에 이미 들어가 이중 합산하지 않는다
+        message: '패턴 신호(단정 아님) — ' + sigs.map(function (x) { return x.message; }).join(' / '),
+        evidence: { pattern: { weeks: r.weeks, sampleSize: r.sampleSize, signals: sigs.map(signalLite),
+          weekday: dist.weekday, timeBucket: dist.timeBucket }, tx: txOf(id) }
+      }));
+    });
+    if (events.length) {
+      var g = evalPattern(events, { now: tNow, settings: s });
+      (g.signals || []).filter(function (x) { return x.dim === 'brandGroup'; }).forEach(function (sig) {
+        var pseudo = { id: 'brand:' + sig.key, name: sig.key + ' 계열', itemClass: '' };
+        var w0 = toMs(sig.week + 'T00:00:00+09:00');
+        evaluations.push({ rule: 'pattern', itemId: pseudo.id, triggered: true });
+        var dup = alerts.filter(function (x) { return x.alertKey === stockAlertKey('pattern', pseudo.id); })[0];
+        var sl = signalLite(sig);
+        if (dup) { dup.evidence.pattern.signals.push(sl); dup.message += ' / ' + sig.message; return; }
+        alerts.push(baseAlert('pattern', 'high', pseudo, {
+          window: { from: isFinite(w0) ? w0 : null, to: isFinite(w0) ? w0 + 7 * DAY_MS : null },
+          message: '패턴 신호(단정 아님) — ' + sig.message,
+          evidence: { pattern: { weeks: g.weeks, sampleSize: g.sampleSize, signals: [sl] } }
+        }));
+      });
+    }
+
+    // 같은 계획 안에서 alertKey 가 겹치면(같은 품목 실사 행이 두 번 등) 마지막 판정만 남긴다.
+    var seen = {}, uniq = [];
+    for (var i = alerts.length - 1; i >= 0; i--) {
+      if (seen[alerts[i].alertKey]) continue;
+      seen[alerts[i].alertKey] = 1; uniq.unshift(alerts[i]);
+    }
+    var existing = input.existing || [];
+    var upserts = uniq.map(function (a) { return resolveStockAlertUpsert(a, existing, tNow); });
+    var summary = { total: uniq.length, created: 0, updated: 0, byRule: {}, byLevel: { high: 0, medium: 0, info: 0 }, estLossWon: 0 };
+    upserts.forEach(function (u) {
+      summary[u.op === 'create' ? 'created' : 'updated']++;
+      summary.byRule[u.doc.rule] = (summary.byRule[u.doc.rule] || 0) + 1;
+      summary.byLevel[u.doc.level] = (summary.byLevel[u.doc.level] || 0) + 1;
+      if (u.doc.level !== 'info') summary.estLossWon += u.doc.estLossWon || 0;
+    });
+    return { alerts: uniq, upserts: upserts, evaluations: evaluations, summary: summary };
+  }
+
+  // 원시 데이터 → buildStockAlertsPlan 입력. 통합앱이 Firestore 에서 읽은 그대로 넘긴다(입력 불변).
+  // args = { items, windowTxs(최근 창의 inventoryTransactions, id 포함), ledgerTxByItem({itemId:[tx]}, 이론재고용),
+  //          countDocs(stockCounts 문서, id 포함), visits(최근 visits 문서 — staffSection.prepCards), now, settings,
+  //          windowDays(기록 없는 출고 창, 기본 trend.weeks×7), countMaxAgeMs(single_gap 대상 실사 나이, 기본 24h) }
+  function weekKeyOf(v) { var t = toMs(v); return isFinite(t) ? kstWeekKey(t) : ''; }
+  function weeklySeriesFromCounts(countDocs) {
+    var by = {};
+    (Array.isArray(countDocs) ? countDocs : []).slice().sort(function (a, b) {
+      return (toMs(a && a.createdAt) || 0) - (toMs(b && b.createdAt) || 0);
+    }).forEach(function (d) {
+      if (!d || !Array.isArray(d.items)) return;
+      var wk = weekKeyOf(d.createdAt);
+      if (!wk) return;
+      d.items.forEach(function (row) {
+        if (!row || !row.itemId || !isFinite(Number(row.errorBase))) return;
+        var m = by[row.itemId] = by[row.itemId] || {};
+        var w0 = Date.parse(wk + 'T00:00:00+09:00');
+        var w = m[wk] = m[wk] || { week: wk, from: new Date(w0).toISOString(), to: new Date(w0 + 7 * DAY_MS).toISOString(),
+          errorBase: 0, theoreticalBase: 0, actualBase: 0, countIds: [] };
+        w.errorBase = r4(w.errorBase + Number(row.errorBase));
+        w.theoreticalBase = numOr(row.theoreticalBase, w.theoreticalBase);
+        w.actualBase = numOr(row.actualBase, w.actualBase);
+        if (d.id && w.countIds.indexOf(d.id) < 0) w.countIds.push(d.id);
+      });
+    });
+    var out = {};
+    Object.keys(by).forEach(function (id) {
+      out[id] = Object.keys(by[id]).sort().map(function (k) { return by[id][k]; });
+    });
+    return out;
+  }
+  function collectStockAlertInputs(args) {
+    args = args || {};
+    var tNow = nowMs(args.now);
+    var iso = new Date(tNow).toISOString();
+    var s = normalizeErpSettings(args.settings);
+    var items = mapById(args.items);
+    var windowDays = numOr(args.windowDays, Math.max(1, s.trend.weeks) * 7);
+    var winFrom = tNow - windowDays * DAY_MS;
+    var countMaxAge = numOr(args.countMaxAgeMs, STOCK_ALERT_DEDUP_MS);
+    var ledger = isPlainObj(args.ledgerTxByItem) ? args.ledgerTxByItem : {};
+    var txs = (Array.isArray(args.windowTxs) ? args.windowTxs : []).filter(function (t) { return t && t.itemId; });
+    var countDocs = Array.isArray(args.countDocs) ? args.countDocs : [];
+
+    // ① 최근 실사(24시간) 행 — 품목별 가장 최근 행
+    var latest = {}, countAt = null, countId = null;
+    countDocs.forEach(function (d) {
+      if (!d || !Array.isArray(d.items)) return;
+      var c = toMs(d.updatedAt || d.createdAt);
+      if (!isFinite(c) || tNow - c > countMaxAge || c > tNow + DAY_MS) return;
+      if (countAt == null || c > countAt) { countAt = c; countId = d.id || null; }
+      d.items.forEach(function (row) {
+        if (!row || !row.itemId) return;
+        var prev = latest[row.itemId];
+        if (prev && prev._t > c) return;
+        latest[row.itemId] = Object.assign({}, row, { countId: d.id || null, windowFrom: d.windowFrom || null,
+          countAt: new Date(c).toISOString(), _t: c });
+      });
+    });
+    var countRows = Object.keys(latest).map(function (k) { var r = Object.assign({}, latest[k]); delete r._t; return r; });
+
+    // tx 요약 (근거 표시)
+    var txSummaryByItem = {};
+    txs.forEach(function (t) {
+      var c = toMs(t.createdAt);
+      if (!isFinite(c) || c < winFrom || c > tNow) return;
+      var m = txSummaryByItem[t.itemId] = txSummaryByItem[t.itemId] || {};
+      var ty = t.type || 'unknown';
+      var e = m[ty] = m[ty] || { count: 0, qtyBase: 0, costWon: 0 };
+      e.count++; e.qtyBase = r4(e.qtyBase + (Number(t.qty) || 0)); e.costWon += Math.round(Number(t.costWon) || 0);
+    });
+
+    // ③ 기록 없는 출고 입력 — 카드 집합 기준으로 기대(레시피)·기록(원장) 양쪽을 같은 카드에서 센다
+    var cardStats = {}; // itemId → {expected, total, skipped, cardIds{}}
+    var cardItemTx = {}; // cardId|itemId → [-qty]
+    txs.forEach(function (t) {
+      if (!t.cardId || (t.type !== 'procedure_use' && t.type !== 'adjust')) return;
+      var k = t.cardId + '|' + t.itemId;
+      cardItemTx[k] = r4((cardItemTx[k] || 0) - (Number(t.qty) || 0));
+    });
+    var hasVisits = Array.isArray(args.visits);
+    (hasVisits ? args.visits : []).forEach(function (v) {
+      var cards = v && v.staffSection && Array.isArray(v.staffSection.prepCards) ? v.staffSection.prepCards : [];
+      cards.forEach(function (pc) {
+        if (!pc || (pc.status !== 'prepared' && pc.status !== 'done')) return;
+        var ref = toMs(pc.preparedAt || pc.doneAt || v.date || v.createdAt);
+        if (typeof (pc.preparedAt || pc.doneAt || v.date) === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(pc.preparedAt || pc.doneAt || v.date))) {
+          ref = eventMs({ date: pc.preparedAt || pc.doneAt || v.date }).t;
+        }
+        if (!isFinite(ref) || ref < winFrom || ref > tNow) return;
+        var per = {};
+        (Array.isArray(pc.recipeSnapshot) ? pc.recipeSnapshot : []).forEach(function (row) {
+          if (!row || !row.itemId) return;
+          var b = numOr(row.actualBase, numOr(row.plannedBase, NaN));
+          if (!isFinite(b) && pc.cardId && cardItemTx[pc.cardId + '|' + row.itemId] != null) b = cardItemTx[pc.cardId + '|' + row.itemId];
+          if (!isFinite(b)) b = 0;
+          per[row.itemId] = r4((per[row.itemId] || 0) + b);
+        });
+        Object.keys(per).forEach(function (id) {
+          var st = cardStats[id] = cardStats[id] || { expected: 0, recorded: 0, total: 0, skipped: 0 };
+          st.expected = r4(st.expected + per[id]);
+          st.total++;
+          if (pc.deductionSkipped) st.skipped++;
+          if (pc.cardId && cardItemTx[pc.cardId + '|' + id] != null) st.recorded = r4(st.recorded + cardItemTx[pc.cardId + '|' + id]);
+        });
+      });
+    });
+    var unrecordedByItem = {};
+    var ids = {};
+    Object.keys(items).forEach(function (id) { var it = items[id]; if (it && !it.discontinued) ids[id] = 1; });
+    Object.keys(cardStats).forEach(function (id) { ids[id] = 1; });
+    Object.keys(ids).forEach(function (id) {
+      var item = items[id] || { id: id };
+      if (item.id == null) item = Object.assign({ id: id }, item);
+      var a = { windowFrom: new Date(winFrom).toISOString(), windowTo: iso };
+      var used = false;
+      if (item.ledgerStart) {
+        var th = stockCountTheory(item, ledger[id] || [], tNow);
+        if (th.source === 'ledger') { a.ledgerTheoreticalBase = th.theoreticalBase; a.currentStockBase = th.systemBase; used = true; }
+      }
+      var st = cardStats[id];
+      if (st) {
+        a.expectedBase = st.expected; a.recordedBase = st.recorded;
+        a.skippedCardsCount = st.skipped; a.totalCardsCount = st.total; used = true;
+      }
+      var adj = txs.filter(function (t) {
+        var c = toMs(t.createdAt);
+        return t.itemId === id && t.type === 'adjust' && isFinite(c) && c >= winFrom && c <= tNow;
+      });
+      if (adj.length) { a.unreasonedAdjustTxs = adj; used = true; }
+      if (used) unrecordedByItem[id] = a;
+    });
+
+    // ④ 패턴 이벤트 — 실사 부족(audit_loss) 원장 tx
+    var patternEvents = txs.filter(function (t) { return t.type === 'audit_loss' && Number(t.qty) < 0; }).map(function (t) {
+      var it = items[t.itemId] || {};
+      return { createdAt: t.createdAt, shortageBase: r4(-Number(t.qty)), itemId: t.itemId, itemName: t.itemName || it.name || '',
+        brandGroup: it.brandGroup || t.brandGroup || '', preparedBy: t.preparedBy || '', practitioner: t.practitioner || '' };
+    });
+
+    return {
+      items: args.items, countRows: countRows, countId: countId, countAt: countAt != null ? new Date(countAt).toISOString() : null,
+      weeklyByItem: weeklySeriesFromCounts(countDocs), unrecordedByItem: unrecordedByItem,
+      patternEvents: patternEvents, txSummaryByItem: txSummaryByItem, settings: args.settings, now: tNow
+    };
+  }
+
+  // 확인/무시 상태 전이. action: 'review' | 'dismiss' | 'reopen'. opts = { by, memo, now }
+  //  new → reviewed (memo 선택, 비우면 '') · new|reviewed → dismissed (memo 사유 필수) · reviewed|dismissed → new (reopen, 처리 칸 비움)
+  //  같은 상태로 다시 가거나 dismissed → reviewed 는 거부(먼저 reopen). 반환 { ok, alert, patch } 또는 { ok:false, error, message }.
+  function applyStockAlertAction(alert, action, opts) {
+    opts = opts || {};
+    var a = alert || {};
+    var from = STOCK_ALERT_STATUSES.indexOf(a.status) >= 0 ? a.status : 'new';
+    var by = opts.by != null ? String(opts.by).trim() : '';
+    var memo = opts.memo != null ? String(opts.memo).trim().slice(0, 500) : '';
+    var iso = new Date(nowMs(opts.now)).toISOString();
+    function fail(code, msg) { return { ok: false, error: code, message: msg }; }
+    var to;
+    if (action === 'review') {
+      if (from === 'reviewed') return fail('ALREADY_REVIEWED', '이미 확인한 알림입니다.');
+      if (from === 'dismissed') return fail('ALREADY_DISMISSED', '무시한 알림입니다. 되돌린 뒤 확인하세요.');
+      to = 'reviewed';
+    } else if (action === 'dismiss') {
+      if (from === 'dismissed') return fail('ALREADY_DISMISSED', '이미 무시한 알림입니다.');
+      if (!memo) return fail('MEMO_REQUIRED', '무시 사유를 적어 주세요.');
+      to = 'dismissed';
+    } else if (action === 'reopen') {
+      if (from === 'new') return fail('ALREADY_NEW', '아직 처리하지 않은 알림입니다.');
+      to = 'new';
+    } else {
+      return fail('BAD_ACTION', '알 수 없는 동작: ' + action);
+    }
+    if (to !== 'new' && !by) return fail('BY_REQUIRED', '처리자 이름이 필요합니다.');
+    var hist = Array.isArray(a.history) ? cloneJson(a.history) : [];
+    hist.push({ from: from, to: to, by: by, at: iso, memo: memo });
+    if (hist.length > STOCK_ALERT_HISTORY_MAX) hist = hist.slice(hist.length - STOCK_ALERT_HISTORY_MAX);
+    var patch = to === 'new'
+      ? { status: 'new', reviewedBy: '', reviewedAt: null, memo: '', history: hist, updatedAt: iso }
+      : { status: to, reviewedBy: by, reviewedAt: iso, memo: memo, history: hist, updatedAt: iso };
+    var out = cloneJson(a);
+    Object.keys(patch).forEach(function (k) { out[k] = cloneJson(patch[k]); });
+    return { ok: true, alert: out, patch: patch };
+  }
+
+  // 화면 요약 — 기간(days, 기본 30일, createdAt 기준) 안 high/medium/info 건수 · 추정 손실 합(무시·info 제외) · new 건수(전체 기간).
+  function summarizeStockAlerts(alerts, opts) {
+    opts = opts || {};
+    var tNow = nowMs(opts.now);
+    var from = tNow - numOr(opts.days, 30) * DAY_MS;
+    var out = { high: 0, medium: 0, info: 0, estLossWon: 0, newCount: 0, total: 0 };
+    (Array.isArray(alerts) ? alerts : []).forEach(function (a) {
+      if (!a) return;
+      if (a.status === 'new' || a.status == null) out.newCount++;
+      var c = toMs(a.createdAt);
+      if (!isFinite(c) || c < from || c > tNow + DAY_MS) return;
+      out.total++;
+      if (out[a.level] != null) out[a.level]++;
+      if (a.level !== 'info' && a.status !== 'dismissed') out.estLossWon += Math.round(Number(a.estLossWon) || 0);
+    });
+    return out;
+  }
+
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     ERP_SETTINGS_DEFAULTS: ERP_SETTINGS_DEFAULTS,
@@ -1625,6 +2189,22 @@
     errorBar: errorBar,
     stockCountTypeOf: stockCountTypeOf,
     buildStockCountPlan: buildStockCountPlan,
+    STOCK_ALERT_RULES: STOCK_ALERT_RULES,
+    STOCK_ALERT_LEVELS: STOCK_ALERT_LEVELS,
+    STOCK_ALERT_STATUSES: STOCK_ALERT_STATUSES,
+    STOCK_ALERT_DEDUP_MS: STOCK_ALERT_DEDUP_MS,
+    isStockAdmin: isStockAdmin,
+    stockAlertKey: stockAlertKey,
+    stockAlertDocId: stockAlertDocId,
+    stockAlertCandidateIds: stockAlertCandidateIds,
+    findRecentStockAlert: findRecentStockAlert,
+    mergeStockAlert: mergeStockAlert,
+    resolveStockAlertUpsert: resolveStockAlertUpsert,
+    buildStockAlertsPlan: buildStockAlertsPlan,
+    weeklySeriesFromCounts: weeklySeriesFromCounts,
+    collectStockAlertInputs: collectStockAlertInputs,
+    applyStockAlertAction: applyStockAlertAction,
+    summarizeStockAlerts: summarizeStockAlerts,
     toMs: toMs,
     round4: r4
   };

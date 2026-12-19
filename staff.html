@@ -1112,6 +1112,15 @@
                             <span id="staffAdminPendingBadge" class="home-badge home-badge-amber" style="display:none">0</span>
                             <span class="home-row-arrow">›</span>
                         </button>
+                        <button type="button" class="home-row" id="topHomeStockAlertBtn" style="display:none" onclick="showTop('stockAlerts')">
+                            <span class="home-row-icon">🚨</span>
+                            <span class="home-row-body">
+                                <span class="home-row-title">비정상 재고 알림 <span class="home-row-tag">원장 전용</span></span>
+                                <span class="home-row-desc">실사 오차·누적 부족·기록 없는 출고·편중 패턴 — 확인/무시 처리</span>
+                            </span>
+                            <span id="stockAlertNewBadge" class="home-badge" style="display:none">0</span>
+                            <span class="home-row-arrow">›</span>
+                        </button>
                         <button type="button" class="home-row" id="topHomeSnsBtn" style="display:none" onclick="showTop('sns')">
                             <span class="home-row-icon">📣</span>
                             <span class="home-row-body">
@@ -1274,6 +1283,33 @@
                         </select>
                     </div>
                     <div id="noticeList" style="margin-top:.6rem"></div>
+                </div>
+            </div>
+
+            <!-- === 🚨 비정상 재고 알림 (ERP 3-3 · stockAlerts · 원장 전용) === -->
+            <div class="tab-content" id="tab-stockAlerts">
+                <div class="card" style="margin-bottom:.75rem">
+                    <div class="card-title view-head">
+                        <button class="view-btn" onclick="showTopHome()">← 홈</button>
+                        <span class="view-title">🚨 비정상 재고 알림</span>
+                        <button class="view-btn" id="saRefreshBtn" onclick="_initStockAlerts(true)">↻ 다시 계산</button>
+                    </div>
+                    <p class="view-note">실사 제출·이 화면 진입 때 탐지 룰 4계열(단발 오차·누적 추세·기록 없는 출고·편중 패턴)을 계산해 쌓습니다.
+                        같은 품목·같은 규칙은 24시간 안에 한 건으로 묶여 갱신됩니다. 패턴은 <b>신호</b>일 뿐 단정이 아닙니다.</p>
+                    <div id="saRulesBanner" style="display:none;margin-top:.5rem;padding:.5rem .6rem;border-radius:var(--r-sm);background:#fef3c7;color:#92400e;font-size:.78rem;line-height:1.5"></div>
+                    <div id="saSummary" style="display:grid;grid-template-columns:repeat(3,1fr);gap:.4rem;margin-top:.6rem"></div>
+                </div>
+                <div class="card" style="margin-bottom:0">
+                    <div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">
+                        <select id="saFilter" onchange="renderStockAlerts()" style="padding:.4rem .5rem;font-size:.85rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
+                            <option value="new">새 알림</option>
+                            <option value="reviewed">확인함</option>
+                            <option value="dismissed">무시함</option>
+                            <option value="all">전체</option>
+                        </select>
+                        <span id="saStatusLine" style="font-size:.75rem;color:var(--text-secondary)"></span>
+                    </div>
+                    <div id="saList" style="margin-top:.6rem"><div class="empty">불러오는 중...</div></div>
                 </div>
             </div>
 
@@ -3799,7 +3835,8 @@
                     ? crmDoc.data().emails.map(x=>String(x).toLowerCase()) : [];
                 canCrm=!!e && crmList.includes(e);
             }catch(_){ok=false; isBizAdmin=false; isAdminHigh=false; canDailySales=false; canSns=false; canCrm=false;}
-            if(!_erpSettings) loadErpSettings().catch(()=>{});   // ERP 2-1: 백그라운드 1회 (화면 로딩을 막지 않음)
+            if(!_erpSettings) loadErpSettings().then(()=>{ try{ _saApplyHomeUi(); }catch(_){} }).catch(()=>{});   // ERP 2-1: 백그라운드 1회 (화면 로딩을 막지 않음) · 3-3 visibleAlert 반영
+            try{ _saApplyHomeUi(); }catch(_){}   // 🚨 비정상 재고 알림 카드 (원가 관리자 ∪ adminHigh ∪ settings/erp.visibleAlert)
             const btn=document.getElementById('btnAdminSettings');
             if(btn) btn.style.display=isBizAdmin?'':'none';
             const staffBtn=document.getElementById('topHomeStaffAdminBtn');
@@ -9162,6 +9199,14 @@
                 try{ await _scLoadTx(true); }catch(_){}
                 renderInvAuditList();
                 renderLowStockAlert();
+                // 🚨 ERP 3-3: 이번 실사 행으로 stockAlerts upsert (원장 전용 · 백그라운드 · 실패해도 제출은 이미 끝남)
+                if(_isStockAdminUser()){
+                    _saGenerate({countRows:preview.rows, countId, countAt:new Date().toISOString()}).then(r=>{
+                        if(r&&r.error&&_saIsDenied(r.error)) console.warn('[알림] stockAlerts 규칙 미배포(ERP 3-4) — 알림 저장 생략');
+                        else if(r&&r.saved) console.info('[알림] 실사 알림', r.saved+'건 저장');
+                        _saRefreshBadge();
+                    }).catch(e=>console.warn('[알림] 생성 생략:', e?.message||e));
+                }
             }catch(e){
                 console.error('실사 제출 오류:',e);
                 const part=committed?`\n\n(앞서 ${committed}개 품목은 이미 반영됐습니다. 다시 제출하면 나머지만 처리됩니다.)`:'';
@@ -9174,6 +9219,274 @@
                 if(btn){ btn.textContent='실사 결과 제출'; btn.classList.add('disabled'); btn.classList.remove('ready'); }
                 updateInvProgress();
             }
+        }
+
+        // ───── 🚨 비정상 재고 알림 (ERP 3-3 · stockAlerts) ─────
+        //  계산은 erp-core.js(collectStockAlertInputs → buildStockAlertsPlan → resolveStockAlertUpsert · applyStockAlertAction).
+        //  보는 계정 = ErpCore.isStockAdmin(원가 관리자 ∪ adminHigh ∪ settings/erp.visibleAlert). 화면 숨김일 뿐, 실제 차단은 3-4 규칙.
+        //  ⚠️ stockAlerts 규칙은 ERP 3-4 에서 배포 — 그 전엔 읽기·쓰기가 permission-denied → 앱은 멈추지 않고 안내 + 계산 미리보기만.
+        const _SA_RULE_LABEL={single_gap:'단발 오차', trend:'누적 추세', unrecorded_out:'기록 없는 출고', pattern:'편중 패턴', missing_deduction:'미차감'};
+        const _SA_LEVEL={high:{t:'높음',c:'#b91c1c',bg:'#fee2e2',i:'🔴'}, medium:{t:'중간',c:'#b45309',bg:'#fef3c7',i:'🟠'}, info:{t:'정보',c:'#1d4ed8',bg:'#dbeafe',i:'🔵'}};
+        const _SA_STATUS={new:'새 알림', reviewed:'확인함', dismissed:'무시함'};
+        const _SA_TX_LABEL={receive:'입고', procedure_use:'시술 사용', adjust:'실사용 차액', dispose:'폐기', open:'개봉', refund:'환원', audit_loss:'실사 부족', audit_gain:'실사 과잉'};
+        let _saList=[];          // 화면 목록(Firestore 문서, 규칙 미배포면 계산 미리보기)
+        let _saPreviewOnly=false;
+        let _saRulesMissing=false;
+        let _saOpen={};          // 펼친 알림 id
+        let _saDismissing=null;  // 무시 사유 입력 중인 알림 id
+        let _saBusy=false;
+        function _isStockAdminUser(){
+            try{
+                const em=(firebase.auth().currentUser||{}).email||currentUser?.email||'';
+                return !!(window.ErpCore&&ErpCore.isStockAdmin({email:em, isCostAdmin:_isCostAdminUser(), isAdminHigh:!!isAdminHigh}, _erpSettings||{}));
+            }catch(_){ return false; }
+        }
+        function _saIsDenied(e){ return e && (e.code==='permission-denied' || /permission/i.test(String(e.message||''))); }
+        function _saApplyHomeUi(){
+            const ok=_isStockAdminUser();
+            const b=document.getElementById('topHomeStockAlertBtn'); if(b) b.style.display=ok?'flex':'none';
+            if(typeof _homeSyncSections==='function') _homeSyncSections();
+            if(ok) _saRefreshBadge(); else _saSetBadge(0);
+        }
+        function _saSetBadge(n){
+            const el=document.getElementById('stockAlertNewBadge'); if(!el) return;
+            el.textContent=n>99?'99+':String(n); el.style.display=n>0?'':'none';
+        }
+        async function _saRefreshBadge(){
+            if(!_isStockAdminUser()) return _saSetBadge(0);
+            try{ const s=await db.collection('stockAlerts').where('status','==','new').limit(100).get(); _saSetBadge(s.size); }
+            catch(e){ _saSetBadge(0); if(_saIsDenied(e)) _saRulesMissing=true; }
+        }
+        function _saBanner(msg){
+            const el=document.getElementById('saRulesBanner'); if(!el) return;
+            el.style.display=msg?'':'none'; el.textContent=msg||'';
+        }
+        async function _saQuery(fn, fallback){ try{ return await fn(); }catch(e){ if(_saIsDenied(e)) _saRulesMissing=true; console.warn('[알림] 읽기 생략:', e?.message||e); return fallback; } }
+        // 알림 생성 — opts.countRows/countId(실사 제출 직후 행)가 있으면 그 실사로 single_gap 을 판정.
+        // 반환 { plan, saved, error } — 실패해도 throw 하지 않는다.
+        async function _saGenerate(opts){
+            opts=opts||{};
+            const C=window.ErpCore;
+            if(!C||typeof C.buildStockAlertsPlan!=='function'||!_isStockAdminUser()) return {skipped:true};
+            const DAY=86400000, now=Date.now();
+            await loadErpSettings().catch(()=>{});
+            await _ensureInvItems();
+            let ledger={}; try{ ledger=(await _scLoadTx())||{}; }catch(_){}
+            const iso=ms=>new Date(ms).toISOString();
+            const ymd=ms=>C.kstDateOf(ms);
+            const [txs, counts, visits]=await Promise.all([
+                _saQuery(async()=>(await db.collection('inventoryTransactions').where('createdAt','>',iso(now-56*DAY)).get()).docs.map(d=>({id:d.id,...d.data()})), []),
+                _saQuery(async()=>(await db.collection('stockCounts').where('createdAt','>',iso(now-84*DAY)).get()).docs.map(d=>({id:d.id,...d.data()})), []),
+                _saQuery(async()=>(await db.collection('visits').where('date','>=',ymd(now-28*DAY)).limit(500).get()).docs.map(d=>({id:d.id,...d.data()})), null)
+            ]);
+            const inp=C.collectStockAlertInputs({items:invItems||[], windowTxs:txs, ledgerTxByItem:ledger, countDocs:counts, visits, now, settings:_erpSettings});
+            if(Array.isArray(opts.countRows)){
+                const cAt=opts.countAt||iso(now);
+                const fresh=opts.countRows.map(r=>({...r, countId:opts.countId||r.countId||null, countAt:cAt}));
+                const seen=new Set(fresh.map(r=>r.itemId));
+                inp.countRows=inp.countRows.filter(r=>!seen.has(r.itemId)).concat(fresh);
+                inp.countId=opts.countId||inp.countId; inp.countAt=cAt;
+            }
+            const plan=C.buildStockAlertsPlan({...inp, existing:_saPreviewOnly?[]:_saList, now});
+            if(!plan.alerts.length) return {plan, saved:0};
+            const col=db.collection('stockAlerts');
+            let saved=0;
+            try{
+                for(let k=0;k<plan.alerts.length;k+=100){
+                    const chunk=plan.alerts.slice(k,k+100);
+                    saved+=await db.runTransaction(async t=>{
+                        // read — 후보 id(오늘·24시간 전 날짜) 먼저 전부
+                        const ids=[...new Set(chunk.flatMap(a=>C.stockAlertCandidateIds(a.alertKey, now)))];
+                        const pool=[];
+                        for(const id of ids){ const d=await t.get(col.doc(id)); if(d.exists) pool.push({id:d.id,...d.data()}); }
+                        // write
+                        chunk.forEach(a=>{
+                            const u=C.resolveStockAlertUpsert(a, pool, now);
+                            t.set(col.doc(u.id), _erpPlain(u.doc));
+                            pool.push({id:u.id,...u.doc});
+                        });
+                        return chunk.length;
+                    });
+                }
+                return {plan, saved};
+            }catch(e){
+                if(_saIsDenied(e)) _saRulesMissing=true;
+                console.warn('[알림] stockAlerts 저장 실패 — 앱은 계속 동작:', e?.message||e);
+                return {plan, saved, error:e};
+            }
+        }
+        async function _saLoadList(){
+            const since=new Date(Date.now()-90*86400000).toISOString();
+            const s=await db.collection('stockAlerts').where('createdAt','>',since).orderBy('createdAt','desc').limit(300).get();
+            return s.docs.map(d=>({id:d.id,...d.data()}));
+        }
+        async function _initStockAlerts(force){
+            if(!_isStockAdminUser()){ alert('비정상 재고 알림은 원장·관리자 계정만 볼 수 있어요.'); showTopHome(); return; }
+            if(_saBusy) return;
+            _saBusy=true;
+            const line=document.getElementById('saStatusLine');
+            if(line) line.textContent='계산 중...';
+            if(!_saList.length){ const l=document.getElementById('saList'); if(l) l.innerHTML='<div class="empty">불러오는 중...</div>'; }
+            _saRulesMissing=false;
+            try{
+                try{ _saList=await _saLoadList(); _saPreviewOnly=false; }
+                catch(e){ if(_saIsDenied(e)) _saRulesMissing=true; console.warn('[알림] 목록 읽기 실패:', e?.message||e); _saList=[]; _saPreviewOnly=true; }
+                const r=await _saGenerate({});
+                if(!_saPreviewOnly && r && !r.error && r.saved){ try{ _saList=await _saLoadList(); }catch(_){ } }
+                if(_saPreviewOnly && r && r.plan) _saList=r.plan.upserts.map(u=>({id:u.id,...u.doc}));
+                const nCalc=r&&r.plan?r.plan.summary.total:0;
+                if(line) line.textContent=`이번 계산 ${nCalc}건${r&&r.saved?` · 저장 ${r.saved}건`:''} · ${new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}`;
+                _saBanner(_saRulesMissing||(r&&r.error)
+                    ? '⚠️ stockAlerts 규칙 미배포(ERP 3-4) — 알림을 저장·불러오지 못했습니다. 아래는 이 화면에서 계산한 미리보기이고, 확인/무시는 규칙 배포 후에 저장됩니다.'
+                    : '');
+            }catch(e){
+                console.warn('[알림] 초기화 오류:', e);
+                if(line) line.textContent='계산 실패: '+(e?.message||e);
+            }finally{
+                _saBusy=false;
+                renderStockAlerts();
+                _saRefreshBadge();
+            }
+        }
+        function _saFmt(n){ if(n==null||!isFinite(Number(n))) return '-'; const v=Math.round(Number(n)*100)/100; return (v===0?0:v).toLocaleString('ko-KR',{maximumFractionDigits:2}); }
+        function _saFmtSigned(n){ if(n==null||!isFinite(Number(n))) return '-'; const v=Number(n); return (v>0?'+':v<0?'−':'')+_saFmt(Math.abs(v)); }
+        function _saDate(v){ const C=window.ErpCore; if(!v||!C) return ''; return C.kstDateOf(v).slice(5).replace('-','/'); }
+        function _saTime(v){ const t=window.ErpCore?ErpCore.toMs(v):NaN; return isFinite(t)?new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):''; }
+        function renderStockAlerts(){
+            const C=window.ErpCore;
+            const sumEl=document.getElementById('saSummary');
+            if(sumEl&&C){
+                const s=C.summarizeStockAlerts(_saList,{now:Date.now(), days:30});
+                const box=(label,val,col)=>`<div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:var(--r-sm);padding:.45rem .5rem;text-align:center">
+                    <div style="font-size:.68rem;color:var(--text-secondary)">${label}</div><div style="font-size:1rem;font-weight:800;color:${col}">${val}</div></div>`;
+                sumEl.innerHTML=box('🔴 높음 (30일)', s.high+'건', '#b91c1c')+box('🟠 중간 (30일)', s.medium+'건', '#b45309')
+                    +box('추정 손실 합', '₩'+s.estLossWon.toLocaleString(), '#111827');
+            }
+            const el=document.getElementById('saList'); if(!el) return;
+            const f=document.getElementById('saFilter')?.value||'new';
+            const lvRank={high:0,medium:1,info:2};
+            const list=_saList.filter(a=>f==='all'||(a.status||'new')===f)
+                .sort((a,b)=>(f==='new'?(lvRank[a.level]??3)-(lvRank[b.level]??3):0)||String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
+            if(!list.length){ el.innerHTML=`<div class="empty">${f==='new'?'새 알림이 없습니다 ✅':'해당하는 알림이 없습니다.'}</div>`; return; }
+            el.innerHTML=list.map(_saRowHtml).join('');
+        }
+        function _saRowHtml(a){
+            const lv=_SA_LEVEL[a.level]||_SA_LEVEL.medium;
+            const id=_esc(a.id);
+            const unit=_esc(a.baseUnit||'');
+            const st=a.status||'new';
+            const nums=[];
+            if(a.errorBase!=null) nums.push(`오차 <b>${_saFmtSigned(a.errorBase)}</b> ${unit}`+(a.allowedBase!=null?` (허용 ±${_saFmt(a.allowedBase)})`:''));
+            if(a.expectedBase!=null||a.observedBase!=null) nums.push(`기대 ${_saFmt(a.expectedBase)} → 관측 ${_saFmt(a.observedBase)}`);
+            if(a.errorPct!=null) nums.push(Math.round(a.errorPct*100)+'%');
+            if(a.estLossWon) nums.push('₩'+Number(a.estLossWon).toLocaleString());
+            const win=(a.window&&(a.window.from||a.window.to))?`${_saDate(a.window.from)||'?'} ~ ${_saDate(a.window.to)||'?'}`:'';
+            const open=!!_saOpen[a.id];
+            return `<div style="border:1px solid #e5e7eb;border-left:4px solid ${lv.c};border-radius:var(--r-sm);padding:.5rem .6rem;margin-bottom:.45rem;background:#fff">
+                <div onclick="_saToggle('${id}')" style="cursor:pointer">
+                    <div style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap">
+                        <span style="font-size:.68rem;font-weight:700;padding:.1rem .35rem;border-radius:6px;background:${lv.bg};color:${lv.c}">${lv.i} ${lv.t}</span>
+                        <span style="font-size:.7rem;font-weight:600;color:#4b5563">${_esc(_SA_RULE_LABEL[a.rule]||a.rule)}</span>
+                        <span style="font-weight:700;font-size:.88rem;flex:1;min-width:0">${_esc(a.itemName||a.itemId||'')}</span>
+                        ${st!=='new'?`<span style="font-size:.66rem;color:#6b7280;border:1px solid #d1d5db;border-radius:6px;padding:0 .3rem">${_SA_STATUS[st]||st}</span>`:''}
+                        ${_saPreviewOnly?'<span style="font-size:.66rem;color:#92400e">미리보기</span>':''}
+                        <span style="color:#9ca3af">${open?'▴':'▾'}</span>
+                    </div>
+                    <div style="font-size:.76rem;color:#374151;margin-top:.2rem">${nums.join(' · ')}</div>
+                    <div style="font-size:.7rem;color:var(--text-secondary);margin-top:.1rem">${win?'기간 '+win+' · ':''}${_saTime(a.updatedAt||a.createdAt)}${a.hits>1?` · 24h 내 ${a.hits}회 갱신`:''}</div>
+                </div>
+                ${open?_saDetailHtml(a):''}
+            </div>`;
+        }
+        function _saDetailHtml(a){
+            const id=_esc(a.id);
+            const ev=a.evidence||{};
+            const unit=_esc(a.baseUnit||'');
+            const parts=[`<div style="font-size:.78rem;color:#111827;line-height:1.5;white-space:pre-wrap">${_esc(a.message||'')}</div>`];
+            const th='style="text-align:left;padding:.15rem .3rem;border-bottom:1px solid #e5e7eb;font-weight:600"';
+            const td='style="padding:.15rem .3rem;border-bottom:1px solid #f3f4f6"';
+            if(Array.isArray(ev.weeks)&&ev.weeks.length){
+                parts.push(`<div style="margin-top:.4rem;font-size:.72rem;font-weight:700">📅 주별 오차</div>
+                    <table style="width:100%;border-collapse:collapse;font-size:.72rem"><tr><th ${th}>주(월요일)</th><th ${th}>이론</th><th ${th}>실사</th><th ${th}>오차</th></tr>
+                    ${ev.weeks.map(w=>`<tr><td ${td}>${_esc(w.week||'')}</td><td ${td}>${_saFmt(w.theoreticalBase)}</td><td ${td}>${_saFmt(w.actualBase)}</td><td ${td} style="color:${Number(w.errorBase)<0?'#b91c1c':'#166534'}">${_saFmtSigned(w.errorBase)} ${unit}</td></tr>`).join('')}</table>`);
+            }
+            const p=ev.pattern;
+            if(p){
+                const dist=(obj,label)=>{ const ks=Object.keys(obj||{}); if(!ks.length) return '';
+                    const tot=ks.reduce((s,k)=>s+obj[k],0);
+                    return `<div style="font-size:.72rem;margin-top:.2rem"><b>${label}</b> `+ks.sort().map(k=>`${_esc(k)} ${obj[k]}건(${Math.round(obj[k]/tot*100)}%)`).join(' · ')+'</div>'; };
+                parts.push(`<div style="margin-top:.4rem;font-size:.72rem;font-weight:700">🧭 패턴 분포 (최근 ${_esc(p.weeks)}주 · 부족 ${_esc(p.sampleSize)}건)</div>`
+                    +dist(p.weekday,'요일')+dist(p.timeBucket,'시간대')
+                    +(Array.isArray(p.signals)?p.signals.map(sg=>`<div style="font-size:.72rem;color:#b45309">· ${_esc(sg.message)}</div>`).join(''):''));
+            }
+            if(Array.isArray(ev.reasons)&&ev.reasons.length){
+                parts.push(`<div style="margin-top:.4rem;font-size:.72rem;font-weight:700">🔎 근거</div>`+ev.reasons.map(r=>`<div style="font-size:.72rem">· ${_esc(r.message||r.code)}</div>`).join(''));
+            }
+            if(ev.tx&&Object.keys(ev.tx).length){
+                parts.push(`<div style="margin-top:.4rem;font-size:.72rem;font-weight:700">📒 관련 원장 (최근 8주)</div>
+                    <table style="width:100%;border-collapse:collapse;font-size:.72rem"><tr><th ${th}>유형</th><th ${th}>건수</th><th ${th}>수량</th><th ${th}>금액</th></tr>
+                    ${Object.keys(ev.tx).map(k=>{ const x=ev.tx[k]||{}; return `<tr><td ${td}>${_esc(_SA_TX_LABEL[k]||k)}</td><td ${td}>${_esc(x.count||0)}</td><td ${td}>${_saFmtSigned(x.qtyBase)} ${unit}</td><td ${td}>₩${Math.round(Number(x.costWon)||0).toLocaleString()}</td></tr>`; }).join('')}</table>`);
+            }
+            if(ev.countId) parts.push(`<div style="font-size:.68rem;color:var(--text-secondary);margin-top:.3rem">실사 ${_esc(ev.countId)}</div>`);
+            const st=a.status||'new';
+            if(st!=='new') parts.push(`<div style="font-size:.72rem;margin-top:.35rem;color:#374151">${_SA_STATUS[st]} · ${_esc(a.reviewedBy||'')} · ${_saTime(a.reviewedAt)}${a.memo?` — ${_esc(a.memo)}`:''}</div>`);
+            const btn=(label,on,bg,col)=>`<button type="button" onclick="event.stopPropagation();${on}" style="flex:1;padding:.45rem;font-size:.8rem;font-weight:700;border:1px solid ${bg};background:${bg};color:${col};border-radius:var(--r-sm);cursor:pointer">${label}</button>`;
+            if(_saDismissing===a.id){
+                parts.push(`<div style="margin-top:.5rem" onclick="event.stopPropagation()">
+                    <input type="text" id="saDismissMemo" maxlength="200" placeholder="무시 사유 (예: 실사 입력 착오·정상 폐기)" enterkeyhint="done"
+                        style="display:block;width:100%;box-sizing:border-box;padding:.5rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
+                    <div style="display:flex;gap:.4rem;margin-top:.35rem">${btn('취소',`_saDismissCancel()`,'#fff','#374151')}${btn('무시 확정',`stockAlertDismiss('${id}')`,'#6b7280','#fff')}</div></div>`);
+            }else if(st==='new'){
+                parts.push(`<div style="display:flex;gap:.4rem;margin-top:.5rem">${btn('✓ 확인함',`stockAlertReview('${id}')`,'#166534','#fff')}${btn('무시(사유)',`_saDismissOpen('${id}')`,'#fff','#374151')}</div>`);
+            }else{
+                parts.push(`<div style="display:flex;gap:.4rem;margin-top:.5rem">${st==='reviewed'?btn('무시(사유)',`_saDismissOpen('${id}')`,'#fff','#374151'):''}${btn('↺ 새 알림으로 되돌리기',`stockAlertReopen('${id}')`,'#fff','#4f46e5')}</div>`);
+            }
+            return `<div style="margin-top:.45rem;padding-top:.45rem;border-top:1px dashed #e5e7eb">${parts.join('')}</div>`;
+        }
+        function _saToggle(id){ _saOpen[id]=!_saOpen[id]; if(!_saOpen[id]&&_saDismissing===id) _saDismissing=null; renderStockAlerts(); }
+        function _saDismissOpen(id){ _saDismissing=id; _saOpen[id]=true; renderStockAlerts(); setTimeout(()=>document.getElementById('saDismissMemo')?.focus(),30); }
+        function _saDismissCancel(){ _saDismissing=null; renderStockAlerts(); }
+        async function _saAct(id, action, memo){
+            const C=window.ErpCore;
+            if(!C||!_isStockAdminUser()){ alert('권한이 없습니다.'); return false; }
+            const by=currentUser?.name||currentUser?.id||(firebase.auth().currentUser||{}).email||'';
+            if(_saPreviewOnly){ alert('⚠️ stockAlerts 규칙 미배포(ERP 3-4) — 미리보기 알림은 저장할 수 없습니다.\n규칙 배포 후 다시 처리해 주세요.'); return false; }
+            try{
+                const ref=db.collection('stockAlerts').doc(id);
+                const res=await db.runTransaction(async t=>{
+                    const d=await t.get(ref);                     // read
+                    if(!d.exists) throw Object.assign(new Error('알림이 없습니다(삭제됨).'),{code:'NOT_FOUND'});
+                    const r=C.applyStockAlertAction({id:d.id,...d.data()}, action, {by, memo, now:Date.now()});
+                    if(!r.ok) throw Object.assign(new Error(r.message),{code:r.error});
+                    t.update(ref, _erpPlain(r.patch));            // write
+                    return r;
+                });
+                const i=_saList.findIndex(x=>x.id===id);
+                if(i>=0) _saList[i]={..._saList[i], ...res.patch};
+                return true;
+            }catch(e){
+                if(_saIsDenied(e)){ _saRulesMissing=true; _saBanner('⚠️ stockAlerts 규칙 미배포(ERP 3-4) — 확인/무시를 저장하지 못했습니다.'); }
+                else alert('처리 실패: '+(e?.message||e));
+                return false;
+            }finally{
+                renderStockAlerts(); _saRefreshBadge();
+            }
+        }
+        async function stockAlertReview(id){
+            const a=_saList.find(x=>x.id===id); if(!a) return;
+            if(!(await _uiConfirm(`'${a.itemName||a.itemId}' ${_SA_RULE_LABEL[a.rule]||a.rule} 알림을 확인함으로 표시할까요?`))) return;
+            await _saAct(id,'review','');
+        }
+        async function stockAlertDismiss(id){
+            const memo=(document.getElementById('saDismissMemo')?.value||'').trim();
+            if(!memo){ alert('무시 사유를 적어 주세요.'); document.getElementById('saDismissMemo')?.focus(); return; }
+            const a=_saList.find(x=>x.id===id); if(!a) return;
+            if(!(await _uiConfirm(`'${a.itemName||a.itemId}' 알림을 무시합니다.\n사유: ${memo}`))) return;
+            if(await _saAct(id,'dismiss',memo)){ _saDismissing=null; renderStockAlerts(); }
+        }
+        async function stockAlertReopen(id){
+            if(!(await _uiConfirm('이 알림을 새 알림으로 되돌릴까요? (처리자·사유가 지워지고 이력에는 남습니다)'))) return;
+            await _saAct(id,'reopen','');
         }
 
         async function initInventoryTab(){
@@ -11404,6 +11717,8 @@
             if(view==='sns' && !isSnsAdmin()){ alert('SNS 탭 권한이 없는 계정입니다.'); showTopHome(); return; }
             // 💬 상담 CRM — 공용 재고계정은 홈 버튼만 숨겨진 게 아니라 라우터에서도 막는다 (서버 권한은 lumi-crm 이 다시 판정)
             if(view==='crm' && !(window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm))){ alert('상담 CRM 권한이 없는 계정입니다.'); showTopHome(); return; }
+            // 🚨 비정상 재고 알림 — 원장 전용 (실제 차단은 ERP 3-4 stockAlerts 규칙)
+            if(view==='stockAlerts' && !_isStockAdminUser()){ alert('비정상 재고 알림은 원장·관리자 계정만 볼 수 있어요.'); showTopHome(); return; }
             if(typeof fineshotFlush==='function') fineshotFlush();   // 파인샷 입력값 저장 후 이동
             document.querySelectorAll('.tab-content').forEach(t=>{
                 t.classList.remove('active');
@@ -11469,6 +11784,8 @@
                 if(typeof surveyInit==='function') surveyInit();
             }else if(view==='crm'){
                 if(window.CrmTab) CrmTab.open(opts.crmView);
+            }else if(view==='stockAlerts'){
+                _initStockAlerts();
             }
         }
         function _feeBack(){
@@ -25318,7 +25635,7 @@
     <script src="treat-prep.js?v=20261217d"></script>
     <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="equipment.js?v=20261219a"></script>
-    <script src="erp-core.js?v=20261220d"></script>
+    <script src="erp-core.js?v=20261220e"></script>
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
