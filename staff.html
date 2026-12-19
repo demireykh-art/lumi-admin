@@ -3786,6 +3786,7 @@
                     ? crmDoc.data().emails.map(x=>String(x).toLowerCase()) : [];
                 canCrm=!!e && crmList.includes(e);
             }catch(_){ok=false; isBizAdmin=false; isAdminHigh=false; canDailySales=false; canSns=false; canCrm=false;}
+            if(!_erpSettings) loadErpSettings().catch(()=>{});   // ERP 2-1: 백그라운드 1회 (화면 로딩을 막지 않음)
             const btn=document.getElementById('btnAdminSettings');
             if(btn) btn.style.display=isBizAdmin?'':'none';
             const staffBtn=document.getElementById('topHomeStaffAdminBtn');
@@ -3931,6 +3932,25 @@
         function _findInvByName(name){
             const s=String(name||'').trim();
             return (invItems||[]).find(i=>String(i.name||'').trim()===s)||null;
+        }
+        // ── ERP 설정 (settings/erp, ERP 2-1) — 문서가 없거나 읽기 실패해도 기본값(deductMode:'charting')으로 동작 ──
+        let _erpSettings=null;
+        function _erpSettingsFallback(data){
+            try{ if(window.ErpCore&&typeof ErpCore.normalizeErpSettings==='function') return ErpCore.normalizeErpSettings(data); }catch(_){}
+            return { deductMode:'charting', classes:{
+                high_value:{pct:0,absCount:1,absCostWon:0}, portion:{pct:0.07,absCount:0,absCostWon:0},
+                consumable:{pct:0.15,absCount:0,absCostWon:3000}, general:{pct:0.10,absCount:0,absCostWon:3000} },
+                minLossWon:30000, trend:{weeks:4,absCountMultiplier:2,pctOfTheory:0.05}, hygieneCostPerCase:1000, leadDays:3 };
+        }
+        async function loadErpSettings(force){
+            if(_erpSettings && !force) return _erpSettings;
+            let data=null;
+            try{
+                const doc=await db.collection('settings').doc('erp').get();
+                data=doc.exists?doc.data():null;
+            }catch(e){ console.warn('[ERP] settings/erp 로드 실패 — 기본값 사용:', e?.message||e); data=null; }
+            _erpSettings=_erpSettingsFallback(data);
+            return _erpSettings;
         }
         // ── 장비 마스터 리스트 (settings/chartEquipment) — 시술 마스터 장비 선택용 ──
         let _chartEquipmentList=[];
@@ -20529,10 +20549,16 @@
             // skip: 단가 미기록(newUnitPrice=null), 구매정보 변경 없음
 
             try{
-                await db.collection('inventory').doc(id).update(updateData);
+                // ERP 2-1: 재고 갱신 + 입고 이력 + 원장 tx(type:'receive') 를 한 배치로 — 부분 성공 방지
+                const batch = db.batch();
+                const invRef = db.collection('inventory').doc(id);
+                const histRef = db.collection('receiveHistory').doc();
+                const txRef = db.collection('inventoryTransactions').doc();
+                const now = new Date().toISOString();
+                batch.update(invRef, updateData);
 
                 // 입고 이력 기록 (별도 컬렉션)
-                await db.collection('receiveHistory').add({
+                batch.set(histRef, {
                     itemId: id,
                     itemName: item.name,
                     receiveDate: receiveDate,
@@ -20549,6 +20575,28 @@
                     receivedBy: currentUser?.name || 'staff',
                     createdAt: firebase.firestore.FieldValue.serverTimestamp()
                 });
+
+                // 재고 원장 tx — qty/baseQty 는 부호 포함 base 단위(입고 +), ErpCore.theoretical() 합산 대상
+                batch.set(txRef, {
+                    itemId: id,
+                    itemName: item.name,
+                    type: 'receive',
+                    qty: totalAdd,
+                    baseQty: totalAdd,
+                    unitCost: newUnitPrice ?? Math.round(Number(item.unitPrice)||0),
+                    balanceAfter: newTotal,
+                    locBreakdown: addMap,
+                    vendorId: item.vendorId || null,
+                    vendorName: snapVendorName || '',
+                    receiveDate: receiveDate,
+                    expiryDate: receiveExpiry || null,
+                    staffId: currentUser?.id || '',
+                    staffName: currentUser?.name || currentUser?.id || 'staff',
+                    role: currentUser?.role || '',
+                    createdBy: currentUser?.name || currentUser?.id || 'staff',
+                    createdAt: now
+                });
+                await batch.commit();
 
                 closeModal('receiveItemModal');
                 let _doneMsg = '✅ 입고 완료!\n' + item.name + ' ' + totalAdd + (item.unit||'개') + ' 입고되었습니다.';
@@ -24515,7 +24563,7 @@
     <script src="treat-prep.js?v=20261217d"></script>
     <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="equipment.js?v=20261219a"></script>
-    <script src="erp-core.js?v=20261219b"></script>
+    <script src="erp-core.js?v=20261219c"></script>
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>

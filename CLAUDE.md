@@ -272,3 +272,15 @@
   variancePolicy 는 쓰지 않는다(등급 기본표). 등급·개봉정책은 품목명·분류·별칭 키워드 추정(`KEYWORDS`).
 - 레시피 단위 점검은 `procedures` 문서의 `recipe[]` 를 적용 후 품목 기준 `ErpCore.toBase` 로 확인해 경고만 낸다.
 - 테스트: `node --test test/erp` (`test/erp/admin.test.mjs`).
+
+## 📒 ERP 2-1 원장 통합 쓰기 (2026-12-19)
+
+- 입고(`saveReceiveItem`)는 `inventory` update + `receiveHistory` set + **`inventoryTransactions` set(type:'receive')** 를 한 `db.batch()` 로 commit 한다.
+  tx 필드: `itemId, itemName, type, qty(=baseQty, 부호 포함 base 단위·입고 +), unitCost(이번 lot 단가 ?? 기존 단가 ?? 0), balanceAfter, locBreakdown,
+  vendorId, vendorName, receiveDate, expiryDate, staffId, staffName, role, createdBy, createdAt(ISO 문자열)`.
+- 설정 문서 `settings/erp`: `ErpCore.normalizeErpSettings(data)`(기본값 `ERP_SETTINGS_DEFAULTS` — deductMode 'charting', 등급표 = `DEFAULT_SETTINGS.classes`,
+  minLossWon 30000, trend {4, 2, 0.05}, hygieneCostPerCase 1000, leadDays 3). 통합앱 로더 `loadErpSettings(force)` → 캐시 `_erpSettings`, 실패해도 기본값.
+  운영 문서는 아직 없다(없으면 기본값).
+- 관리자앱 월 업로드 일괄 차감(`revenue.js deductInventoryByRecipes`)은 `_erpDeductMode()` 가 'charting'(문서·필드 없음·읽기 실패 포함)이면
+  재고를 건드리지 않고 `inventoryLogs` 에 `auto_deduct_skipped` 만 남긴다. `deductMode:'legacy'` 일 때만 예전 차감.
+- 테스트: `node --test test/erp` (`settings`·`deduct-guard`·`receive-tx`).

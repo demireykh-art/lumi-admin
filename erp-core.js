@@ -140,6 +140,68 @@
     }
   };
 
+  // ---------- settings/erp 설정 문서 (ERP 2-1) ----------
+  // 허용오차 등급표는 DEFAULT_SETTINGS.classes 를 그대로 쓴다(중복 정의 금지).
+  var ERP_SETTINGS_DEFAULTS = {
+    deductMode: 'charting',
+    classes: DEFAULT_SETTINGS.classes,
+    minLossWon: 30000,
+    trend: { weeks: 4, absCountMultiplier: 2, pctOfTheory: 0.05 },
+    hygieneCostPerCase: 1000,
+    leadDays: 3
+  };
+
+  function cloneJson(v) {
+    if (v == null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(cloneJson);
+    var o = {};
+    for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = cloneJson(v[k]);
+    return o;
+  }
+  function isPlainObj(v) { return v != null && typeof v === 'object' && !Array.isArray(v); }
+
+  // null/빈 객체도 받아서 기본값으로 채운 새 객체를 돌려준다(입력 불변). 모르는 필드는 그대로 둔다.
+  function normalizeErpSettings(data) {
+    var src = isPlainObj(data) ? cloneJson(data) : {};
+    var out = src;
+    var mode = src.deductMode;
+    out.deductMode = (typeof mode === 'string' && mode.trim() !== '') ? mode.trim() : ERP_SETTINGS_DEFAULTS.deductMode;
+    var givenClasses = isPlainObj(src.classes) ? src.classes : {};
+    var classes = {};
+    for (var gk in givenClasses) if (Object.prototype.hasOwnProperty.call(givenClasses, gk)) classes[gk] = givenClasses[gk];
+    var defC = ERP_SETTINGS_DEFAULTS.classes;
+    for (var ck in defC) {
+      if (!Object.prototype.hasOwnProperty.call(defC, ck)) continue;
+      var g = isPlainObj(givenClasses[ck]) ? givenClasses[ck] : {};
+      var merged = {};
+      for (var gf in g) if (Object.prototype.hasOwnProperty.call(g, gf)) merged[gf] = g[gf];
+      ['pct', 'absCount', 'absCostWon'].forEach(function (f) {
+        merged[f] = (g[f] != null && g[f] !== '' && isFinite(Number(g[f]))) ? Number(g[f]) : defC[ck][f];
+      });
+      classes[ck] = merged;
+    }
+    out.classes = classes;
+    ['minLossWon', 'hygieneCostPerCase', 'leadDays'].forEach(function (f) {
+      out[f] = (src[f] != null && src[f] !== '' && isFinite(Number(src[f]))) ? Number(src[f]) : ERP_SETTINGS_DEFAULTS[f];
+    });
+    var gt = isPlainObj(src.trend) ? src.trend : {};
+    var trend = {};
+    for (var tk in gt) if (Object.prototype.hasOwnProperty.call(gt, tk)) trend[tk] = gt[tk];
+    var defT = ERP_SETTINGS_DEFAULTS.trend;
+    for (var tf in defT) {
+      trend[tf] = (gt[tf] != null && gt[tf] !== '' && isFinite(Number(gt[tf]))) ? Number(gt[tf]) : defT[tf];
+    }
+    out.trend = trend;
+    return out;
+  }
+
+  // deductMode 가 없으면 charting 으로 본다 → 월 업로드 일괄 차감(legacy)은 명시적으로 켰을 때만.
+  function isLegacyAutoDeduct(settings) {
+    var m = settings && typeof settings.deductMode === 'string' && settings.deductMode.trim() !== ''
+      ? settings.deductMode.trim() : 'charting';
+    return m !== 'charting';
+  }
+
   function classSetting(cls, settings) {
     var def = DEFAULT_SETTINGS.classes[cls] || DEFAULT_SETTINGS.classes.general;
     var given = settings && settings.classes && settings.classes[cls];
@@ -406,6 +468,9 @@
 
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    ERP_SETTINGS_DEFAULTS: ERP_SETTINGS_DEFAULTS,
+    normalizeErpSettings: normalizeErpSettings,
+    isLegacyAutoDeduct: isLegacyAutoDeduct,
     normalizeUnit: normalizeUnit,
     baseUnitOf: baseUnitOf,
     contentOf: contentOf,

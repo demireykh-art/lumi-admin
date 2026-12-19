@@ -514,6 +514,19 @@ async function deleteRevenue(ym){
 }
 
 // ===== 매출 기반 재고 자동 차감 =====
+// ERP 2-1: settings/erp.deductMode — 'charting'(기본)이면 차팅 완료 시점에 차감하므로 월 업로드 일괄 차감은 건너뛴다.
+//  문서·필드가 없거나 읽기 실패하면 'charting'(이중 차감을 막는 쪽). erp-core.js 는 관리자앱에 없으므로 직접 읽는다.
+async function _erpDeductMode(){
+    try{
+        const doc=await db.collection('settings').doc('erp').get();
+        const m=doc&&doc.exists?(doc.data()||{}).deductMode:null;
+        return (typeof m==='string'&&m.trim())?m.trim():'charting';
+    }catch(e){
+        console.warn('[ERP] settings/erp 읽기 실패 — charting 으로 간주:',e&&e.message||e);
+        return 'charting';
+    }
+}
+
 async function deductInventoryByRecipes(ym, treatmentCounts){
     const result={matched:0, deducted:0, unmatched:[]};
     if(!recipes.length||!inventoryItems.length)return result;
@@ -546,7 +559,25 @@ async function deductInventoryByRecipes(ym, treatmentCounts){
         }
     }
     
-    // Firebase에 차감 반영
+    // ERP 2-1 가드: charting 모드면 재고는 건드리지 않고 로그만 남긴다
+    const mode=await _erpDeductMode();
+    if(mode==='charting'){
+        try{
+            await db.collection('inventoryLogs').add({
+                type:'auto_deduct_skipped',
+                reason:'deductMode=charting',
+                yearMonth:ym,
+                deductions:deductions,
+                matchedRecipes:result.matched,
+                unmatchedTreatments:result.unmatched,
+                treatmentCounts:treatmentCounts,
+                createdAt:new Date().toISOString()
+            });
+        }catch(e){ console.warn('[ERP] auto_deduct_skipped 로그 실패:',e&&e.message||e); }
+        return {matched:result.matched, deducted:0, skipped:true, mode:'charting', unmatched:result.unmatched};
+    }
+
+    // Firebase에 차감 반영 (legacy)
     const batch=db.batch();
     for(const[itemId, totalDeduct] of Object.entries(deductions)){
         const item=inventoryItems.find(i=>i.id===itemId);
