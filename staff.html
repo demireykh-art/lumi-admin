@@ -14741,7 +14741,9 @@
             return _procRecipeOf(procId).map(r=>({
                 itemId: r.itemId||'', itemName: r.itemName||'',
                 plannedQty: Number(r.qty)||0, actualQty: Number(r.qty)||0,
-                unit: r.unit||'', memo: r.memo||''
+                unit: r.unit||'', memo: r.memo||'',
+                // ERP 2-3: 시술 마스터 baseQty(재고 base 단위) — 없거나 환산 불가면 null → 차감 때 toBase
+                plannedBase: (r.baseQty!=null && r.baseQty!=='' && isFinite(Number(r.baseQty))) ? Number(r.baseQty) : null
             }));
         }
         // 확정 오더 ↔ 준비 카드 동기화 (orderId 링크). 대기중 카드만 레시피 갱신, 나머지는 보존.
@@ -14782,6 +14784,7 @@
         function chartingPrepUpdateQty(cardId, idx, val){
             const pc=_findPrepCard(cardId); if(!pc||!pc.recipeSnapshot[idx]) return;
             pc.recipeSnapshot[idx].actualQty=Number(String(val).replace(/[^\d.]/g,''))||0;
+            delete pc.recipeSnapshot[idx].actualBase; // 실사용 수량이 바뀌면 base 는 차감 때 다시 환산
         }
         function chartingPrepSetAnesthesia(cardId, val){
             const pc=_findPrepCard(cardId); if(pc) pc.anesthesia=val;
@@ -14817,8 +14820,10 @@
             return {ok:true, total, breakdown};
         }
         function _sumLoc(locations){ return Object.values(locations||{}).reduce((s,q)=>s+(Number(q)||0),0); }
-        // 준비 완료 + 재고 차감
-        async function chartingPrepComplete(cardId){
+        // 준비 완료 + 재고 차감 — ERP 2-3: v2 엔진으로 교체. 이상 시 아래 한 줄을 chartingPrepCompleteV1 로 바꾸면 롤백.
+        function chartingPrepComplete(cardId){ return chartingPrepCompleteV2(cardId); }
+        // (예전) v1 — recipeSnapshot.actualQty 를 단위 환산 없이 1:1 로 locations 차감. 롤백용으로 남겨 둔다.
+        async function chartingPrepCompleteV1(cardId){
             const draft=_chartingDraft;
             const card=(draft?.staffSection?.prepCards||[]).find(c=>c.cardId===cardId);
             if(!card) return;
@@ -14901,7 +14906,162 @@
             applied.forEach(a=>{ const it=invItems.find(i=>i.id===a.itemId); if(it){ it.locations=a.newLoc; it.currentStock=a.newTotal; } });
             chartingSetTab('staff'); _chartToast('준비 완료 · 재고 차감됨');
         }
-        // 준비 완료 되돌리기 + 차감 재고 복구 (refund)
+        // ── ERP 2-3: 차감 엔진 v2 (ErpCore.buildDeductionPlanV2 / buildRefundPlanV2) ──
+        // Firestore 는 undefined 값을 거부한다 → 계획 객체를 쓰기 전에 평탄화(JSON 왕복, 값은 모두 숫자·문자열·배열·객체)
+        function _erpPlain(o){ return JSON.parse(JSON.stringify(o)); }
+        // 중요한 확인창: 화면 안 창(_uiConfirm) 우선 — iOS '대화상자 차단' 시 confirm() 이 조용히 false 가 되는 문제
+        async function _prepAsk(msg){
+            if(typeof _uiConfirm==='function'){ try{ return !!(await _uiConfirm(msg)); }catch(_){} }
+            return confirm(msg);
+        }
+        // procedure_use tx 들을 순서대로 buildRefundPlanV2 에 넣어 품목별로 누적 (순수 계산, DB 없음)
+        //  txList: [{id, ...tx}] (procedure_use 만), dataById: {itemId: inventory 문서 데이터 — 없으면 건너뜀}
+        //  → { items:{itemId:{locations,currentStock,openUnits,writeOpen}}, refunds:[refund tx 본문] }
+        function _erpPlanRefunds(txList, dataById, now){
+            const items={}; const refunds=[];
+            (txList||[]).forEach(tx=>{
+                if(!tx || tx.type!=='procedure_use' || !tx.itemId) return;
+                const data=dataById[tx.itemId]; if(!data) return; // 재고 문서가 지워졌으면 건너뜀(예전과 같음)
+                const st=items[tx.itemId]||(items[tx.itemId]={
+                    locations:{...(data.locations||{})},
+                    openUnits:Array.isArray(data.openUnits)?data.openUnits.slice():[],
+                    writeOpen:Array.isArray(data.openUnits), currentStock:_sumLoc(data.locations)
+                });
+                const plan=ErpCore.buildRefundPlanV2({...data, locations:st.locations, openUnits:st.openUnits}, tx, now);
+                if(!(plan.refundBase>0)) return;
+                st.locations=plan.locationsAfter; st.openUnits=plan.openUnits;
+                if(plan.toOpen.length) st.writeOpen=true;
+                st.currentStock=_sumLoc(st.locations);
+                const r={ itemId:tx.itemId, itemName:data.name||tx.itemName||'', type:'refund',
+                    qty:plan.refundBase, baseQty:plan.refundBase, balanceAfter:st.currentStock,
+                    locBreakdown:plan.toSealed, refundMode:plan.mode,
+                    unitCost:Number(tx.unitCost)||0, refundedFrom:tx.id||'',
+                    procId:tx.procId||'', cardId:tx.cardId||'', orderId:tx.orderId||'' };
+                if(Object.keys(plan.openBreakdown||{}).length) r.openBreakdown=plan.openBreakdown;
+                refunds.push(r);
+            });
+            return {items, refunds};
+        }
+        // 준비 완료 + 재고 차감 (v2): base 단위 환산 → 개봉 잔량 선소진 → sealed 차감 → open/dispose 원장 tx
+        async function chartingPrepCompleteV2(cardId){
+            const draft=_chartingDraft;
+            const card=(draft?.staffSection?.prepCards||[]).find(c=>c.cardId===cardId);
+            if(!card) return;
+            if((card.deductionTxIds||[]).length){ card.status='prepared'; chartingSetTab('staff'); return; } // 이미 차감됨
+            if(!_chartingCurrent){ alert('재고 차감 전에 먼저 💾 저장하세요.'); return; }
+            if(!window.ErpCore||typeof ErpCore.buildDeductionPlanV2!=='function'||typeof ErpCore.aggregatePrepNeeds!=='function'){
+                alert('erp-core.js 를 불러오지 못했습니다. 새로고침 해주세요.'); return;
+            }
+            const now=new Date().toISOString();
+            const by=currentUser?.name||currentUser?.id||'staff';
+            const r4=ErpCore.round4;
+            // 차감 대상 행: 품목 연결 + 수량 > 0 (actualBase → actualQty → plannedQty)
+            const rows=(card.recipeSnapshot||[]).filter(r=>{
+                if(!r||!r.itemId) return false;
+                const q=(r.actualBase!=null&&r.actualBase!=='')?Number(r.actualBase):Number(r.actualQty??r.plannedQty);
+                return q>0;
+            });
+            const itemIds=[...new Set(rows.map(r=>r.itemId))];
+            const visitRef=db.collection('visits').doc(_chartingCurrent);
+            let skipDeduction=false;
+            const applied=[]; const txIds=[]; let snapMeta={plannedBaseSnapshot:{}, actualRecorded:false};
+            try{
+                await db.runTransaction(async t=>{
+                    applied.length=0; txIds.length=0; // 트랜잭션 재시도 대비
+                    // ── 읽기 (모든 read 를 write 보다 먼저) ──
+                    const vdoc=await t.get(visitRef);
+                    const vdata=vdoc.exists?(vdoc.data()||{}):{};
+                    const fcard=(vdata.staffSection?.prepCards||[]).find(c=>c.cardId===cardId);
+                    if(fcard && (fcard.deductionTxIds||[]).length) throw new Error('ALREADY');
+                    const invRefs=itemIds.map(id=>db.collection('inventory').doc(id));
+                    const invDocs=[]; for(const r of invRefs) invDocs.push(await t.get(r));
+                    const dataById={};
+                    itemIds.forEach((id,i)=>{
+                        if(!invDocs[i].exists){ const r=rows.find(x=>x.itemId===id); throw new Error('NOITEM:'+(r?.itemName||id)); }
+                        dataById[id]=invDocs[i].data()||{};
+                    });
+                    // ── 단위 환산 & 계획 ──
+                    const agg=ErpCore.aggregatePrepNeeds(rows, dataById);
+                    if(agg.unitErrors.length) throw new Error('UNIT:'+agg.unitErrors.map(ErpCore.unitErrorMessage).join('\n'));
+                    snapMeta={plannedBaseSnapshot:agg.plannedBaseSnapshot, actualRecorded:agg.actualRecorded};
+                    const plans=agg.needs.map(n=>{
+                        const data=dataById[n.itemId];
+                        const plan=ErpCore.buildDeductionPlanV2({id:n.itemId, ...data}, n.needBase, now);
+                        if(!plan.ok){
+                            throw new Error('SHORT:'+JSON.stringify({ name:data.name||n.itemName,
+                                have:r4((plan.usableOpenBase||0)+(plan.sealedTotalBase||0)), need:n.needBase, unit:plan.baseUnit||'' }));
+                        }
+                        return {n, data, plan, ref:db.collection('inventory').doc(n.itemId)};
+                    });
+                    // ── 쓰기 ──
+                    const base={ visitId:_chartingCurrent, procId:card.procId||'', cardId, orderId:card.orderId||'',
+                        staffId:currentUser?.id||'', staffName:by, role:currentUser?.role||'', createdBy:by, createdAt:now };
+                    plans.forEach(({n,data,plan,ref})=>{
+                        const newLoc={...(data.locations||{})};
+                        Object.entries(plan.fromSealed||{}).forEach(([loc,q])=>{ newLoc[loc]=r4((Number(newLoc[loc])||0)-q); });
+                        const newTotal=_sumLoc(newLoc);
+                        const upd={locations:newLoc, currentStock:newTotal, updatedAt:now};
+                        const writeOpen=plan.policy!=='none'||Array.isArray(data.openUnits);
+                        if(writeOpen) upd.openUnits=_erpPlain(plan.openUnits||[]);
+                        t.update(ref, upd);
+                        const itemBase={...base, itemId:n.itemId, itemName:data.name||n.itemName||''};
+                        const useRef=db.collection('inventoryTransactions').doc();
+                        txIds.push(useRef.id);
+                        t.set(useRef, _erpPlain({ ...itemBase, type:'procedure_use',
+                            qty:-n.needBase, baseQty:-n.needBase, usageQty:plan.usageQty, usageUnit:plan.usageUnit,
+                            unitCost:plan.unitCost, costWon:plan.costWon, balanceAfter:newTotal,
+                            locBreakdown:plan.locBreakdown||{}, openBreakdown:plan.openBreakdown||{},
+                            plannedBase:n.plannedBase, reason:n.actualInput?'actual_at_prep':'planned' }));
+                        (plan.openTx||[]).forEach(o=>{
+                            const r=db.collection('inventoryTransactions').doc(); txIds.push(r.id);
+                            t.set(r, _erpPlain({ ...itemBase, ...o, type:'open', qty:0, balanceAfter:newTotal, useTxId:useRef.id }));
+                        });
+                        (plan.disposeTx||[]).forEach(d=>{
+                            const r=db.collection('inventoryTransactions').doc(); txIds.push(r.id);
+                            t.set(r, _erpPlain({ ...itemBase, ...d, type:'dispose', reason:'residual_single_use',
+                                qty:-d.qtyBase, baseQty:-d.qtyBase, balanceAfter:newTotal, useTxId:useRef.id }));
+                        });
+                        applied.push({itemId:n.itemId, newLoc, newTotal, openUnits:writeOpen?upd.openUnits:undefined});
+                    });
+                    const newCards=(draft.staffSection.prepCards||[]).map(c=> c.cardId===cardId
+                        ? {...c, status:'prepared', preparedBy:by, preparedAt:now, deductionTxIds:txIds.slice(), deductionSkipped:false,
+                           plannedBaseSnapshot:snapMeta.plannedBaseSnapshot, actualRecorded:snapMeta.actualRecorded} : c);
+                    const st=_chartComputeStatus({...draft, staffSection:{...draft.staffSection, prepCards:newCards}});
+                    t.update(visitRef, {'staffSection.prepCards':newCards, status:st, updatedAt:now, updatedBy:by});
+                });
+            }catch(e){
+                const m=String(e?.message||e);
+                if(m==='ALREADY'){ card.status='prepared'; chartingSetTab('staff'); return; }
+                let ask='';
+                if(m.startsWith('SHORT:')){
+                    let x={}; try{ x=JSON.parse(m.slice(6)); }catch(_){}
+                    ask=`재고 부족: ${x.name||''} (보유 ${x.have??'?'}${x.unit||''} / 필요 ${x.need??'?'}${x.unit||''})`;
+                }else if(m.startsWith('NOITEM:')){
+                    ask=`재고 항목을 찾을 수 없습니다: ${m.slice(7)}`;
+                }else if(m.startsWith('UNIT:')){
+                    ask=m.slice(5);
+                }else{ alert('재고 차감 실패: '+m); return; }
+                if(await _prepAsk(ask+'\n재고 차감 없이 준비 완료로 표시할까요?')) skipDeduction=true;
+                else return;
+            }
+            if(skipDeduction){
+                // 차감 없이 상태만 (별도 저장 write) — 예전과 같음
+                card.status='prepared'; card.preparedBy=by; card.preparedAt=now; card.deductionSkipped=true; card.deductionTxIds=[];
+                try{
+                    const newCards=draft.staffSection.prepCards;
+                    const st=_chartComputeStatus(draft);
+                    await visitRef.update({'staffSection.prepCards':newCards, status:st, updatedAt:now, updatedBy:by});
+                }catch(e){ alert('상태 저장 실패: '+(e?.message||e)); }
+                chartingSetTab('staff'); _chartToast('준비 완료 (재고 미차감)');
+                return;
+            }
+            // 성공: 메모리·재고 캐시 반영
+            card.status='prepared'; card.preparedBy=by; card.preparedAt=now; card.deductionTxIds=txIds.slice(); card.deductionSkipped=false;
+            card.plannedBaseSnapshot=snapMeta.plannedBaseSnapshot; card.actualRecorded=snapMeta.actualRecorded;
+            applied.forEach(a=>{ const it=invItems.find(i=>i.id===a.itemId); if(it){ it.locations=a.newLoc; it.currentStock=a.newTotal; if(a.openUnits) it.openUnits=a.openUnits; } });
+            chartingSetTab('staff'); _chartToast('준비 완료 · 재고 차감됨');
+        }
+        // 준비 완료 되돌리기 + 차감 재고 복구 (refund) — ERP 2-3: openUnits 복원(buildRefundPlanV2)
         async function chartingPrepRevert(cardId){
             const draft=_chartingDraft;
             const card=(draft?.staffSection?.prepCards||[]).find(c=>c.cardId===cardId);
@@ -14915,38 +15075,34 @@
                 if(_chartingCurrent){ try{ await db.collection('visits').doc(_chartingCurrent).update({'staffSection.prepCards':draft.staffSection.prepCards, status:_chartComputeStatus(draft), updatedAt:now, updatedBy:by}); }catch(_){} }
                 chartingSetTab('staff'); return;
             }
-            if(!confirm('준비 완료를 되돌리고 차감된 재고를 복구합니다. 계속하시겠습니까?')) return;
+            if(!window.ErpCore||typeof ErpCore.buildRefundPlanV2!=='function'){ alert('erp-core.js 를 불러오지 못했습니다. 새로고침 해주세요.'); return; }
+            if(!(await _prepAsk('준비 완료를 되돌리고 차감된 재고를 복구합니다. 계속하시겠습니까?'))) return;
             const visitRef=db.collection('visits').doc(_chartingCurrent);
             const applied=[];
             try{
                 await db.runTransaction(async t=>{
+                    applied.length=0;
                     // ── 읽기 ──
                     await t.get(visitRef);
-                    const txRefs=txIds.map(id=>db.collection('inventoryTransactions').doc(id));
-                    const txDocs=[]; for(const r of txRefs) txDocs.push(await t.get(r));
-                    // itemId 별 복구량 집계
-                    const restore={}; // itemId → {loc: amt}
-                    const names={};
-                    txDocs.forEach(d=>{ if(!d.exists) return; const x=d.data()||{};
-                        if(x.type!=='procedure_use') return; names[x.itemId]=x.itemName||'';
-                        restore[x.itemId]=restore[x.itemId]||{};
-                        Object.entries(x.locBreakdown||{}).forEach(([loc,q])=>{ restore[x.itemId][loc]=(restore[x.itemId][loc]||0)+Number(q); });
+                    const txDocs=[]; for(const id of txIds) txDocs.push(await t.get(db.collection('inventoryTransactions').doc(id)));
+                    // open(qty 0)·dispose tx 는 환원 대상 아님 — 예외 없이 건너뜀
+                    const useTx=txDocs.map((d,i)=>d.exists?{...(d.data()||{}), id:txIds[i]}:null)
+                        .filter(x=>x && x.type==='procedure_use' && x.itemId);
+                    const ids=[...new Set(useTx.map(x=>x.itemId))];
+                    const invRefs={}; const dataById={};
+                    for(const id of ids){ invRefs[id]=db.collection('inventory').doc(id); const d=await t.get(invRefs[id]); if(d.exists) dataById[id]=d.data()||{}; }
+                    // ── 계획 & 쓰기 ──
+                    const rp=_erpPlanRefunds(useTx, dataById, now);
+                    Object.entries(rp.items).forEach(([id,st])=>{
+                        const upd={locations:st.locations, currentStock:st.currentStock, updatedAt:now};
+                        if(st.writeOpen) upd.openUnits=_erpPlain(st.openUnits);
+                        t.update(invRefs[id], upd);
+                        applied.push({itemId:id, newLoc:st.locations, newTotal:st.currentStock, openUnits:upd.openUnits});
                     });
-                    const ids=Object.keys(restore);
-                    const invRefs={}; const invDocs={};
-                    for(const id of ids){ invRefs[id]=db.collection('inventory').doc(id); invDocs[id]=await t.get(invRefs[id]); }
-                    // ── 쓰기 ──
-                    ids.forEach(id=>{
-                        const doc=invDocs[id]; if(!doc.exists) return;
-                        const data=doc.data()||{}; const newLoc={...(data.locations||{})};
-                        let add=0; Object.entries(restore[id]).forEach(([loc,amt])=>{ newLoc[loc]=(Number(newLoc[loc])||0)+amt; add+=amt; });
-                        const newTotal=_sumLoc(newLoc);
-                        t.update(invRefs[id],{locations:newLoc, currentStock:newTotal, updatedAt:now});
-                        const rref=db.collection('inventoryTransactions').doc();
-                        t.set(rref,{ itemId:id, itemName:data.name||names[id]||'', type:'refund', qty:add, balanceAfter:newTotal,
-                            locBreakdown:restore[id], visitId:_chartingCurrent, procId:card.procId||'', cardId,
-                            refundedFrom:txIds.join(','), createdBy:by, createdAt:now });
-                        applied.push({itemId:id, newLoc, newTotal});
+                    rp.refunds.forEach(r=>{
+                        t.set(db.collection('inventoryTransactions').doc(), _erpPlain({ ...r, visitId:_chartingCurrent,
+                            procId:r.procId||card.procId||'', cardId, refundReason:'prep_revert',
+                            staffId:currentUser?.id||'', staffName:by, role:currentUser?.role||'', createdBy:by, createdAt:now }));
                     });
                     const newCards=(draft.staffSection.prepCards||[]).map(c=> c.cardId===cardId
                         ? {...c, status:'waiting', deductionTxIds:[], deductionSkipped:false, preparedBy:'', preparedAt:'', doneBy:'', doneAt:''} : c);
@@ -14956,34 +15112,39 @@
             }catch(e){ alert('재고 복구 실패: '+(e?.message||e)); return; }
             // 성공 반영
             card.status='waiting'; card.deductionTxIds=[]; card.preparedBy=''; card.preparedAt=''; card.doneBy=''; card.doneAt='';
-            applied.forEach(a=>{ const it=invItems.find(i=>i.id===a.itemId); if(it){ it.locations=a.newLoc; it.currentStock=a.newTotal; } });
+            applied.forEach(a=>{ const it=invItems.find(i=>i.id===a.itemId); if(it){ it.locations=a.newLoc; it.currentStock=a.newTotal; if(a.openUnits) it.openUnits=a.openUnits; } });
             chartingSetTab('staff'); _chartToast('되돌림 · 재고 복구됨');
         }
-        // 방문 삭제 시 남은 차감 전량 복구 (transaction)
+        // 방문 삭제 시 남은 차감 전량 복구 (transaction) — ERP 2-3: openUnits 복원 포함, tx 마다 refund 1건
         async function _refundVisitDeductions(visitId, prepCards){
             const cards=(prepCards||[]).filter(c=>(c.deductionTxIds||[]).length);
             if(!cards.length) return;
+            if(!window.ErpCore||typeof ErpCore.buildRefundPlanV2!=='function') throw new Error('erp-core.js 미로드');
             const now=new Date().toISOString();
             const by=currentUser?.name||currentUser?.id||'staff';
             const allTxIds=[]; cards.forEach(c=>c.deductionTxIds.forEach(id=>allTxIds.push({id, procId:c.procId||'', cardId:c.cardId})));
+            const applied=[];
             await db.runTransaction(async t=>{
+                applied.length=0;
                 const txDocs=[]; for(const x of allTxIds){ txDocs.push({meta:x, doc:await t.get(db.collection('inventoryTransactions').doc(x.id))}); }
-                const restore={}; const names={};
-                txDocs.forEach(({doc})=>{ if(!doc.exists) return; const d=doc.data()||{}; if(d.type!=='procedure_use') return;
-                    names[d.itemId]=d.itemName||''; restore[d.itemId]=restore[d.itemId]||{};
-                    Object.entries(d.locBreakdown||{}).forEach(([loc,q])=>{ restore[d.itemId][loc]=(restore[d.itemId][loc]||0)+Number(q); });
+                const useTx=txDocs.filter(({doc})=>doc.exists)
+                    .map(({meta,doc})=>({procId:meta.procId, cardId:meta.cardId, ...(doc.data()||{}), id:meta.id}))
+                    .filter(x=>x.type==='procedure_use' && x.itemId);
+                const ids=[...new Set(useTx.map(x=>x.itemId))]; const invRefs={}; const dataById={};
+                for(const id of ids){ invRefs[id]=db.collection('inventory').doc(id); const d=await t.get(invRefs[id]); if(d.exists) dataById[id]=d.data()||{}; }
+                const rp=_erpPlanRefunds(useTx, dataById, now);
+                Object.entries(rp.items).forEach(([id,st])=>{
+                    const upd={locations:st.locations, currentStock:st.currentStock, updatedAt:now};
+                    if(st.writeOpen) upd.openUnits=_erpPlain(st.openUnits);
+                    t.update(invRefs[id], upd);
+                    applied.push({itemId:id, newLoc:st.locations, newTotal:st.currentStock, openUnits:upd.openUnits});
                 });
-                const ids=Object.keys(restore); const invRefs={}; const invDocs={};
-                for(const id of ids){ invRefs[id]=db.collection('inventory').doc(id); invDocs[id]=await t.get(invRefs[id]); }
-                ids.forEach(id=>{ const doc=invDocs[id]; if(!doc.exists) return; const data=doc.data()||{}; const newLoc={...(data.locations||{})};
-                    let add=0; Object.entries(restore[id]).forEach(([loc,amt])=>{ newLoc[loc]=(Number(newLoc[loc])||0)+amt; add+=amt; });
-                    const newTotal=_sumLoc(newLoc);
-                    t.update(invRefs[id],{locations:newLoc, currentStock:newTotal, updatedAt:now});
-                    const rref=db.collection('inventoryTransactions').doc();
-                    t.set(rref,{ itemId:id, itemName:data.name||names[id]||'', type:'refund', qty:add, balanceAfter:newTotal,
-                        locBreakdown:restore[id], visitId, procId:'', cardId:'', refundedFrom:'(visit-delete)', createdBy:by, createdAt:now });
+                rp.refunds.forEach(r=>{
+                    t.set(db.collection('inventoryTransactions').doc(), _erpPlain({ ...r, visitId, refundReason:'visit_delete',
+                        staffId:currentUser?.id||'', staffName:by, role:currentUser?.role||'', createdBy:by, createdAt:now }));
                 });
             });
+            applied.forEach(a=>{ const it=(typeof invItems!=='undefined'?invItems:[]).find(i=>i.id===a.itemId); if(it){ it.locations=a.newLoc; it.currentStock=a.newTotal; if(a.openUnits) it.openUnits=a.openUnits; } });
         }
 
         // 방문 상태 자동 계산 (기존 상태보다 낮추지 않음)
@@ -24563,7 +24724,7 @@
     <script src="treat-prep.js?v=20261217d"></script>
     <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="equipment.js?v=20261219a"></script>
-    <script src="erp-core.js?v=20261219c"></script>
+    <script src="erp-core.js?v=20261220a"></script>
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>

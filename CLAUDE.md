@@ -260,7 +260,7 @@
   + 모달 상단 `#procMasterMismatchBox`(`ErpCore.recipeMismatches`, 활성 시술 전체) + 시술 줄 `⚠ N`.
 - 레시피 행 새 필드: `optional`(선택 사용) · `variancePct`(허용 변동 %) · `baseQty`(저장 시 `toBase` 결과, 환산 불가·품목 없음이면 null).
   시술 문서 새 필드 `doctorInvolved`(👨‍⚕️ 원장 개입, 없으면 true). 기존 행은 false·0·true 로 읽는다.
-- ⚠️ 차감 엔진(`chartingPrepComplete`·`_makeRecipeSnapshot`)은 아직 이 필드를 쓰지 않는다(다음 단계).
+- 차감 엔진은 ERP 2-3 부터 `baseQty` 를 준비카드 `recipeSnapshot[].plannedBase` 로 받아 쓴다. `optional`·`variancePct`·`doctorInvolved` 는 아직 안 쓴다.
 - 테스트: `node --test test/erp` (`test/erp/recipe.test.mjs`).
 
 ## 🧪 ERP 품목 메타 정리 도구 (2026-12-19 ERP 1-2)
@@ -294,4 +294,21 @@
 - 정책: reuse = 정수 개는 그대로 sealed 차감, 끝자리만 1개 개봉(openValidHours, 기본 24h) / single_use = 개봉 1개의 남은 함량 즉시 dispose, openUnit `disposed` /
   none = base 그리디(재고 많은 장소 우선). 만료(expiresAt<=now) openUnit 은 안 쓴다. 부족하면 `ok:false`+`shortageBase`, 부분 계획 없음.
 - 환원: reuse 품목의 active·미만료 openUnit(원 tx openBreakdown 먼저 → 최근 개봉 순, 함량 상한)에 먼저, 나머지는 tx.locBreakdown 역순 → 기본 장소(`defaultLocation`).
-- ⚠️ 실제 차감 경로(staff.html·revenue.js) 교체는 2-3, 개봉 잔량 UI 는 2-4·2-5. 테스트: `test/erp/deduct-v2.test.mjs`.
+- 통합앱 차감 경로는 2-3 에서 교체(아래). 개봉 잔량·폐기 UI 는 2-4, 실사용 차액(chartingPrepAdjust)은 2-5. 테스트: `test/erp/deduct-v2.test.mjs`.
+
+## 🩺 ERP 2-3 차팅 준비완료 v2 차감 · 되돌리기 openUnits 복원 (2026-12-20)
+
+- `chartingPrepComplete(cardId)` 는 **`chartingPrepCompleteV2` 를 부르는 한 줄 래퍼**다. 이상 시 그 줄을 `chartingPrepCompleteV1`(예전 1:1 차감, 남겨 둠)로 바꾸면 롤백.
+- 필요량(base): `ErpCore.aggregatePrepNeeds(recipeSnapshot, itemsById)` — 행마다 `actualBase` → 실사용 입력(actualQty≠plannedQty)이면 `toBase(actualQty)`
+  → `plannedBase`(시술 마스터 baseQty, `_makeRecipeSnapshot` 이 채움) → `toBase`. 같은 itemId 합산. 환산 불가는 **1:1 로 바꾸지 않고**
+  `UNIT:` 오류(`ErpCore.unitErrorMessage`) → "재고 차감 없이 준비 완료로 표시할까요?"(SHORT·NOITEM 과 같은 deductionSkipped 흐름). 확인창은 `_prepAsk`(=`_uiConfirm` 우선).
+- 트랜잭션: read(visit → inventory) → `buildDeductionPlanV2` (하나라도 ok:false 면 전체 중단, 부분 쓰기 없음) → write
+  inventory `{locations, currentStock=_sumLoc, openUnits(정책 있거나 기존 필드 있을 때만), updatedAt}` +
+  `inventoryTransactions`: `procedure_use`(qty·baseQty 음수 base, usageQty/Unit, unitCost, costWon, balanceAfter, locBreakdown, openBreakdown,
+  plannedBase, reason 'planned'|'actual_at_prep', visitId/procId/cardId/orderId, staffId/staffName/role, createdBy/At) +
+  `plan.openTx[]` → type `open`(qty 0, action open|close, useTxId) + `plan.disposeTx[]` → type `dispose`(reason residual_single_use, qtyBase, qty 음수, unitCost).
+  카드에 `deductionTxIds`(모든 tx id)·`plannedBaseSnapshot{itemId:base}`·`actualRecorded`. 쓰기 전 `_erpPlain`(undefined 제거).
+- 되돌리기(`chartingPrepRevert`)·방문 삭제(`_refundVisitDeductions`): `procedure_use` tx 마다 `buildRefundPlanV2` 를 품목별로 누적(`_erpPlanRefunds`) →
+  openUnits·locations 복원, **원본 tx 1건당 refund tx 1건**(qty 양수, balanceAfter, locBreakdown=toSealed, openBreakdown, refundedFrom=원본 tx id, refundReason prep_revert|visit_delete).
+  open·dispose tx 는 예외 없이 건너뜀(폐기분은 환원하지 않음). 개봉 잔량이 함량만큼 꽉 차도 openUnit 은 active 로 남는다(정리 UI 는 2-4).
+- 테스트: `node --test test/erp` (`test/erp/prep-v2.test.mjs` — 가짜 트랜잭션: 소분·잔량 선소진·SHORT 무쓰기·단위 불일치·dispose·refund·방문 삭제).

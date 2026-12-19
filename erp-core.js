@@ -652,6 +652,64 @@
     return plan;
   }
 
+  // ---------- 3-4) 준비카드 recipeSnapshot → 품목별 필요량(base) (ERP 2-3) ----------
+  // 행 우선순위: actualBase(숫자) → 실사용 입력(actualQty ≠ plannedQty)이면 toBase(actualQty)
+  //            → plannedBase(숫자, 시술 마스터 baseQty) → toBase(actualQty ?? plannedQty).
+  // 환산 불가(null)는 1:1 로 바꾸지 않고 오류로 돌려준다.
+  function isNum(v) { return v !== null && v !== undefined && v !== '' && isFinite(Number(v)); }
+  function prepRowNeedBase(row, item) {
+    row = row || {};
+    var planned = isNum(row.plannedQty) ? Number(row.plannedQty) : null;
+    var actual = isNum(row.actualQty) ? Number(row.actualQty) : planned;
+    var actualInput = actual !== null && planned !== null ? Math.abs(actual - planned) > EPS : false;
+    if (isNum(row.actualBase)) return { needBase: r4(Number(row.actualBase)), actualInput: true, source: 'actualBase' };
+    if (actualInput) return { needBase: toBase(item, actual, row.unit), actualInput: true, source: 'actualQty' };
+    if (isNum(row.plannedBase)) return { needBase: r4(Number(row.plannedBase)), actualInput: false, source: 'plannedBase' };
+    return { needBase: toBase(item, actual, row.unit), actualInput: false, source: 'toBase' };
+  }
+  // rows: recipeSnapshot, itemsById: { itemId: inventory 문서 데이터 }
+  // → { needs:[{itemId,itemName,needBase,plannedBase,actualInput}], unitErrors:[...], plannedBaseSnapshot:{itemId:base} }
+  function aggregatePrepNeeds(rows, itemsById) {
+    itemsById = itemsById || {};
+    var byId = {}, order = [], unitErrors = [];
+    (Array.isArray(rows) ? rows : []).forEach(function (r) {
+      if (!r || !r.itemId) return;
+      var item = itemsById[r.itemId] || {};
+      var res = prepRowNeedBase(r, item);
+      var plannedRow = isNum(r.plannedBase) ? Number(r.plannedBase)
+        : (isNum(r.plannedQty) ? toBase(item, Number(r.plannedQty), r.unit) : null);
+      if (res.needBase === null || !isFinite(res.needBase)) {
+        var c = contentOf(item);
+        unitErrors.push({ itemId: r.itemId, itemName: item.name || r.itemName || r.itemId,
+          qty: isNum(r.actualQty) ? Number(r.actualQty) : Number(r.plannedQty) || 0, unit: r.unit || '',
+          baseUnit: baseUnitOf(item), contentQty: c.qty || 0, contentUnit: c.unit || '' });
+        return;
+      }
+      if (!(res.needBase > 0)) return;
+      if (!byId[r.itemId]) {
+        byId[r.itemId] = { itemId: r.itemId, itemName: item.name || r.itemName || '', needBase: 0, plannedBase: 0, actualInput: false };
+        order.push(r.itemId);
+      }
+      var x = byId[r.itemId];
+      x.needBase = r4(x.needBase + res.needBase);
+      if (plannedRow !== null && isFinite(plannedRow)) x.plannedBase = r4(x.plannedBase + plannedRow);
+      if (res.actualInput) x.actualInput = true;
+    });
+    var needs = order.map(function (id) { return byId[id]; });
+    var snap = {};
+    needs.forEach(function (n) { snap[n.itemId] = n.plannedBase; });
+    return { needs: needs, unitErrors: unitErrors, plannedBaseSnapshot: snap,
+      actualRecorded: needs.some(function (n) { return n.actualInput; }) };
+  }
+  function unitErrorMessage(e) {
+    e = e || {};
+    var content = e.contentQty > 0 && e.contentUnit
+      ? ('함량 ' + e.contentQty + e.contentUnit + ' — 레시피 단위 확인 필요')
+      : ('함량 ' + (e.unit || '') + ' 등록 필요');
+    return '단위 불일치: ' + (e.itemName || '') + ' 레시피 ' + e.qty + (e.unit || '') +
+      ' / 품목 단위 ' + (e.baseUnit || '') + '(' + content + ')';
+  }
+
   // ---------- 4) 이론재고 ----------
   function theoretical(item, txList, at) {
     item = item || {};
@@ -761,6 +819,9 @@
     buildDeductionPlanV2: buildDeductionPlanV2,
     buildRefundPlanV2: buildRefundPlanV2,
     invUnitCost: invUnitCost,
+    prepRowNeedBase: prepRowNeedBase,
+    aggregatePrepNeeds: aggregatePrepNeeds,
+    unitErrorMessage: unitErrorMessage,
     theoretical: theoretical,
     procPriceWon: procPriceWon,
     findRecipeItem: findRecipeItem,
