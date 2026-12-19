@@ -422,3 +422,18 @@
 - 연결: `_saGenerate` 가 collectStockAlertInputs 뒤에 위 병합을 끼운다 → `buildStockAlertsPlan` 의 evalTrend → `rule:'trend'` (alertKey·문서 id·24h upsert 는 3-3 그대로, 근거 `evidence.weeks[].source='weekly_high'`).
   실사 제출 성공 뒤 백그라운드로 돌기 때문에 stockAlerts 쓰기가 막혀도(규칙 미배포) stockCounts 정산은 이미 끝나 있다.
 - 테스트: `node --test test/erp` (`test/erp/spot-audit.test.mjs` — 순수 10 + 통합앱 하네스 6).
+
+## 📊 ERP 4-1 시술별 ROI 순수 계산 엔진 (`erp-roi.js`, 2026-12-20)
+
+- **`erp-roi.js`**(`window.ErpRoi`, 화면 없음) — 의존 `ErpCore`(toBase·invUnitCost·normalizeErpSettings)·`ErpEquipment`(calcShotCost·tipCost). 브라우저에서는 두 파일 뒤에 읽는다. 화면 연동은 4-2.
+- 진입 **`computeProcedureRoi(visits, txs, procedures, erpEquipment, period, opts)`** — opts `{inventory, vouchers, procedureTimes, settings, doctorInvolved, categories, locations, filter}`.
+  procedures 는 맵/배열(procedures 문서 + 수가표 파생 name·category·price·procMin 합본). variant 키 `procId|doc|nodoc`(procId 없으면 `name:정규화명`).
+- 매출(`orderRevenue`/`attributeOrderRevenue`): 오더 = `consultSection.confirmedOrders ?? confirmedOrders`, 기간 = visitDate → date → card.preparedAt(KST, 경계 포함).
+  single = price ?? priceWon(0원 그대로) · 금액권(voucher.type 'amount', 문서 없으면 orderType 'amount') = voucherAmountUsed · 회차권·S/V = voucher.price ÷ totalSessions.
+  totalSessions ≤ 0·바우처 없음 → 매출 0 + warning, 건수엔 포함.
+- 재료원가(`txMaterialCost`/`attributeCardMaterialCost`): cardId(없으면 visitId|procId) 귀속. procedure_use·dispose(residual_single_use 만) = |qty| × unitCost(없으면 invUnitCost).
+  **adjust 는 부호 유지**(−qty × unitCost — 환원 adjust 는 원가를 줄인다). refund 된 원본 tx(refundedFrom)는 제외. tx 없는 카드는 레시피 표준원가(`standardMaterialCost`) — `materialCostSource` actual_tx|standard_fallback|mixed.
+- 장비(`computeEquipCost`): 선택 입력 `procedures.equipmentUsage[{eqId, shots, uses}]` → 없으면 `equipCostPerUse` → 0. 샷당 원가는 calcShotCost, 계산 불가면 저장된 shotCost.
+- 시간: 계획 = minutes → procMin. 원장 = `doctorMin`(선택 입력) → minutes → procMin. procedureTimes/main 오더명(`_ptNorm` 규칙) 표본 ≥3 이면 시술시간을 실측 평균으로 대체(`timeReplaced`), 원장 시간은 계획값 유지.
+  doctorInvolved=false → doctorHourlyMargin null. n<3 → lowSample. 위생비 = settings.hygieneCostPerCase(기본 1,000) × n.
+- 테스트: `node --test test/erp` (`test/erp/roi.test.mjs` 14건 — 보톡스·토닝·필러 고정 시나리오 포함).
