@@ -1,0 +1,354 @@
+/* ===========================================================
+   erp-core.js — ERP 재고 계산 기반 (순수 함수, 화면·DB 없음)
+   -----------------------------------------------------------
+   · 2026-12-19 ERP Phase 1-1 (원장님 승인 12/19 — 추천 기본값)
+   · ① 3층 단위 환산: 구매단위(products[].packUnit) → baseUnit → 사용단위(contentUnit)
+     ② 품목 등급별 허용 오차(high_value ±1개 / portion ±7% / consumable ±15% / general ±10%)
+     ③ 개봉 잔량(openUnits) 선소진 계획 planConsume — item 을 바꾸지 않고 계획만 돌려준다
+     ④ 이론재고 theoretical = ledgerStart.qty + 이후 거래(tx.qty, 부호 포함) 합
+   · 새 필드(baseUnit·contentQty·contentUnit·itemClass·openPolicy·openValidHours·openUnits·
+     ledgerStart·products[].packUnit)가 없는 기존 품목에서도 동작한다(unit·volumeMl 폴백).
+   · 단위가 안 맞으면 null — 절대 1:1 로 빼지 않는다.
+   · 통합앱 staff.html 이 window.ErpCore 로, Node 테스트가 require 로 쓴다.
+   =========================================================== */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.ErpCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : null), function () {
+  'use strict';
+
+  var EPS = 1e-6;
+
+  function r4(x) {
+    var n = Number(x);
+    if (!isFinite(n)) return n;
+    var v = Math.round((n + (n >= 0 ? Number.EPSILON : -Number.EPSILON)) * 1e4) / 1e4;
+    return v === 0 ? 0 : v; // -0 방지
+  }
+
+  // ---------- 시간 ----------
+  // Date · ISO 문자열 · ms 숫자 · Firestore Timestamp({toDate} / {seconds}) 허용
+  function toMs(v) {
+    if (v == null || v === '') return NaN;
+    if (v instanceof Date) return v.getTime();
+    if (typeof v === 'number') return v;
+    if (typeof v.toDate === 'function') return v.toDate().getTime();
+    if (typeof v === 'object' && v.seconds != null) return Number(v.seconds) * 1000 + Math.floor(Number(v.nanoseconds || 0) / 1e6);
+    return new Date(v).getTime();
+  }
+  function nowMs(now) {
+    var t = toMs(now);
+    return isFinite(t) ? t : Date.now();
+  }
+
+  // ---------- 1) 단위 ----------
+  var UNIT_SYNONYMS = {
+    'cc': 'cc', 'ml': 'cc', '㎖': 'cc', '㏄': 'cc', '㎤': 'cc',
+    '개': '개', 'ea': '개', 'vial': '개', '바이알': '개', '병': '개', 'syringe': '개', '시린지': '개',
+    'u': 'u', 'iu': 'u', 'unit': 'u',
+    '샷': '샷', 'shot': '샷',
+    '회': '회', '회차': '회',
+    '스틱': '스틱', 'stick': '스틱'
+  };
+
+  function normalizeUnit(unit) {
+    if (unit == null) return '';
+    var s = String(unit).trim().toLowerCase();
+    if (!s) return '';
+    return Object.prototype.hasOwnProperty.call(UNIT_SYNONYMS, s) ? UNIT_SYNONYMS[s] : s;
+  }
+
+  function baseUnitOf(item) {
+    item = item || {};
+    var b = item.baseUnit != null ? item.baseUnit : item.unit;
+    return normalizeUnit(b != null ? b : '개') || '개';
+  }
+
+  // 대표 함량 { qty, unit } — contentQty 우선, 없으면 volumeMl(cc)
+  function contentOf(item) {
+    item = item || {};
+    var cq = Number(item.contentQty);
+    var hasVol = Number(item.volumeMl) > 0;
+    if (!(cq > 0)) cq = hasVol ? Number(item.volumeMl) : 0;
+    var cu = normalizeUnit(item.contentUnit != null ? item.contentUnit : (hasVol ? 'cc' : ''));
+    return { qty: cq, unit: cu };
+  }
+
+  // 사용단위 후보 목록: 대표 함량 + contentUnits[{unit, qty}]
+  function contentList(item) {
+    var list = [];
+    var c = contentOf(item);
+    if (c.unit && c.qty > 0) list.push(c);
+    var extra = Array.isArray(item && item.contentUnits) ? item.contentUnits : [];
+    extra.forEach(function (x) {
+      var u = normalizeUnit(x && x.unit), q = Number(x && x.qty);
+      if (u && q > 0) list.push({ qty: q, unit: u });
+    });
+    return list;
+  }
+
+  function findPack(item, u) {
+    var prods = Array.isArray(item && item.products) ? item.products : [];
+    for (var i = 0; i < prods.length; i++) {
+      var p = prods[i] || {};
+      if (normalizeUnit(p.packUnit) === u && Number(p.packQty) > 0) return Number(p.packQty);
+    }
+    return 0;
+  }
+
+  // qty(unit) → base 수량. 환산 불가면 null
+  function toBase(item, qty, unit) {
+    item = item || {};
+    if (qty === null || qty === undefined || qty === '') return null;
+    var q = Number(qty);
+    if (!isFinite(q)) return null;
+    if (q === 0) return 0;
+    var u = normalizeUnit(unit), base = baseUnitOf(item);
+    if (u === '' || u === base) return r4(q);
+    var cl = contentList(item);
+    for (var i = 0; i < cl.length; i++) if (cl[i].unit === u) return r4(q / cl[i].qty);
+    var pq = findPack(item, u);
+    if (pq > 0) return r4(q * pq);
+    return null;
+  }
+
+  // base 수량 → unit 수량. 환산 불가면 null
+  function fromBase(item, baseQty, unit) {
+    item = item || {};
+    if (baseQty === null || baseQty === undefined || baseQty === '') return null;
+    var q = Number(baseQty);
+    if (!isFinite(q)) return null;
+    if (q === 0) return 0;
+    var u = normalizeUnit(unit), base = baseUnitOf(item);
+    if (u === '' || u === base) return r4(q);
+    var cl = contentList(item);
+    for (var i = 0; i < cl.length; i++) if (cl[i].unit === u) return r4(q * cl[i].qty);
+    var pq = findPack(item, u);
+    if (pq > 0) return r4(q / pq);
+    return null;
+  }
+
+  // ---------- 2) 허용 오차 ----------
+  var DEFAULT_SETTINGS = {
+    classes: {
+      high_value: { pct: 0, absCount: 1, absCostWon: 0 },
+      portion: { pct: 0.07, absCount: 0, absCostWon: 0 },
+      consumable: { pct: 0.15, absCount: 0, absCostWon: 3000 },
+      general: { pct: 0.10, absCount: 0, absCostWon: 3000 }
+    }
+  };
+
+  function classSetting(cls, settings) {
+    var def = DEFAULT_SETTINGS.classes[cls] || DEFAULT_SETTINGS.classes.general;
+    var given = settings && settings.classes && settings.classes[cls];
+    if (!given) return def;
+    return {
+      pct: given.pct != null ? Number(given.pct) : def.pct,
+      absCount: given.absCount != null ? Number(given.absCount) : def.absCount,
+      absCostWon: given.absCostWon != null ? Number(given.absCostWon) : def.absCostWon
+    };
+  }
+
+  function allowedError(item, theoretical, unitCost, settings) {
+    item = item || {};
+    var cls = item.itemClass != null ? item.itemClass : 'general';
+    var c = classSetting(cls, settings);
+    var vp = item.variancePolicy || {};
+    var pct = vp.pct != null ? Number(vp.pct) : c.pct;
+    var absCount = vp.absCount != null ? Number(vp.absCount) : c.absCount;
+    var absCostWon = c.absCostWon;
+    var th = Number(theoretical);
+    if (!isFinite(th)) th = 0;
+    var t = Math.max(th, 1);
+    var uc = Number(unitCost);
+    var byCost = uc > 0 ? absCostWon / uc : 0;
+    return r4(Math.max(pct * t, absCount, byCost));
+  }
+
+  // ---------- 3) 개봉 잔량 선소진 계획 ----------
+  var _seq = 0;
+  function newOpenId(ms) {
+    _seq = (_seq + 1) % 1679616;
+    return 'ou_' + ms.toString(36) + '_' + _seq.toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function clone(o) {
+    if (Array.isArray(o)) return o.map(clone);
+    if (o && typeof o === 'object' && !(o instanceof Date) && typeof o.toDate !== 'function') {
+      var out = {};
+      for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) out[k] = clone(o[k]);
+      return out;
+    }
+    return o;
+  }
+
+  function sealedList(item) {
+    var locs = (item && item.locations) || {};
+    return Object.keys(locs).map(function (loc) { return { loc: loc, q: Number(locs[loc]) || 0 }; })
+      .filter(function (x) { return x.q > 0; });
+  }
+
+  function isUsableOpen(ou, tNow) {
+    if (!ou || (ou.status || 'active') !== 'active') return false;
+    if (!(Number(ou.remainingQty) > 0)) return false;
+    var exp = toMs(ou.expiresAt);
+    if (isFinite(exp) && exp <= tNow) return false;
+    return true;
+  }
+
+  function planConsume(item, needBase, now) {
+    item = item || {};
+    var tNow = nowMs(now);
+    var policy = item.openPolicy || 'none';
+    var c = contentOf(item);
+    var cq = c.qty > 0 ? c.qty : 1;
+    var cu = c.unit;
+    var need = Number(needBase);
+    if (!isFinite(need)) need = 0;
+    var inOpen = Array.isArray(item.openUnits) ? item.openUnits : [];
+    var openUnits = clone(inOpen);
+    var sealed = sealedList(item);
+    var sealedTotal = sealed.reduce(function (s, x) { return s + x.q; }, 0);
+
+    var plan = {
+      ok: true,
+      needBase: r4(Math.max(need, 0)),
+      needUsage: r4(Math.max(need, 0) * cq),
+      contentQty: cq,
+      fromOpen: [],
+      closeOpen: [],
+      newOpen: [],
+      fromSealed: {},
+      disposal: [],
+      openUnits: openUnits,
+      sealedRemainBase: r4(sealedTotal),
+      shortageBase: 0
+    };
+    if (need <= 0) return plan;
+
+    var usePolicyOpen = policy === 'reuse_until_expiry' || policy === 'single_use_dispose';
+    // 이 정책에서 쓸 수 있는 개봉 잔량(오래 연 것부터)
+    var usable = [];
+    if (usePolicyOpen) {
+      openUnits.forEach(function (ou, idx) { if (isUsableOpen(ou, tNow)) usable.push({ ou: ou, idx: idx }); });
+      usable.sort(function (a, b) {
+        var ta = toMs(a.ou.openedAt), tb = toMs(b.ou.openedAt);
+        ta = isFinite(ta) ? ta : 0; tb = isFinite(tb) ? tb : 0;
+        return ta - tb || a.idx - b.idx;
+      });
+    }
+    var openAvailBase = usable.reduce(function (s, x) { return s + Number(x.ou.remainingQty) / cq; }, 0);
+
+    if (openAvailBase + sealedTotal + EPS < need) {
+      plan.ok = false;
+      plan.openUnits = inOpen.slice();
+      plan.shortageBase = r4(need - openAvailBase - sealedTotal);
+      return plan;
+    }
+
+    if (!usePolicyOpen) {
+      // 'none' — 재고 많은 장소부터 base 단위로 차감 (_planDeduction 과 같은 방식)
+      sealed.sort(function (a, b) { return b.q - a.q; });
+      var rem = need;
+      sealed.forEach(function (x) {
+        if (rem <= EPS) return;
+        var take = Math.min(x.q, rem);
+        plan.fromSealed[x.loc] = r4(take);
+        rem -= take;
+      });
+      plan.sealedRemainBase = r4(sealedTotal - need);
+      return plan;
+    }
+
+    // ① 개봉 잔량 FIFO 소진 (사용단위)
+    var remU = need * cq;
+    usable.forEach(function (x) {
+      if (remU <= EPS) return;
+      var have = Number(x.ou.remainingQty);
+      var use = Math.min(have, remU);
+      var after = have - use;
+      remU -= use;
+      var closed = after <= EPS;
+      x.ou.remainingQty = closed ? 0 : r4(after);
+      if (closed) { x.ou.status = 'empty'; plan.closeOpen.push(x.ou.openId); }
+      plan.fromOpen.push({ openId: x.ou.openId, loc: x.ou.loc, usageUsed: r4(use), remainAfter: x.ou.remainingQty });
+    });
+
+    // ② 모자라면 sealed 낱개를 연다 (가장 많은 장소부터, 낱개 1개 = cq 사용단위)
+    var taken = 0;
+    while (remU > EPS) {
+      sealed.sort(function (a, b) { return b.q - a.q; });
+      var src = sealed[0];
+      if (!src || src.q <= EPS) break; // SHORT 검사를 통과했으므로 오지 않는다
+      var chunk = Math.min(1, src.q);         // 장소에 낱개 일부만 남은 경우 대비
+      src.q -= chunk;
+      taken += chunk;
+      plan.fromSealed[src.loc] = r4((plan.fromSealed[src.loc] || 0) + chunk);
+      var supply = chunk * cq;
+      var use2 = Math.min(supply, remU);
+      remU -= use2;
+      var left = supply - use2;
+      if (left <= EPS) continue; // 딱 떨어지면 openUnit 을 남기지 않는다
+      var id = newOpenId(tNow);
+      var openedAt = new Date(tNow).toISOString();
+      if (policy === 'reuse_until_expiry') {
+        var hrs = Number(item.openValidHours) > 0 ? Number(item.openValidHours) : 24;
+        var expiresAt = new Date(tNow + hrs * 3600 * 1000).toISOString();
+        var nu = { openId: id, status: 'active', loc: src.loc, contentQty: cq, contentUnit: cu,
+          remainingQty: r4(left), openedAt: openedAt, expiresAt: expiresAt };
+        openUnits.push(nu);
+        plan.newOpen.push({ loc: src.loc, contentQty: cq, contentUnit: cu, remainingQty: r4(left), expiresAt: expiresAt });
+      } else {
+        openUnits.push({ openId: id, status: 'disposed', loc: src.loc, contentQty: cq, contentUnit: cu,
+          remainingQty: 0, openedAt: openedAt, disposedAt: openedAt });
+        plan.disposal.push({ usageQty: r4(left), baseQty: r4(left / cq), reason: 'residual_single_use' });
+      }
+    }
+    plan.sealedRemainBase = r4(sealedTotal - taken);
+    return plan;
+  }
+
+  // ---------- 4) 이론재고 ----------
+  function theoretical(item, txList, at) {
+    item = item || {};
+    var ls = item.ledgerStart;
+    if (!ls) return null;
+    var t0 = toMs(ls.at);
+    var t1 = at == null ? Date.now() : toMs(at);
+    var sum = Number(ls.qty) || 0;
+    (Array.isArray(txList) ? txList : []).forEach(function (tx) {
+      if (!tx) return;
+      if (tx.itemId && item.id && tx.itemId !== item.id) return;
+      var t = toMs(tx.createdAt);
+      if (!(t > t0 && t <= t1)) return;
+      sum += Number(tx.qty) || 0;
+    });
+    return r4(sum);
+  }
+
+  // ---------- 가격 헬퍼 ----------
+  // procedures 가격: priceWon(원) 이 있으면 그 값, 없으면 price(만원) × 10000
+  function procPriceWon(proc) {
+    proc = proc || {};
+    if (proc.priceWon != null && proc.priceWon !== '' && isFinite(Number(proc.priceWon))) return Number(proc.priceWon);
+    var p = Number(proc.price);
+    return isFinite(p) ? Math.round(p * 10000) : 0;
+  }
+
+  return {
+    DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    normalizeUnit: normalizeUnit,
+    baseUnitOf: baseUnitOf,
+    contentOf: contentOf,
+    toBase: toBase,
+    fromBase: fromBase,
+    allowedError: allowedError,
+    planConsume: planConsume,
+    theoretical: theoretical,
+    procPriceWon: procPriceWon,
+    toMs: toMs,
+    round4: r4
+  };
+});
