@@ -262,3 +262,13 @@
   시술 문서 새 필드 `doctorInvolved`(👨‍⚕️ 원장 개입, 없으면 true). 기존 행은 false·0·true 로 읽는다.
 - ⚠️ 차감 엔진(`chartingPrepComplete`·`_makeRecipeSnapshot`)은 아직 이 필드를 쓰지 않는다(다음 단계).
 - 테스트: `node --test test/erp` (`test/erp/recipe.test.mjs`).
+
+## 🧪 ERP 품목 메타 정리 도구 (2026-12-19 ERP 1-2)
+
+- 위치: 재고 홈 맨 아래 **🧪 ERP 품목 메타 정리 (관리자)**(`erpMetaToolBtn`, `invProductToolBtn` 과 같은 조건 bizAdmins·adminHigh) →
+  `openErpMetaTool()` 모달(`erpMetaToolModal`) — dry-run 리포트 + `runErpMetaApply()`(`_uiConfirm` 후 400건 batch.update) + `copyErpMetaReport()`.
+- 계산은 **`erp-admin.js`**(`window.ErpAdmin`, 화면 없음): `planErpMeta(items, {now, by, recipes})` · `buildErpMetaReport(plan, title)`.
+  **비어 있는 필드만** 채운다(baseUnit·contentQty/Unit(volumeMl→cc)·itemClass·openPolicy·openValidHours·ledgerStart·products[].packUnit(packQty>1 → '박스')) → 멱등.
+  variancePolicy 는 쓰지 않는다(등급 기본표). 등급·개봉정책은 품목명·분류·별칭 키워드 추정(`KEYWORDS`).
+- 레시피 단위 점검은 `procedures` 문서의 `recipe[]` 를 적용 후 품목 기준 `ErpCore.toBase` 로 확인해 경고만 낸다.
+- 테스트: `node --test test/erp` (`test/erp/admin.test.mjs`).

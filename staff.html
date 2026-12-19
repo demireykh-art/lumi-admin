@@ -1701,6 +1701,10 @@
                         style="display:none;width:100%;margin-top:.5rem;padding:.6rem;border:1px solid #ddd6fe;background:#f5f3ff;color:#5b21b6;font-weight:700;font-size:.85rem;border-radius:var(--r);cursor:pointer;align-items:center;justify-content:center;gap:.35rem">
                         🧾 구매제품 이관 · 데이터 점검 (관리자)
                     </button>
+                    <button type="button" id="erpMetaToolBtn" onclick="openErpMetaTool()"
+                        style="display:none;width:100%;margin-top:.5rem;padding:.6rem;border:1px solid #ddd6fe;background:#f5f3ff;color:#5b21b6;font-weight:700;font-size:.85rem;border-radius:var(--r);cursor:pointer;align-items:center;justify-content:center;gap:.35rem">
+                        🧪 ERP 품목 메타 정리 (관리자)
+                    </button>
                     <button type="button" id="equipToolBtn" onclick="openEquipmentTool()"
                         style="display:none;width:100%;margin-top:.5rem;padding:.6rem;border:1px solid #fde68a;background:#fffbeb;color:#92400e;font-weight:700;font-size:.85rem;border-radius:var(--r);cursor:pointer;align-items:center;justify-content:center;gap:.35rem">
                         🔧 장비 원가 관리 (관리자)
@@ -19014,6 +19018,9 @@
             // 🧾 구매제품 이관·점검 버튼 — 관리자만
             const _tb=document.getElementById('invProductToolBtn');
             if(_tb) _tb.style.display=(isBizAdmin||isAdminHigh)?'flex':'none';
+            // 🧪 ERP 품목 메타 정리 버튼 — 같은 조건(관리자)
+            const _mb=document.getElementById('erpMetaToolBtn');
+            if(_mb) _mb.style.display=(isBizAdmin||isAdminHigh)?'flex':'none';
             // 🔧 장비 원가 관리 버튼 — 원가 관리자 계정만(_isCostAdminUser)
             const _eb=document.getElementById('equipToolBtn');
             if(_eb) _eb.style.display=_isCostAdminUser()?'flex':'none';
@@ -19105,6 +19112,86 @@
             const ta=document.getElementById('invToolReport'); if(!ta) return;
             const txt=ta.value;
             (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>alert('복사했습니다. 공유 시트 소통기록에 붙여넣어 주세요.'))
+                .catch(()=>{ ta.removeAttribute('readonly'); ta.select(); document.execCommand('copy'); ta.setAttribute('readonly',''); alert('복사했습니다.'); });
+        }
+
+        // ───── 🧪 ERP 품목 메타 정리 (관리자, 2026-12-19 ERP 1-2) ─────
+        //  · 계획은 erp-admin.js(window.ErpAdmin.planErpMeta) — 비어 있는 필드만 채움(멱등)
+        //  · 확인창은 _uiConfirm (iOS Safari 대화상자 차단 대비)
+        let _erpMetaReport='';
+        async function _erpMetaLoadRecipes(){
+            try{
+                const snap=await db.collection('procedures').get();
+                return snap.docs.map(d=>Object.assign({id:d.id, procId:d.id}, d.data()));
+            }catch(e){ console.warn('[ERP] procedures 읽기 실패 — 레시피 점검 없이 진행', e); return null; }
+        }
+        function _erpMetaBuildReport(title, recipes){
+            const by=currentUser?.name ?? currentUser?.email ?? 'admin';
+            const plan=ErpAdmin.planErpMeta(invItems||[], {now:new Date().toISOString(), by, recipes});
+            return {text:ErpAdmin.buildErpMetaReport(plan, title), plan};
+        }
+        function _erpMetaSetBtn(plan, doneLabel){
+            const btn=document.getElementById('erpMetaRunBtn'); if(!btn) return;
+            const n=plan.updates.length;
+            btn.textContent=n?`적용 (${n}건)`:(doneLabel||'적용할 품목 없음');
+            btn.disabled=!n;
+        }
+        async function openErpMetaTool(){
+            if(!(isBizAdmin||isAdminHigh)){ alert('관리자만 사용할 수 있습니다.'); return; }
+            if(!window.ErpAdmin||!window.ErpCore){ alert('erp-admin.js / erp-core.js 를 불러오지 못했습니다. 새로고침 해주세요.'); return; }
+            await loadInventoryForStaff();
+            const recipes=await _erpMetaLoadRecipes();
+            let m=document.getElementById('erpMetaToolModal');
+            if(!m){
+                m=document.createElement('div'); m.className='modal'; m.id='erpMetaToolModal';
+                m.innerHTML=`<div class="modal-content" style="max-width:560px">
+                    <div class="modal-header"><div class="modal-title">🧪 ERP 품목 메타 정리</div><button class="modal-close" onclick="closeModal('erpMetaToolModal')">&times;</button></div>
+                    <div class="modal-body">
+                        <div style="font-size:.78rem;color:#4b5563;margin-bottom:.5rem">품목마다 <b>기본단위·함량·등급·개봉정책·장부 시작점·포장단위</b>를 추정해 보여 줍니다. 적용하면 <b>비어 있는 필드만</b> 채우고 이미 값이 있는 필드는 바꾸지 않습니다(여러 번 눌러도 안전). 재고 수량·단가는 바뀌지 않습니다.</div>
+                        <textarea id="erpMetaReport" readonly style="width:100%;height:320px;font-size:.72rem;font-family:ui-monospace,monospace;border:1px solid var(--border);border-radius:var(--r-sm);padding:.5rem"></textarea>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" onclick="copyErpMetaReport()" style="flex:1">📋 결과 복사</button>
+                        <button class="btn btn-primary" id="erpMetaRunBtn" onclick="runErpMetaApply()" style="flex:2">적용</button>
+                    </div></div>`;
+                document.body.appendChild(m);
+            }
+            const r=_erpMetaBuildReport('적용 전 점검 (dry-run)', recipes);
+            _erpMetaReport=r.text;
+            document.getElementById('erpMetaReport').value=r.text;
+            _erpMetaSetBtn(r.plan);
+            openModal('erpMetaToolModal');
+        }
+        async function runErpMetaApply(){
+            if(!(isBizAdmin||isAdminHigh)){ alert('관리자만 사용할 수 있습니다.'); return; }
+            if(!window.ErpAdmin){ alert('erp-admin.js 를 불러오지 못했습니다. 새로고침 해주세요.'); return; }
+            await loadInventoryForStaff(); // 최신 상태 기준으로 다시 계산
+            const recipes=await _erpMetaLoadRecipes();
+            const before=_erpMetaBuildReport('적용 전 점검', recipes);
+            const plan=before.plan;
+            if(!plan.updates.length){ alert('적용할 품목이 없습니다.'); _erpMetaSetBtn(plan); return; }
+            const ok=await _uiConfirm(`${plan.updates.length}개 품목에 ERP 메타데이터를 추가합니다. 이미 값이 있는 필드는 바꾸지 않습니다. 진행할까요?`);
+            if(!ok) return;
+            const btn=document.getElementById('erpMetaRunBtn'); if(btn){ btn.disabled=true; btn.textContent='적용 중…'; }
+            let done=0, failed=[];
+            for(let i=0;i<plan.updates.length;i+=400){
+                const chunk=plan.updates.slice(i,i+400);
+                const batch=db.batch();
+                chunk.forEach(u=>batch.update(db.collection('inventory').doc(u.id), u.data));
+                try{ await batch.commit(); done+=chunk.length; }
+                catch(e){ failed.push(...chunk.map(u=>u.name||u.id)); console.warn('[ERP] 메타 배치 실패',e); }
+            }
+            await loadInventoryForStaff();
+            const after=_erpMetaBuildReport('적용 후 검증', recipes);
+            const head=`적용 실행: 대상 ${plan.updates.length}건 · 성공 ${done}건 · 실패 ${failed.length}건${failed.length?' ('+failed.join(', ')+')':''}`;
+            _erpMetaReport=head+'\n'+after.text+'\n\n---- 적용 전 ----\n'+before.text;
+            document.getElementById('erpMetaReport').value=_erpMetaReport;
+            _erpMetaSetBtn(after.plan, '✅ 적용 완료');
+        }
+        function copyErpMetaReport(){
+            const ta=document.getElementById('erpMetaReport'); if(!ta) return;
+            const txt=ta.value;
+            (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>alert('복사했습니다.'))
                 .catch(()=>{ ta.removeAttribute('readonly'); ta.select(); document.execCommand('copy'); ta.setAttribute('readonly',''); alert('복사했습니다.'); });
         }
 
@@ -24429,6 +24516,7 @@
     <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="equipment.js?v=20261219a"></script>
     <script src="erp-core.js?v=20261219b"></script>
+    <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261216b"></script>
