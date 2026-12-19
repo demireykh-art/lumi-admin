@@ -337,6 +337,73 @@
     return isFinite(p) ? Math.round(p * 10000) : 0;
   }
 
+  // ---------- 레시피 단위 점검 (ERP 1-3) ----------
+  function fmt2(x) {
+    var n = Math.round(Number(x) * 100) / 100;
+    return String(n === 0 ? 0 : n);
+  }
+  function findRecipeItem(r, invItems) {
+    var list = Array.isArray(invItems) ? invItems : [];
+    var id = r && r.itemId;
+    if (id) {
+      for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
+    }
+    var nm = String((r && r.itemName) != null ? r.itemName : '').trim();
+    if (!nm) return null;
+    for (var j = 0; j < list.length; j++) {
+      if (list[j] && String(list[j].name != null ? list[j].name : '').trim() === nm) return list[j];
+    }
+    return null;
+  }
+  // 레시피 행별 환산 미리보기 — [{ index, itemId, itemName, qty, unit, baseQty, baseUnit, ok, label, reason }]
+  function recipePreview(recipeRows, invItems) {
+    var rows = Array.isArray(recipeRows) ? recipeRows : [];
+    return rows.map(function (r, index) {
+      r = r || {};
+      var qty = Number(r.qty) || 0;
+      var unit = r.unit != null ? String(r.unit) : '';
+      var out = { index: index, itemId: r.itemId || '', itemName: r.itemName || '', qty: qty, unit: unit,
+        baseQty: null, baseUnit: '', ok: false, label: '', reason: '' };
+      var item = findRecipeItem(r, invItems);
+      if (!item) {
+        out.reason = '재고 품목 없음';
+        out.label = '⚠ 품목 없음';
+        return out;
+      }
+      out.itemId = item.id || out.itemId;
+      var bu = item.baseUnit != null && item.baseUnit !== '' ? item.baseUnit
+        : (item.unit != null && item.unit !== '' ? item.unit : '개');
+      out.baseUnit = String(bu);
+      var b = toBase(item, qty, unit);
+      if (b === null) {
+        out.reason = '단위 불일치';
+        out.label = '⚠ ' + fmt2(qty) + unit + ' ≠ ' + out.baseUnit;
+        return out;
+      }
+      out.baseQty = b;
+      out.ok = true;
+      out.label = fmt2(qty) + unit + ' = ' + fmt2(b) + ' ' + out.baseUnit;
+      return out;
+    });
+  }
+  // 전체 시술의 불일치 행 — [{ procId, procName, itemName, qty, unit, reason }]
+  function recipeMismatches(procMeta, invItems, procList) {
+    procMeta = procMeta || {};
+    var procs = Array.isArray(procList) ? procList
+      : Object.keys(procMeta).map(function (k) { return { procId: k, name: k }; });
+    var out = [];
+    procs.forEach(function (p) {
+      if (!p) return;
+      var m = procMeta[p.procId];
+      if (!m || !Array.isArray(m.recipe) || !m.recipe.length) return;
+      recipePreview(m.recipe, invItems).forEach(function (x) {
+        if (x.ok) return;
+        out.push({ procId: p.procId, procName: p.name || '', itemName: x.itemName, qty: x.qty, unit: x.unit, reason: x.reason });
+      });
+    });
+    return out;
+  }
+
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     normalizeUnit: normalizeUnit,
@@ -348,6 +415,9 @@
     planConsume: planConsume,
     theoretical: theoretical,
     procPriceWon: procPriceWon,
+    findRecipeItem: findRecipeItem,
+    recipePreview: recipePreview,
+    recipeMismatches: recipeMismatches,
     toMs: toMs,
     round4: r4
   };

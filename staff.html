@@ -3185,6 +3185,7 @@
                 </div>
                 <input type="text" id="procMasterSearch" placeholder="🔍 시술명·카테고리 검색" oninput="_renderProcMasterList()"
                     style="width:100%;padding:.55rem .7rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);box-sizing:border-box;margin-bottom:.6rem">
+                <div id="procMasterMismatchBox" style="display:none;margin-bottom:.6rem"></div>
                 <div id="procMasterList" style="display:flex;flex-direction:column;gap:.4rem">
                     <div style="color:#888;font-size:.85rem">로딩 중...</div>
                 </div>
@@ -3901,6 +3902,7 @@
 
         // ── 🔧 시술 마스터 관리 (bizAdmin 전용, charting v2 Phase 2) ──
         let _procMasterEditingId=null;
+        let _procMismatchCount={};   // procId → 단위 불일치 행 수 (_renderProcMasterList 가 채움)
         async function openProcMaster(){
             if(!isBizAdmin){ alert('경영관리자 권한이 필요합니다.'); return; }
             _procMasterEditingId=null;
@@ -3944,16 +3946,47 @@
             return (_chartEquipmentList||[]).map(n=>`<option value="${_esc(n)}"></option>`).join('');
         }
         function _procMetaEnsure(procId){
-            if(!_procMeta[procId]) _procMeta[procId]={ recipe:[], equipment:[], prepNote:'', needsAnesthesia:false, needsPhoto:true, minutes:0, code:'' };
+            if(!_procMeta[procId]) _procMeta[procId]={ recipe:[], equipment:[], prepNote:'', needsAnesthesia:false, needsPhoto:true, doctorInvolved:true, minutes:0, code:'' };
             const m=_procMeta[procId];
+            if(typeof m.doctorInvolved!=='boolean') m.doctorInvolved=m.doctorInvolved!==false;
             if(!Array.isArray(m.recipe)) m.recipe=[];
             if(!Array.isArray(m.equipment)) m.equipment=[];
             if(typeof m.prepNote!=='string') m.prepNote='';
             return m;
         }
+        // ── ERP 1-3: 레시피 단위 환산 미리보기·불일치 목록 (erp-core.js recipePreview/recipeMismatches) ──
+        function _procRecipePreview(recipe){
+            if(!window.ErpCore||typeof ErpCore.recipePreview!=='function') return null;
+            try{ return ErpCore.recipePreview(recipe||[], invItems||[]); }catch(e){ console.warn('[ERP] recipePreview 실패:', e?.message||e); return null; }
+        }
+        function _procMismatchList(){
+            if(!window.ErpCore||typeof ErpCore.recipeMismatches!=='function') return [];
+            const procs=(_procCache||[]).filter(p=>p.active!==false).map(p=>({procId:p.procId,name:p.name||''}));
+            try{ return ErpCore.recipeMismatches(_procMeta||{}, invItems||[], procs); }catch(e){ console.warn('[ERP] recipeMismatches 실패:', e?.message||e); return []; }
+        }
+        function _fmtRecipeQty(q){ const n=Math.round((Number(q)||0)*100)/100; return String(n); }
+        function _renderProcMismatchBox(list){
+            const box=document.getElementById('procMasterMismatchBox');
+            if(!box) return;
+            if(!window.ErpCore||typeof ErpCore.recipeMismatches!=='function'){ box.style.display='none'; return; }
+            list=list||_procMismatchList();
+            box.style.display='';
+            if(!list.length){
+                box.innerHTML='<div style="font-size:.76rem;color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:var(--r-sm);padding:.35rem .55rem">단위 불일치 없음 ✅</div>';
+                return;
+            }
+            box.innerHTML=`<div style="font-size:.76rem;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:var(--r-sm);padding:.4rem .6rem">
+                <div style="font-weight:700;margin-bottom:.2rem">⚠ 레시피 단위 불일치 ${list.length}건</div>
+                <ul style="margin:0;padding-left:1.1rem;max-height:140px;overflow:auto">${list.map(x=>`<li>${_esc(x.procName)} — ${_esc(x.itemName||'(재료)')} ${_esc(_fmtRecipeQty(x.qty))} ${_esc(x.unit||'')} (${_esc(x.reason)})</li>`).join('')}</ul>
+            </div>`;
+        }
         function _renderProcMasterList(){
             const wrap=document.getElementById('procMasterList');
             if(!wrap) return;
+            const _mm=_procMismatchList();
+            _renderProcMismatchBox(_mm);
+            _procMismatchCount={};
+            _mm.forEach(x=>{ _procMismatchCount[x.procId]=(_procMismatchCount[x.procId]||0)+1; });
             const q=(document.getElementById('procMasterSearch')?.value||'').toLowerCase().trim();
             let procs=(_procCache||[]).filter(p=>p.active!==false);
             if(q) procs=procs.filter(p=>(p.name||'').toLowerCase().includes(q)||(p.category||'').toLowerCase().includes(q)||(p.treatmentName||'').toLowerCase().includes(q));
@@ -3977,7 +4010,7 @@
             const head=`<div style="display:flex;align-items:center;gap:.5rem;padding:.45rem .55rem;background:${editing?'#f0fdf4':'#fff'};border:1px solid ${editing?'#86efac':'#e5e7eb'};border-radius:var(--r-sm)">
                 <div style="flex:1;min-width:0">
                     <div style="font-size:.85rem;font-weight:600;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(p.name||'')} ${flags?`<span style="font-size:.72rem">${flags}</span>`:''}</div>
-                    <div style="font-size:.7rem;color:#9ca3af">₩${Number(p.price||0).toLocaleString()} · 레시피 ${rc}종</div>
+                    <div style="font-size:.7rem;color:#9ca3af">₩${Number(p.price||0).toLocaleString()} · 레시피 ${rc}종${_procMismatchCount[p.procId]?` <span style="color:#b91c1c;font-weight:700" title="단위 불일치">⚠ ${_procMismatchCount[p.procId]}</span>`:''}</div>
                 </div>
                 <button onclick="procMasterEditRecipe('${p.procId}')" style="background:${editing?'#166534':'#eef2ff'};color:${editing?'#fff':'#4338ca'};border:1px solid ${editing?'#166534':'#a5b4fc'};padding:.3rem .7rem;border-radius:var(--r-sm);font-size:.75rem;font-weight:600;cursor:pointer;flex-shrink:0">${editing?'닫기':'레시피'}</button>
             </div>`;
@@ -3985,15 +4018,33 @@
         }
         function _procRecipeEditor(p){
             const meta=_procMetaEnsure(p.procId);
-            const rows=(meta.recipe||[]).map((r,i)=>`<div style="display:flex;align-items:center;gap:.35rem">
-                <span style="flex:1;min-width:0;font-size:.78rem;color:#374151;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(r.itemName||'(재료)')}</span>
-                <input type="number" value="${r.qty??0}" step="0.1" onchange="procRecipeUpdate('${p.procId}',${i},'qty',this.value)"
-                    style="width:56px;text-align:right;padding:.25rem .3rem;font-size:.78rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
-                <span style="font-size:.72rem;color:#6b7280;min-width:22px">${_esc(r.unit||'')}</span>
-                <input type="text" value="${_esc(r.memo||'')}" placeholder="메모" onchange="procRecipeUpdate('${p.procId}',${i},'memo',this.value)"
-                    style="width:80px;padding:.25rem .3rem;font-size:.75rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
-                <button onclick="procRecipeRemove('${p.procId}',${i})" style="background:none;border:1px solid #ef4444;color:#dc2626;padding:.2rem .45rem;font-size:.72rem;border-radius:var(--r-sm);cursor:pointer">×</button>
-            </div>`).join('') || '<div style="font-size:.75rem;color:#9ca3af;padding:.2rem 0">등록된 재료 없음</div>';
+            const pv=_procRecipePreview(meta.recipe)||[];
+            const rows=(meta.recipe||[]).map((r,i)=>{
+                const x=pv[i];
+                const badge=!x?'':(x.ok
+                    ?`<span style="font-size:.68rem;background:#dcfce7;color:#166534;padding:.1rem .35rem;border-radius:var(--r-sm);white-space:nowrap">${_esc(x.label)}</span>`
+                    :`<span title="${_esc(x.reason+' · '+x.label)}" style="font-size:.68rem;background:#fee2e2;color:#b91c1c;padding:.1rem .35rem;border-radius:var(--r-sm);white-space:nowrap">⚠ ${_esc(x.reason)}</span>`);
+                const vp=Number(r.variancePct)||0;
+                return `<div style="display:flex;flex-direction:column;gap:.2rem;padding:.3rem .35rem;background:#fff;border:1px solid #d1fae5;border-radius:var(--r-sm)">
+                <div style="display:flex;align-items:center;gap:.35rem">
+                    <span style="flex:1;min-width:0;font-size:.78rem;color:#374151;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(r.itemName||'(재료)')}</span>
+                    <input type="number" value="${r.qty??0}" step="0.1" onchange="procRecipeUpdate('${p.procId}',${i},'qty',this.value)"
+                        style="width:56px;text-align:right;padding:.25rem .3rem;font-size:.78rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
+                    <span style="font-size:.72rem;color:#6b7280;min-width:22px">${_esc(r.unit||'')}</span>
+                    <button onclick="procRecipeRemove('${p.procId}',${i})" style="background:none;border:1px solid #ef4444;color:#dc2626;padding:.2rem .45rem;font-size:.72rem;border-radius:var(--r-sm);cursor:pointer">×</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
+                    ${badge}
+                    <label style="font-size:.72rem;color:#374151;display:flex;align-items:center;gap:.2rem;cursor:pointer" title="선택 사용(쓸 때만 차감)">
+                        <input type="checkbox" ${r.optional?'checked':''} onchange="procRecipeUpdate('${p.procId}',${i},'optional',this.checked)"> 선택</label>
+                    <label style="font-size:.72rem;color:#374151;display:flex;align-items:center;gap:.2rem" title="표준 대비 허용 변동 %">
+                        변동 ±<input type="number" value="${vp||''}" placeholder="0" min="0" step="1" onchange="procRecipeUpdate('${p.procId}',${i},'variancePct',this.value)"
+                            style="width:44px;text-align:right;padding:.2rem .25rem;font-size:.72rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">%</label>
+                    <input type="text" value="${_esc(r.memo||'')}" placeholder="메모" onchange="procRecipeUpdate('${p.procId}',${i},'memo',this.value)"
+                        style="flex:1;min-width:70px;padding:.25rem .3rem;font-size:.75rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
+                </div>
+            </div>`;
+            }).join('') || '<div style="font-size:.75rem;color:#9ca3af;padding:.2rem 0">등록된 재료 없음</div>';
             return `<div style="border:1px solid #86efac;border-top:none;border-radius:0 0 8px 8px;background:#f0fdf4;padding:.55rem .6rem;margin-top:-.35rem">
                 <div style="font-size:.72rem;font-weight:700;color:#166534;margin-bottom:.3rem">레시피 (재고 소모)</div>
                 <div style="display:flex;flex-direction:column;gap:.3rem;margin-bottom:.4rem">${rows}</div>
@@ -4022,6 +4073,8 @@
                         <input type="checkbox" ${meta.needsAnesthesia?'checked':''} onchange="procToggleFlag('${p.procId}','needsAnesthesia')"> 💉 마취 필요</label>
                     <label style="font-size:.76rem;color:#374151;display:flex;align-items:center;gap:.25rem;cursor:pointer">
                         <input type="checkbox" ${meta.needsPhoto!==false?'checked':''} onchange="procToggleFlag('${p.procId}','needsPhoto')"> 📷 촬영 필요</label>
+                    <label style="font-size:.76rem;color:#374151;display:flex;align-items:center;gap:.25rem;cursor:pointer">
+                        <input type="checkbox" ${meta.doctorInvolved!==false?'checked':''} onchange="procToggleFlag('${p.procId}','doctorInvolved')"> 👨‍⚕️ 원장 개입</label>
                     <label style="font-size:.76rem;color:#374151;display:flex;align-items:center;gap:.25rem">
                         소요 <input type="number" value="${meta.minutes||0}" onchange="procSetMinutes('${p.procId}',this.value)" style="width:52px;padding:.2rem .3rem;font-size:.76rem;border:1px solid #d1d5db;border-radius:var(--r-sm)"> 분</label>
                 </div>
@@ -4064,20 +4117,25 @@
             const meta=_procMetaEnsure(procId);
             meta.recipe.push({
                 itemId: inv?inv.id:'', itemName: inv?inv.name:name,
-                qty: Number(qtyEl?.value)||0, unit: inv?.unit||'개', memo:''
+                qty: Number(qtyEl?.value)||0, unit: inv?.unit||'개', memo:'',
+                optional:false, variancePct:0
             });
             _renderProcMasterList();
         }
         function procRecipeUpdate(procId, idx, field, val){
             const meta=_procMetaEnsure(procId); const r=meta.recipe[idx]; if(!r) return;
             if(field==='qty') r.qty=Number(String(val).replace(/[^\d.]/g,''))||0;
+            else if(field==='optional') r.optional=(val===true||val==='true');
+            else if(field==='variancePct'){ const n=Number(String(val).replace(/[^\d.]/g,'')); r.variancePct=isFinite(n)?n:0; }
             else r[field]=val;
+            if(field==='qty') _renderProcMasterList();   // 환산 배지·불일치 목록 갱신
+            else if(field!=='memo') _renderProcMismatchBox();
         }
         function procRecipeRemove(procId, idx){
             const meta=_procMetaEnsure(procId); meta.recipe.splice(idx,1); _renderProcMasterList();
         }
         function procToggleFlag(procId, flag){
-            const meta=_procMetaEnsure(procId); meta[flag]=!(flag==='needsPhoto'?meta.needsPhoto!==false:meta[flag]);
+            const meta=_procMetaEnsure(procId); meta[flag]=!((flag==='needsPhoto'||flag==='doctorInvolved')?meta[flag]!==false:meta[flag]);
         }
         function procSetMinutes(procId, val){
             const meta=_procMetaEnsure(procId); meta.minutes=Number(String(val).replace(/[^\d]/g,''))||0;
@@ -4088,18 +4146,34 @@
             try{
                 const now=new Date().toISOString();
                 const by=currentUser?.name||currentUser?.id||'staff';
+                const _erp=!!(window.ErpCore&&typeof ErpCore.toBase==='function');
+                if(!_erp) console.warn('[ERP] erp-core.js 미로드 — 레시피 baseQty 를 null 로 저장합니다.');
                 // 파생 필드 + 사용자 편집 필드 함께 upsert (문서 없을 때도 생성)
                 const payload={
                     code: meta.code||p.code||'', name: p.name||'', category: p.category||'',
                     treatmentName: p.treatmentName||'', price: Number(p.price)||0, vatIncluded:true,
-                    recipe: (meta.recipe||[]).map(r=>({itemId:r.itemId||'',itemName:r.itemName||'',qty:Number(r.qty)||0,unit:r.unit||'',memo:r.memo||''})),
+                    recipe: (meta.recipe||[]).map(r=>{
+                        const qty=Number(r.qty)||0, unit=r.unit||'';
+                        let baseQty=null;
+                        if(_erp){
+                            const inv=(r.itemId&&(invItems||[]).find(i=>i.id===r.itemId))||_findInvByName(r.itemName);
+                            if(inv){ const b=ErpCore.toBase(inv, qty, unit); baseQty=(b==null||!isFinite(b))?null:b; }
+                        }
+                        const vp=Number(r.variancePct);
+                        return {itemId:r.itemId||'',itemName:r.itemName||'',qty,unit,memo:r.memo||'',
+                            optional:Boolean(r.optional), variancePct:isFinite(vp)?vp:0, baseQty};
+                    }),
                     equipment: Array.isArray(meta.equipment)?meta.equipment.slice():[],
                     prepNote: meta.prepNote||'',
                     needsAnesthesia: !!meta.needsAnesthesia, needsPhoto: meta.needsPhoto!==false,
+                    doctorInvolved: meta.doctorInvolved!==false,
                     minutes: Number(meta.minutes)||0, active:true, updatedAt:now, updatedBy:by
                 };
                 await db.collection('procedures').doc(procId).set(payload, {merge:true});
-                _chartToast('시술 레시피 저장됨');
+                meta.recipe=payload.recipe.map(r=>({...r}));
+                const _bad=(_procRecipePreview(meta.recipe)||[]).filter(x=>!x.ok).length;
+                _chartToast(_bad?`시술 레시피 저장됨 · ⚠ 단위 불일치 ${_bad}건`:'시술 레시피 저장됨');
+                _renderProcMasterList();
             }catch(e){ alert('저장 실패: '+(e?.message||e)); }
         }
 
@@ -11418,6 +11492,7 @@
                         prepNote: x.prepNote||'',
                         needsAnesthesia: !!x.needsAnesthesia,
                         needsPhoto: x.needsPhoto!==false,
+                        doctorInvolved: x.doctorInvolved!==false,
                         minutes: Number(x.minutes)||0,
                         code: x.code||''
                     };
@@ -24353,7 +24428,7 @@
     <script src="treat-prep.js?v=20261217d"></script>
     <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="equipment.js?v=20261219a"></script>
-    <script src="erp-core.js?v=20261219a"></script>
+    <script src="erp-core.js?v=20261219b"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261216b"></script>

@@ -253,3 +253,12 @@
 - 화면: 재고 홈 맨 아래 **🔧 장비 원가 관리 (관리자)**(`equipToolBtn`, `_isCostAdminUser()` 일 때만) → `openEquipmentTool()` 모달(목록 + 등록/수정, 삭제 없음).
   로더 `_loadEquipment(force)` 는 관리자 아니면 Firestore 를 읽지 않는다. 시술별 사용량(equipmentUsage)·ROI 는 Phase 4-4.
 - 테스트: `node --test test/erp`.
+
+## 🧾 ERP 시술 마스터 레시피 단위 점검 (2026-12-19 ERP 1-3)
+
+- 시술 마스터(`openProcMaster`) 레시피 행마다 **환산 배지**(`ErpCore.recipePreview` — 예 `30U = 0.3 개`, 실패는 빨강 `⚠ 단위 불일치`/`⚠ 재고 품목 없음`)
+  + 모달 상단 `#procMasterMismatchBox`(`ErpCore.recipeMismatches`, 활성 시술 전체) + 시술 줄 `⚠ N`.
+- 레시피 행 새 필드: `optional`(선택 사용) · `variancePct`(허용 변동 %) · `baseQty`(저장 시 `toBase` 결과, 환산 불가·품목 없음이면 null).
+  시술 문서 새 필드 `doctorInvolved`(👨‍⚕️ 원장 개입, 없으면 true). 기존 행은 false·0·true 로 읽는다.
+- ⚠️ 차감 엔진(`chartingPrepComplete`·`_makeRecipeSnapshot`)은 아직 이 필드를 쓰지 않는다(다음 단계).
+- 테스트: `node --test test/erp` (`test/erp/recipe.test.mjs`).
