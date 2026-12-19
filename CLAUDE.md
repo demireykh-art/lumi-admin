@@ -312,3 +312,19 @@
   openUnits·locations 복원, **원본 tx 1건당 refund tx 1건**(qty 양수, balanceAfter, locBreakdown=toSealed, openBreakdown, refundedFrom=원본 tx id, refundReason prep_revert|visit_delete).
   open·dispose tx 는 예외 없이 건너뜀(폐기분은 환원하지 않음). 개봉 잔량이 함량만큼 꽉 차도 openUnit 은 active 로 남는다(정리 UI 는 2-4).
 - 테스트: `node --test test/erp` (`test/erp/prep-v2.test.mjs` — 가짜 트랜잭션: 소분·잔량 선소진·SHORT 무쓰기·단위 불일치·dispose·refund·방문 삭제).
+
+## 🧪 ERP 2-4 개봉 잔량 · 만료 폐기 UI (2026-12-20)
+
+- 순수 헬퍼(`erp-core.js`): **`summarizeOpenUnits(item, now?)`** → `{active, expired, closed, totalActiveUsage, totalExpiredUsage, hasExpired}`
+  (active = status 'active'·잔량>0·만료 전(expiresAt 없으면 만료 전), expired = active 인데 expiresAt<=now, 닫힌 것은 `closed` 에만 · openedAt 오래된 순 · 입력 불변) ·
+  **`buildDisposeOpenPlan(item, openId, now?, reason='expired_open')`** — 없으면 `OPEN_NOT_FOUND`, 닫힘/잔량 0 이면 `OPEN_NOT_ACTIVE`.
+  닫힘 규칙은 엔진과 같이 **배열에서 지우지 않고** `status:'disposed', remainingQty:0, disposedQty, disposedAt, closedAt, closeReason(=reason)` 로 남긴다.
+  `disposeTx{type:'dispose', reason, openId, openUnitId, loc, qtyBase, qty:-qtyBase, usageQty:-잔량, usageUnit, unitCost:invUnitCost, costWon}`.
+- 화면(`staff.html`): 품목 수정 모달 `#invOpenUnitsSection` ← `renderInvOpenUnitsCard(itemId)`(openPolicy 'none' 이고 openUnits 없으면 숨김, 만료 🔴 → 사용 가능 🟢, 최근 닫힘 3건 회색).
+  [🗑 폐기 기록] → `disposeInvOpenUnit(itemId, openId, reason)`: `_uiConfirm` → `db.runTransaction`(inventory 재읽기 → plan → inventory `{openUnits, updatedAt}` +
+  `inventoryTransactions` dispose 1건 `{itemId, itemName, type, reason, qty, qtyBase, baseQty, usageQty, usageUnit, unitCost, costWon, balanceAfter(=currentStock), openUnitId, openId, loc, staff*, createdBy, createdAt}`).
+  **sealed locations·currentStock 은 건드리지 않는다.** 미만료 잔량 수동 폐기는 reason `manual_dispose`.
+- 재고 홈: 만료 건수 ≥1 이면 **⏰ 만료 개봉 잔량** 카드(`_invExpiredOpenCount`, 배지 속성 `data-expired-open-badge` — 구매요청 배지와 분리) → `showInvListExpiredOpen()`(필터 `_invForceExpiredOpen`).
+  품목 행 칩 `_invOpenChip`: ⏰ 만료 N / 🧪 개봉 N → `openEditItemModal(id,{focusOpen:true})`.
+- 2-3 의 single_use 잔량 dispose tx 는 usageQty 가 양수로 남아 있다(2-4 dispose 는 음수). 집계 시 qty(base, 음수)를 기준으로 쓴다.
+- 테스트: `node --test test/erp` (`test/erp/open-ui.test.mjs`).

@@ -652,6 +652,102 @@
     return plan;
   }
 
+  // ---------- 3-5) 개봉 잔량 현황 · 폐기 계획 (ERP 2-4) ----------
+  // summarizeOpenUnits — openUnits 를 active(만료 전) / expired(만료, 아직 active) 로 나눈다.
+  //   닫힌 것(status ≠ 'active' 또는 잔량 0)은 closed 에만(최근 닫힌 순). 입력 불변.
+  function openClosedAt(ou) {
+    var t = toMs(ou && (ou.closedAt || ou.disposedAt));
+    return isFinite(t) ? t : 0;
+  }
+  function summarizeOpenUnits(item, now) {
+    var tNow = nowMs(now);
+    var list = item && Array.isArray(item.openUnits) ? item.openUnits : [];
+    var active = [], expired = [], closed = [];
+    var sorted = list.map(function (ou, idx) { return { ou: ou, idx: idx }; })
+      .filter(function (x) { return x.ou && typeof x.ou === 'object'; });
+    sorted.sort(function (a, b) {
+      var ta = toMs(a.ou.openedAt), tb = toMs(b.ou.openedAt);
+      ta = isFinite(ta) ? ta : 0; tb = isFinite(tb) ? tb : 0;
+      return ta - tb || a.idx - b.idx;
+    });
+    sorted.forEach(function (x) {
+      var ou = x.ou;
+      var isActive = (ou.status || 'active') === 'active' && Number(ou.remainingQty) > EPS;
+      if (!isActive) { closed.push(clone(ou)); return; }
+      var exp = toMs(ou.expiresAt);
+      if (isFinite(exp) && exp <= tNow) expired.push(clone(ou));
+      else active.push(clone(ou));
+    });
+    closed.sort(function (a, b) { return openClosedAt(b) - openClosedAt(a); });
+    function sum(arr) { return r4(arr.reduce(function (s, ou) { return s + (Number(ou.remainingQty) || 0); }, 0)); }
+    return {
+      active: active,
+      expired: expired,
+      closed: closed,
+      totalActiveUsage: sum(active),
+      totalExpiredUsage: sum(expired),
+      hasExpired: expired.length > 0
+    };
+  }
+
+  // buildDisposeOpenPlan — openId 의 개봉 잔량을 폐기하는 계획. 닫힘 규칙은 buildDeductionPlanV2 와 같다:
+  //   배열에서 지우지 않고 status 'disposed' + remainingQty 0 + disposedAt/closedAt + closeReason 으로 남긴다.
+  //   sealed(locations)·currentStock 은 건드리지 않는다(개봉 때 이미 차감됨).
+  function buildDisposeOpenPlan(item, openId, now, reason) {
+    item = item || {};
+    var tNow = nowMs(now);
+    var nowIso = new Date(tNow).toISOString();
+    var why = reason || 'expired_open';
+    var inOpen = Array.isArray(item.openUnits) ? item.openUnits : [];
+    var idx = -1;
+    for (var i = 0; i < inOpen.length; i++) {
+      if (inOpen[i] && openId != null && inOpen[i].openId === openId) { idx = i; break; }
+    }
+    if (idx < 0) return { ok: false, error: 'OPEN_NOT_FOUND', message: '개봉 잔량을 찾을 수 없습니다(이미 정리됐을 수 있습니다).', openUnitId: openId };
+    var src = inOpen[idx];
+    var remaining = Number(src.remainingQty) || 0;
+    if ((src.status || 'active') !== 'active' || remaining <= EPS) {
+      return { ok: false, error: 'OPEN_NOT_ACTIVE', message: '이미 닫힌 개봉 잔량입니다(' + (src.status || 'empty') + ').', openUnitId: openId };
+    }
+    var c = contentOf(item);
+    var cq = Number(src.contentQty) > 0 ? Number(src.contentQty) : (c.qty > 0 ? c.qty : 1);
+    var cu = src.contentUnit || c.unit || baseUnitOf(item);
+    var qtyBase = r4(remaining / cq);
+    var unitCost = invUnitCost(item);
+    var costWon = Math.round(qtyBase * unitCost);
+    var openUnits = clone(inOpen);
+    var ou = openUnits[idx];
+    ou.status = 'disposed';
+    ou.remainingQty = 0;
+    ou.disposedQty = r4(remaining);
+    ou.disposedAt = nowIso;
+    ou.closedAt = nowIso;
+    ou.closeReason = why;
+    var disposeTx = {
+      type: 'dispose', reason: why, openId: openId, openUnitId: openId, loc: src.loc != null ? src.loc : null,
+      qtyBase: qtyBase, qty: -qtyBase, usageQty: -r4(remaining), usageUnit: cu,
+      unitCost: unitCost, costWon: costWon
+    };
+    return {
+      ok: true,
+      openUnitId: openId,
+      loc: disposeTx.loc,
+      contentQty: cq,
+      remainingQty: r4(remaining),
+      qtyBase: qtyBase,
+      qty: -qtyBase,
+      usageQty: -r4(remaining),
+      usageUnit: cu,
+      unitCost: unitCost,
+      costWon: costWon,
+      reason: why,
+      expired: (function () { var e = toMs(src.expiresAt); return isFinite(e) && e <= tNow; })(),
+      openUnits: openUnits,
+      openClosed: [{ openId: openId, closeReason: why }],
+      disposeTx: disposeTx
+    };
+  }
+
   // ---------- 3-4) 준비카드 recipeSnapshot → 품목별 필요량(base) (ERP 2-3) ----------
   // 행 우선순위: actualBase(숫자) → 실사용 입력(actualQty ≠ plannedQty)이면 toBase(actualQty)
   //            → plannedBase(숫자, 시술 마스터 baseQty) → toBase(actualQty ?? plannedQty).
@@ -819,6 +915,8 @@
     buildDeductionPlanV2: buildDeductionPlanV2,
     buildRefundPlanV2: buildRefundPlanV2,
     invUnitCost: invUnitCost,
+    summarizeOpenUnits: summarizeOpenUnits,
+    buildDisposeOpenPlan: buildDisposeOpenPlan,
     prepRowNeedBase: prepRowNeedBase,
     aggregatePrepNeeds: aggregatePrepNeeds,
     unitErrorMessage: unitErrorMessage,

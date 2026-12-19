@@ -103,7 +103,7 @@ test('래퍼: chartingPrepComplete 는 chartingPrepCompleteV2 를 부르는 한 
   assert.match(src, /return chartingPrepCompleteV2\(cardId\)/);
   assert.ok(src.split('\n').length === 1);
   assert.match(SRC, /async function chartingPrepCompleteV1\(cardId\)/, '롤백용 v1 이 남아 있다');
-  assert.match(SRC, /erp-core\.js\?v=20261220a/);
+  assert.match(SRC, /erp-core\.js\?v=20261220[a-z]/);
 });
 
 test('소분: 보톡스 100U 재고에서 30U → 0.3개 차감 + openUnits 70U 생성 · tx 2건(procedure_use + open)', async () => {

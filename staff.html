@@ -2575,6 +2575,9 @@
                     </div>
                 </div>
 
+                <!-- 🧪 개봉 잔량 (ERP 2-4 · renderInvOpenUnitsCard) -->
+                <div id="invOpenUnitsSection" style="display:none;margin-top:.75rem"></div>
+
                 <!-- 단종 여부 -->
                 <label style="display:flex;align-items:center;gap:.5rem;margin-top:.75rem;padding:.6rem;background:#f9fafb;border:1px dashed #d1d5db;border-radius:var(--r-sm);cursor:pointer">
                     <input type="checkbox" id="editItemDiscontinued" style="width:18px;height:18px">
@@ -8593,6 +8596,10 @@
             if(typeof _invForceUnassigned!=='undefined' && _invForceUnassigned){
                 items=items.filter(i=>_invIsUnassigned(i));
             }
+            // ⏰ 만료 개봉 잔량 강제 필터 — 홈 '만료 개봉 잔량' 카드 진입 시 (ERP 2-4)
+            if(_invForceExpiredOpen){
+                items=items.filter(i=>_invOpenSummary(i).expired.length>0);
+            }
             // 30일+ 미사용 필터
             if(showInvUnusedOnly){
                 const cutoff=Date.now()-30*24*60*60*1000;
@@ -8745,10 +8752,11 @@
                     </div>`;
                 }
 
+                const openChip=_invOpenChip(item);
                 return `<div class="inv-item-row ${isSaved?'saved':''}" id="inv-row-${item.id}" style="${lowBg}">
                     <div class="inv-item-row-header">
                         <div class="inv-item-info">
-                            <div class="inv-item-name">${item.parentName?`<span style="display:inline-block;background:#eef2ff;color:#4338ca;font-size:.6rem;padding:1px 6px;border-radius:var(--r-sm);vertical-align:middle;margin-right:4px">📂 ${item.parentName}</span>`:''}<span onclick="openConsumptionModal('${item.id}')" title="클릭 → 소진 추이" style="cursor:pointer;text-decoration:underline;text-decoration-color:#c4b5fd;text-underline-offset:2px">${item.name}</span>${giftBadge}${_invProdSub(item)}${memoLine}${primaryAction?' '+primaryAction:''}${dcBadge}${isLow?' <span style="display:inline-block;background:var(--red);color:#fff;font-size:.6rem;padding:1px 5px;border-radius:3px;vertical-align:middle;margin-left:4px">발주필요</span>':'' }</div>
+                            <div class="inv-item-name">${item.parentName?`<span style="display:inline-block;background:#eef2ff;color:#4338ca;font-size:.6rem;padding:1px 6px;border-radius:var(--r-sm);vertical-align:middle;margin-right:4px">📂 ${item.parentName}</span>`:''}<span onclick="openConsumptionModal('${item.id}')" title="클릭 → 소진 추이" style="cursor:pointer;text-decoration:underline;text-decoration-color:#c4b5fd;text-underline-offset:2px">${item.name}</span>${giftBadge}${_invProdSub(item)}${memoLine}${primaryAction?' '+primaryAction:''}${dcBadge}${isLow?' <span style="display:inline-block;background:var(--red);color:#fff;font-size:.6rem;padding:1px 5px;border-radius:3px;vertical-align:middle;margin-left:4px">발주필요</span>':'' }${openChip}</div>
                             <div class="inv-item-meta">
                                 <span>${catLabel}</span>
                                 <span>총 재고: <strong>${sysStock}</strong> ${item.unit||'개'}</span>
@@ -19156,10 +19164,14 @@
             buy:()=>openSuppliesCatalog(),
             prep:()=>showInvPrep(),
             requests:()=>openPurchaseRequestsView(),
+            expiredOpen:()=>showInvListExpiredOpen(),
         };
+        // 기존 등록 객체가 있어도 새 액션은 붙인다
+        if(!window._invHomeActions.expiredOpen) window._invHomeActions.expiredOpen=()=>showInvListExpiredOpen();
         function renderInvHome(){
             const grid=document.getElementById('invHomeGrid');
             if(!grid) return;
+            const _expOpenN=_invExpiredOpenCount(); // ⏰ 만료 개봉 잔량 (ERP 2-4) — 0이면 카드 숨김
             const cards=[
                 {act:'all',label:'전체',icon:'📋',color:'#374151',count:_invCatCount('')},
                 {act:'nursing',label:'간호',icon:'💉',color:'#0369a1',count:_invCatCount('nursing')},
@@ -19167,6 +19179,7 @@
                 {act:'desk',label:'데스크',icon:'🖥️',color:'#7c2d12',count:_invCatCount('desk')},
                 {act:'common',label:'공용',icon:'📎',color:'#4b5563',count:_invCatCount('common')},
                 {act:'low',label:'발주 필요',icon:'⚠️',color:'#dc2626',count:_invLowStockCount()},
+                ...(_expOpenN>0?[{act:'expiredOpen',label:'만료 개봉 잔량',icon:'⏰',color:'#dc2626',count:_expOpenN,badge:_expOpenN,badgeAttr:'data-expired-open-badge'}]:[]),
                 {act:'unassigned',label:'위치 미지정',icon:'📍',color:'#b45309',count:_invUnassignedCount()},
                 {act:'unused',label:'안쓰는 제품',icon:'😴',color:'#7c3aed',count:_invUnusedCountCard()},
                 {act:'buy',label:'비품 구입',icon:'🛍️',color:'#16a34a',count:''},
@@ -19175,7 +19188,7 @@
             ];
             grid.innerHTML=cards.map(c=>`
                 <button type="button" data-inv-home-act="${c.act}" style="position:relative;border:1px solid #e5e7eb;background:#fff;padding:1rem .75rem;border-radius:var(--r);cursor:pointer;text-align:center;display:flex;flex-direction:column;align-items:center;gap:.35rem;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:transform .1s;touch-action:manipulation">
-                    ${c.badge!==undefined?`<span data-purchase-badge style="position:absolute;top:8px;right:10px;min-width:20px;height:20px;padding:0 5px;background:#dc2626;color:#fff;border-radius:var(--r);font-size:.72rem;font-weight:800;align-items:center;justify-content:center;display:${c.badge>0?'flex':'none'}">${c.badge}</span>`:''}
+                    ${c.badge!==undefined?`<span ${c.badgeAttr||'data-purchase-badge'} style="position:absolute;top:8px;right:10px;min-width:20px;height:20px;padding:0 5px;background:#dc2626;color:#fff;border-radius:var(--r);font-size:.72rem;font-weight:800;align-items:center;justify-content:center;display:${c.badge>0?'flex':'none'}">${c.badge}</span>`:''}
                     <span style="font-size:2rem">${c.icon}</span>
                     <span style="font-weight:700;color:${c.color};font-size:1rem">${c.label}</span>
                     ${c.count!==''?`<span style="font-size:.72rem;color:#6b7280">${c.count}건</span>`:''}
@@ -19533,6 +19546,7 @@
             _invForceLowStock=false;
             _invForceDiscontinued=false;
             if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
+            _invForceExpiredOpen=false;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='📦 '+(title||'재고 실사');
             document.getElementById('invHomeView').style.display='none';
@@ -19551,10 +19565,12 @@
             if(window.TreatPrepTab) TreatPrepTab.open();
         }
         let _invForceLowStock=false;
+        var _invForceExpiredOpen=false; // ⏰ 만료 개봉 잔량 필터 (ERP 2-4)
         function showInvListLowStock(){
             currentInvCat='';
             showInvUnusedOnly=false;
             if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
+            _invForceExpiredOpen=false;
             _invForceLowStock=true;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='⚠️ 발주 필요 품목';
@@ -19571,6 +19587,7 @@
             showInvUnusedOnly=false;
             _invForceLowStock=false;
             if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
+            _invForceExpiredOpen=false;
             _invForceDiscontinued=true;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='🏳️ 단종 예정 품목';
@@ -19585,6 +19602,7 @@
             currentInvCat='';
             _invForceLowStock=false;
             if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
+            _invForceExpiredOpen=false;
             showInvUnusedOnly=true;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='😴 30일+ 미사용 품목';
@@ -19595,6 +19613,159 @@
             renderInvCatButtons();
             renderInvParentButtons();
             renderInvAuditList();
+        }
+
+        // ===== 🧪 개봉 잔량 · ⏰ 만료 폐기 (ERP 2-4) =====
+        // 계산은 erp-core.js summarizeOpenUnits / buildDisposeOpenPlan. 여기는 화면·Firestore 쓰기만.
+        var _INV_OPEN_EMPTY={active:[],expired:[],closed:[],totalActiveUsage:0,totalExpiredUsage:0,hasExpired:false};
+        function _invOpenSummary(item, now){
+            if(!item||!Array.isArray(item.openUnits)||!item.openUnits.length) return _INV_OPEN_EMPTY;
+            if(!window.ErpCore||typeof ErpCore.summarizeOpenUnits!=='function') return _INV_OPEN_EMPTY;
+            try{ return ErpCore.summarizeOpenUnits(item, now||new Date().toISOString()); }catch(_){ return _INV_OPEN_EMPTY; }
+        }
+        function _invExpiredOpenCount(){
+            const now=new Date().toISOString();
+            return (invItems||[]).reduce((s,i)=>s+_invOpenSummary(i,now).expired.length,0);
+        }
+        function _invOpenFmt(n){ const v=Number(n)||0; return String(Math.round(v*100)/100); }
+        function _invOpenTime(v){
+            const ms=(window.ErpCore&&ErpCore.toMs)?ErpCore.toMs(v):new Date(v).getTime();
+            if(!isFinite(ms)) return '-';
+            try{ return new Date(ms).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}); }
+            catch(_){ return new Date(ms).toISOString().slice(5,16).replace('T',' '); }
+        }
+        function _invOpenUnitOf(item, ou){
+            const cq=Number(ou&&ou.contentQty)>0?Number(ou.contentQty):(Number(item&&item.contentQty)>0?Number(item.contentQty):0);
+            const cu=(ou&&ou.contentUnit)||(item&&item.contentUnit)||(item&&item.unit)||'';
+            return {cq, cu};
+        }
+        // 품목 행 작은 칩: ⏰ 만료 N / 🧪 개봉 N → 품목 상세(개봉 잔량 카드)
+        function _invOpenChip(item){
+            const s=_invOpenSummary(item);
+            if(!s.expired.length&&!s.active.length) return '';
+            const id=_esc(item.id);
+            const st='display:inline-block;font-size:.6rem;padding:1px 5px;border-radius:3px;vertical-align:middle;margin-left:4px;cursor:pointer;font-weight:700;';
+            if(s.expired.length) return ` <span data-open-chip onclick="openEditItemModal('${id}',{focusOpen:true})" title="만료된 개봉 잔량 — 눌러서 폐기 기록" style="${st}background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5">⏰ 만료 ${s.expired.length}</span>`;
+            return ` <span data-open-chip onclick="openEditItemModal('${id}',{focusOpen:true})" title="사용 중인 개봉 잔량" style="${st}background:#ecfdf5;color:#047857;border:1px solid #a7f3d0">🧪 개봉 ${s.active.length}</span>`;
+        }
+        function showInvListExpiredOpen(){
+            currentInvCat='';
+            currentInvParent='';
+            showInvUnusedOnly=false;
+            _invForceLowStock=false;
+            _invForceDiscontinued=false;
+            if(typeof _invForceUnassigned!=='undefined') _invForceUnassigned=false;
+            _invForceExpiredOpen=true;
+            const t=document.getElementById('invListTitle');
+            if(t) t.textContent='⏰ 만료 개봉 잔량 품목';
+            document.getElementById('invHomeView').style.display='none';
+            const pv=document.getElementById('invPrepView'); if(pv) pv.style.display='none';
+            document.getElementById('invListView').style.display='';
+            renderInvCatButtons();
+            renderInvParentButtons();
+            renderInvAuditList();
+            if(typeof _updateInvParentDropdown==='function') _updateInvParentDropdown();
+        }
+        // 품목 상세(수정 모달) "🧪 개봉 잔량" 카드
+        function renderInvOpenUnitsCard(itemId){
+            const box=document.getElementById('invOpenUnitsSection');
+            if(!box) return;
+            const item=(invItems||[]).find(i=>i.id===itemId);
+            const policy=(item&&item.openPolicy)||'none';
+            const hasArr=!!(item&&Array.isArray(item.openUnits)&&item.openUnits.length);
+            if(!item||(policy==='none'&&!hasArr)||!window.ErpCore||typeof ErpCore.summarizeOpenUnits!=='function'){
+                box.style.display='none'; box.innerHTML=''; box.onclick=null; return;
+            }
+            const s=_invOpenSummary(item);
+            const policyLabel={reuse_until_expiry:'개봉 후 만료까지 재사용',single_use_dispose:'1회 사용 후 잔량 폐기',none:'개봉 정책 없음'}[policy]||policy;
+            const row=(ou, expired)=>{
+                const {cq,cu}=_invOpenUnitOf(item, ou);
+                const remain=`${_invOpenFmt(ou.remainingQty)} ${_esc(cu)}${cq>0?` / ${_invOpenFmt(cq)} ${_esc(cu)}`:''}`;
+                const loc=ou.loc||item.location||'-';
+                const badge=expired
+                    ?'<span style="background:#fee2e2;color:#b91c1c;font-size:.68rem;font-weight:800;padding:1px 6px;border-radius:3px">🔴 만료됨</span>'
+                    :'<span style="background:#dcfce7;color:#15803d;font-size:.68rem;font-weight:800;padding:1px 6px;border-radius:3px">🟢 사용 가능</span>';
+                const btn=`<button type="button" data-dispose-open="${_esc(ou.openId)}" data-dispose-reason="${expired?'expired_open':'manual_dispose'}"
+                    style="${expired?'background:#dc2626;color:#fff;border:1px solid #dc2626':'background:#fff;color:#b91c1c;border:1px solid #fca5a5'};font-size:.72rem;font-weight:700;padding:.3rem .6rem;border-radius:var(--r-sm);cursor:pointer;white-space:nowrap">🗑 폐기 기록</button>`;
+                return `<div style="display:flex;align-items:center;gap:.5rem;padding:.5rem .55rem;margin-top:.35rem;border-radius:var(--r-sm);${expired?'background:#fef2f2;border:1px solid #fecaca':'background:#fff;border:1px solid #e5e7eb'}">
+                    <div style="flex:1;min-width:0;font-size:.78rem;line-height:1.45">
+                        <div>${badge} <strong style="font-size:.9rem">${remain}</strong> <span style="color:#6b7280">· 📍 ${_esc(loc)}</span></div>
+                        <div style="color:#6b7280;font-size:.7rem">개봉 ${_esc(_invOpenTime(ou.openedAt))} · 만료 ${ou.expiresAt?_esc(_invOpenTime(ou.expiresAt)):'-'}</div>
+                    </div>${btn}</div>`;
+            };
+            const closedRows=s.closed.slice(0,3).map(ou=>{
+                const {cu}=_invOpenUnitOf(item, ou);
+                const lbl=ou.status==='disposed'?`폐기${Number(ou.disposedQty)>0?` ${_invOpenFmt(ou.disposedQty)} ${_esc(cu)}`:''}`:'소진';
+                return `<div style="color:#9ca3af;font-size:.68rem;margin-top:.2rem">· ${lbl} · ${_esc(ou.loc||'-')} · ${_esc(_invOpenTime(ou.closedAt||ou.disposedAt||ou.openedAt))}${ou.closeReason?` (${_esc(ou.closeReason)})`:''}</div>`;
+            }).join('');
+            const {cu:headU}=_invOpenUnitOf(item, {});
+            const list=s.expired.map(ou=>row(ou,true)).join('')+s.active.map(ou=>row(ou,false)).join('');
+            box.innerHTML=`<div style="border:1px solid ${s.hasExpired?'#fca5a5':'#e5e7eb'};background:${s.hasExpired?'#fffbfb':'#f9fafb'};border-radius:var(--r-sm);padding:.6rem .7rem">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem">
+                    <strong style="font-size:.9rem">🧪 개봉 잔량</strong>
+                    <span style="font-size:.68rem;color:#6b7280">${_esc(policyLabel)}</span>
+                </div>
+                ${(s.active.length||s.expired.length)
+                    ?`<div style="font-size:.72rem;color:#374151;margin-top:.2rem">사용 가능 ${s.active.length}건 · ${_invOpenFmt(s.totalActiveUsage)} ${_esc(headU)}${s.expired.length?` · <span style="color:#b91c1c;font-weight:700">만료 ${s.expired.length}건 · ${_invOpenFmt(s.totalExpiredUsage)} ${_esc(headU)}</span>`:''}</div>${list}`
+                    :'<div style="font-size:.75rem;color:#6b7280;margin-top:.25rem">열려 있는 개봉 잔량이 없습니다.</div>'}
+                ${closedRows?`<div style="margin-top:.4rem;border-top:1px dashed #e5e7eb;padding-top:.3rem"><div style="color:#9ca3af;font-size:.66rem">최근 닫힘</div>${closedRows}</div>`:''}
+            </div>`;
+            box.style.display='';
+            box.onclick=function(e){
+                const b=e.target.closest('[data-dispose-open]');
+                if(!b) return;
+                disposeInvOpenUnit(itemId, b.getAttribute('data-dispose-open'), b.getAttribute('data-dispose-reason'));
+            };
+        }
+        // [폐기 기록] — 트랜잭션: inventory 최신 openUnits 재읽기 → buildDisposeOpenPlan → openUnits·updatedAt + dispose tx 1건
+        //   sealed locations·currentStock 은 건드리지 않는다(개봉 때 이미 차감됨).
+        let _invDisposeBusy=false;
+        async function disposeInvOpenUnit(itemId, openId, reason){
+            if(_invDisposeBusy) return;
+            if(!window.ErpCore||typeof ErpCore.buildDisposeOpenPlan!=='function'){ alert('erp-core.js 를 불러오지 못했습니다. 새로고침 해주세요.'); return; }
+            const item=(invItems||[]).find(i=>i.id===itemId);
+            if(!item){ alert('품목을 찾을 수 없습니다.'); return; }
+            const ou=(Array.isArray(item.openUnits)?item.openUnits:[]).find(o=>o&&o.openId===openId);
+            if(!ou){ alert('개봉 잔량을 찾을 수 없습니다. 새로고침 해주세요.'); return; }
+            const why=reason==='manual_dispose'?'manual_dispose':'expired_open';
+            const {cq,cu}=_invOpenUnitOf(item, ou);
+            const label=`${_invOpenFmt(ou.remainingQty)} ${cu}${cq>0?` / ${_invOpenFmt(cq)} ${cu}`:''}`;
+            const ok=await _uiConfirm(`🧪 개봉 잔량 [${label}]을 폐기 기록할까요?${why==='manual_dispose'?'\n(아직 만료 전입니다)':''}\n잔량은 재고에서 빠지고 원장(inventoryTransactions)에 dispose로 남습니다.`);
+            if(!ok) return;
+            const now=new Date().toISOString();
+            const by=currentUser?.name||currentUser?.id||'staff';
+            const ref=db.collection('inventory').doc(itemId);
+            let result=null;
+            _invDisposeBusy=true;
+            try{
+                await db.runTransaction(async t=>{
+                    result=null; // 재시도 대비
+                    const snap=await t.get(ref);
+                    if(!snap.exists) throw new Error('품목 문서가 없습니다.');
+                    const data=snap.data()||{};
+                    const plan=ErpCore.buildDisposeOpenPlan({id:itemId, ...data}, openId, now, why);
+                    if(!plan.ok) throw new Error(plan.message||plan.error);
+                    const openUnits=_erpPlain(plan.openUnits||[]);
+                    t.update(ref, {openUnits, updatedAt:now});
+                    const cs=Number(data.currentStock);
+                    const balanceAfter=(data.currentStock!=null&&isFinite(cs))?cs:_sumLoc(data.locations);
+                    const txRef=db.collection('inventoryTransactions').doc();
+                    t.set(txRef, _erpPlain({ itemId, itemName:data.name||item.name||'', type:'dispose', reason:plan.reason,
+                        qty:plan.qty, qtyBase:plan.qtyBase, baseQty:plan.qty, usageQty:plan.usageQty, usageUnit:plan.usageUnit,
+                        unitCost:plan.unitCost, costWon:plan.costWon, balanceAfter, openUnitId:openId, openId, loc:plan.loc??null,
+                        staffId:currentUser?.id||'', staffName:by, role:currentUser?.role||'', createdBy:by, createdAt:now }));
+                    result={plan, openUnits, txId:txRef.id};
+                });
+            }catch(e){
+                alert('폐기 기록 실패: '+(e?.message||e));
+                return;
+            }finally{ _invDisposeBusy=false; }
+            item.openUnits=result.openUnits; item.updatedAt=now;
+            renderInvOpenUnitsCard(itemId);
+            if(typeof renderInvHome==='function') renderInvHome();
+            const lv=document.getElementById('invListView');
+            if(lv&&lv.style.display!=='none'&&typeof renderInvAuditList==='function') renderInvAuditList();
+            _chartToast(`폐기 기록 완료: ${_invOpenFmt(-result.plan.usageQty)} ${result.plan.usageUnit||''} · ₩${(Number(result.plan.costWon)||0).toLocaleString()}`);
         }
 
         // ===== 📍 위치 미지정 품목 =====
@@ -19609,6 +19780,7 @@
             showInvUnusedOnly=false;
             _invForceLowStock=false;
             _invForceDiscontinued=false;
+            _invForceExpiredOpen=false;
             _invForceUnassigned=true;
             const t=document.getElementById('invListTitle');
             if(t) t.textContent='📍 위치 미지정 품목';
@@ -21170,7 +21342,7 @@
             return {products, def:products.find(p=>p.isDefault)||null};
         }
 
-        function openEditItemModal(itemId){
+        function openEditItemModal(itemId, opts){
             const item=invItems.find(i=>i.id===itemId);
             if(!item){alert('품목을 찾을 수 없습니다.');return;}
 
@@ -21238,7 +21410,11 @@
             // 구성 없으면 역산: 박스1·할증0·박스당=수량 (저장된 purchaseQty엔 이미 할증 포함)
             document.getElementById('editItemPerBox').value = _hasBreakdown ? (Number(item.purchasePerBox)||1) : (totalQty||1);
             calcEditItemUnit();
+            renderInvOpenUnitsCard(itemId);
             openModal('editItemModal');
+            if(opts&&opts.focusOpen){
+                setTimeout(()=>{ const sec=document.getElementById('invOpenUnitsSection'); if(sec&&sec.style.display!=='none') sec.scrollIntoView({behavior:'smooth',block:'start'}); }, 80);
+            }
         }
         
         // 수정 모달 - 장소 행 추가
@@ -24724,7 +24900,7 @@
     <script src="treat-prep.js?v=20261217d"></script>
     <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="equipment.js?v=20261219a"></script>
-    <script src="erp-core.js?v=20261220a"></script>
+    <script src="erp-core.js?v=20261220b"></script>
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
