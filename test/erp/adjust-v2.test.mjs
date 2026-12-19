@@ -346,5 +346,5 @@ test('UI 소스: 준비카드 실사용 버튼 · 잠금 표시 · 모달 · erp
   assert.match(html, /openPrepAdjustModal\(/);
   assert.match(html, /🔒 당일 마감/);
   assert.match(extractFunction(SRC, 'openPrepAdjustModal'), /chartingPrepAdjust\(cardId/);
-  assert.match(SRC, /erp-core\.js\?v=20261220c/);
+  assert.match(SRC, /erp-core\.js\?v=20261220[c-z]/);
 });

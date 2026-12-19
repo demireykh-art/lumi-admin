@@ -8,6 +8,7 @@
      ③-2 차감 엔진 v2 buildDeductionPlanV2 · 환원 buildRefundPlanV2 (ERP 2-2)
      ④ 이론재고 theoretical = ledgerStart.qty + 이후 거래(tx.qty, 부호 포함) 합
      ⑤ 비정상 재고 탐지 룰 evalSingleGap · evalTrend · evalUnrecorded · evalPattern (ERP 3-1)
+     ⑥ 실사 v2 정산 계획 buildStockCountPlan · stockCountRow · errorBar (ERP 3-2)
    · 새 필드(baseUnit·contentQty·contentUnit·itemClass·openPolicy·openValidHours·openUnits·
      ledgerStart·products[].packUnit)가 없는 기존 품목에서도 동작한다(unit·volumeMl 폴백).
    · 단위가 안 맞으면 null — 절대 1:1 로 빼지 않는다.
@@ -1390,6 +1391,201 @@
     });
   }
 
+  // ---------- 6) 실사 v2 정산 계획 (ERP 3-2) ----------
+  // 실재고 = 봉인(sealed) 장소별 수량 + 개봉 잔량(active·만료 포함, 폐기 전이므로 아직 실물이 있다)을 base 로 환산.
+  // 이론재고 = theoretical(ledgerStart + 이후 tx 합). ledgerStart 가 없으면 시스템 재고(currentStock + 개봉 잔량)로 대신하고
+  // source:'system' 으로 표시한다(화면 배지 "기초점 없음"). 입력은 읽기만 한다.
+  var STOCK_COUNT_TYPES = ['monthly_all', 'weekly_high', 'spot'];
+
+  function openRemainBase(item, now) {
+    var c = contentOf(item);
+    var cq = c.qty > 0 ? c.qty : 0;
+    if (!cq) return 0;
+    var s = summarizeOpenUnits(item, now);
+    return r4((s.totalActiveUsage + s.totalExpiredUsage) / cq);
+  }
+  function sumLocs(locs) {
+    var t = 0;
+    Object.keys(locs || {}).forEach(function (k) { t += Number(locs[k]) || 0; });
+    return r4(t);
+  }
+  // 이론재고·기간 정보 — { theoreticalBase, source:'ledger'|'system', firstPeriod, windowFrom(ISO|null), systemBase }
+  function stockCountTheory(item, txList, now) {
+    item = item || {};
+    var tNow = nowMs(now);
+    var systemBase = r4((Number(item.currentStock) || 0) + openRemainBase(item, tNow));
+    var th = theoretical(item, txList, tNow);
+    var lsMs = item.ledgerStart ? toMs(item.ledgerStart.at) : NaN;
+    var lastMs = toMs(item.lastStockCountAt);
+    if (th === null || !isFinite(th)) {
+      return { theoreticalBase: systemBase, source: 'system', firstPeriod: true,
+        windowFrom: isFinite(lastMs) ? new Date(lastMs).toISOString() : null, systemBase: systemBase };
+    }
+    var firstPeriod = !(isFinite(lastMs) && (!isFinite(lsMs) || lastMs > lsMs));
+    var fromMs = firstPeriod ? lsMs : lastMs;
+    return { theoreticalBase: th, source: 'ledger', firstPeriod: firstPeriod,
+      windowFrom: isFinite(fromMs) ? new Date(fromMs).toISOString() : null, systemBase: systemBase };
+  }
+
+  // 오차 막대 모델 — 허용 범위 대비 비율. fillPct 는 허용치 2배를 100% 로 본다(막대 가운데 = 허용 경계).
+  function errorBar(errorBase, allowedBase) {
+    var e = r4(Number(errorBase) || 0);
+    var a = Math.abs(Number(allowedBase) || 0);
+    var side = Math.abs(e) < EPS ? 'zero' : (e < 0 ? 'loss' : 'gain');
+    var ratio = side === 'zero' ? 0 : (a > EPS ? r4(Math.abs(e) / a) : Infinity);
+    var fill = ratio === Infinity ? 100 : Math.round(Math.min(ratio, 2) / 2 * 100);
+    return { side: side, ratio: ratio, fillPct: fill, within: ratio <= 1 + EPS };
+  }
+
+  // 품목 1건의 실사 행. entry = { item, locInputs?{loc: qty}, actualBase?, txList?, unitCost? }
+  // locInputs 가 있으면 입력한 장소만 덮어쓰고 나머지 장소는 시스템 값 그대로 → 봉인 합 + 개봉 잔량 = actualBase.
+  // locInputs 가 없으면 actualBase(필수)를 그대로 쓰고 장소는 바꾸지 않는다(locationsAfter null).
+  function stockCountRow(entry, opts) {
+    entry = entry || {};
+    opts = opts || {};
+    var item = entry.item || {};
+    var tNow = nowMs(opts.now);
+    var s = normalizeErpSettings(opts.settings);
+    var theory = stockCountTheory(item, entry.txList, tNow);
+    var openBase = openRemainBase(item, tNow);
+    var locsBefore = (item.locations && typeof item.locations === 'object') ? item.locations : {};
+    var locationsAfter = null, locBreakdown = {}, sealedAfter, actual;
+    var inputs = entry.locInputs && typeof entry.locInputs === 'object' ? entry.locInputs : null;
+    if (inputs && Object.keys(inputs).length) {
+      locationsAfter = clone(locsBefore);
+      Object.keys(inputs).forEach(function (loc) {
+        var q = Number(inputs[loc]);
+        if (!isFinite(q)) return;
+        q = r4(q);
+        var prev = Number(locsBefore[loc]) || 0;
+        locationsAfter[loc] = q;
+        var d = r4(q - prev);
+        if (Math.abs(d) > EPS) locBreakdown[loc] = d;
+      });
+      sealedAfter = sumLocs(locationsAfter);
+      actual = r4(sealedAfter + openBase);
+    } else {
+      actual = r4(Number(entry.actualBase) || 0);
+      sealedAfter = r4(Math.max(0, actual - openBase));
+    }
+    var uc = entry.unitCost != null && isFinite(Number(entry.unitCost)) && Number(entry.unitCost) > 0
+      ? Number(entry.unitCost) : invUnitCost(item);
+    var th = theory.theoreticalBase;
+    var gap = evalSingleGap({ item: item, theoreticalBase: th, actualBase: actual, unitCost: uc, settings: s });
+    var err = gap.errorBase;
+    return {
+      itemId: item.id || '',
+      itemName: item.name || '',
+      baseUnit: unitLabel(item),
+      itemClass: itemClassOf(item),
+      theoreticalBase: th,
+      actualBase: actual,
+      errorBase: err,
+      allowedBase: gap.allowedBase,
+      errorPct: gap.errorPct,
+      unitCost: uc,
+      lossWon: Math.round(-err * uc) || 0,
+      flagged: gap.triggered,
+      direction: Math.abs(err) < EPS ? 'none' : gap.direction,
+      message: gap.message,
+      source: theory.source,
+      firstPeriod: theory.firstPeriod,
+      windowFrom: theory.windowFrom,
+      openBase: openBase,
+      systemBase: theory.systemBase,
+      sealedBefore: Object.keys(locsBefore).length ? sumLocs(locsBefore) : r4(Number(item.currentStock) || 0),
+      sealedAfter: sealedAfter,
+      locationsAfter: locationsAfter,
+      locBreakdown: locBreakdown,
+      bar: errorBar(err, gap.allowedBase)
+    };
+  }
+
+  // 실사 종류 자동 판정 — 활성 품목의 80% 이상을 세면 monthly_all, 센 품목이 모두 high_value 면 weekly_high, 그 외 spot.
+  function stockCountTypeOf(countedItems, activeTotal) {
+    var list = Array.isArray(countedItems) ? countedItems : [];
+    var n = list.length, total = Number(activeTotal) || 0;
+    if (n && total > 0 && n >= total * 0.8) return 'monthly_all';
+    if (n && list.every(function (it) { return itemClassOf(it) === 'high_value'; })) return 'weekly_high';
+    return 'spot';
+  }
+
+  // 실사 제출 계획. entries = stockCountRow 입력 배열.
+  // opts = { now, settings, countId, type, staffId, staffName, role, notes }
+  // 반환 { countDoc(stockCounts 문서), rows, txs(audit_loss|audit_gain payload, 오차 0 품목은 없음), inventoryUpdates[], summary }
+  // countDoc.createdAt·tx.createdAt 은 now 의 ISO 문자열(기존 원장과 같은 형식).
+  function buildStockCountPlan(entries, opts) {
+    opts = opts || {};
+    var tNow = nowMs(opts.now);
+    var iso = new Date(tNow).toISOString();
+    var type = STOCK_COUNT_TYPES.indexOf(opts.type) >= 0 ? opts.type : 'spot';
+    var list = Array.isArray(entries) ? entries : [];
+    var rows = [], txs = [], updates = [];
+    list.forEach(function (entry) {
+      if (!entry || !entry.item) return;
+      var row = stockCountRow(entry, { now: tNow, settings: opts.settings });
+      rows.push(row);
+      var item = entry.item;
+      var currentAfter = row.sealedAfter;
+      if (Math.abs(row.errorBase) > EPS) {
+        txs.push({
+          itemId: row.itemId, itemName: row.itemName,
+          type: row.errorBase < 0 ? 'audit_loss' : 'audit_gain',
+          reason: 'stock_count',
+          qty: row.errorBase, baseQty: row.errorBase, usageUnit: row.baseUnit,
+          unitCost: row.unitCost, costWon: row.lossWon,
+          balanceAfter: currentAfter,
+          locBreakdown: clone(row.locBreakdown),
+          theoreticalBase: row.theoreticalBase, actualBase: row.actualBase,
+          errorBase: row.errorBase, allowedBase: row.allowedBase, errorPct: row.errorPct,
+          flagged: row.flagged, theorySource: row.source,
+          countId: opts.countId || '', countType: type,
+          staffId: opts.staffId || '', staffName: opts.staffName || '', role: opts.role || '',
+          createdBy: opts.staffId || '', createdAt: iso
+        });
+      }
+      var upd = {
+        itemId: row.itemId,
+        currentStock: currentAfter,
+        lastAuditAt: iso, lastStockCountAt: iso, lastStockCountId: opts.countId || ''
+      };
+      if (row.locationsAfter) upd.locations = row.locationsAfter;
+      // 기초점이 없던 품목은 이번 실사를 기초점으로 삼는다. at 이 tx.createdAt 과 같아 이번 audit tx 는 이후 이론재고에 다시 더해지지 않는다.
+      if (!item.ledgerStart) {
+        upd.ledgerStart = { at: iso, qty: row.actualBase,
+          locSnapshot: clone(row.locationsAfter || item.locations || {}),
+          by: opts.staffName || opts.staffId || '', source: 'stock_count' };
+      }
+      updates.push(upd);
+    });
+    var froms = rows.map(function (r) { return toMs(r.windowFrom); }).filter(isFinite);
+    var countDoc = {
+      type: type,
+      date: kstDateOf(tNow),
+      byStaffId: opts.staffId || '',
+      byName: opts.staffName || '',
+      windowFrom: froms.length ? new Date(Math.min.apply(null, froms)).toISOString() : null,
+      items: rows.map(function (r) {
+        return { itemId: r.itemId, itemName: r.itemName, baseUnit: r.baseUnit,
+          theoreticalBase: r.theoreticalBase, actualBase: r.actualBase, errorBase: r.errorBase,
+          allowedBase: r.allowedBase, errorPct: r.errorPct, unitCost: r.unitCost, lossWon: r.lossWon,
+          flagged: r.flagged, theorySource: r.source, firstPeriod: r.firstPeriod };
+      }),
+      notes: opts.notes != null ? String(opts.notes) : '',
+      createdAt: iso
+    };
+    var summary = {
+      items: rows.length,
+      txCount: txs.length,
+      lossCount: txs.filter(function (t) { return t.type === 'audit_loss'; }).length,
+      gainCount: txs.filter(function (t) { return t.type === 'audit_gain'; }).length,
+      flaggedCount: rows.filter(function (r) { return r.flagged; }).length,
+      lossWon: rows.reduce(function (s, r) { return s + (r.lossWon > 0 ? r.lossWon : 0); }, 0),
+      gainWon: rows.reduce(function (s, r) { return s + (r.lossWon < 0 ? -r.lossWon : 0); }, 0)
+    };
+    return { countDoc: countDoc, rows: rows, txs: txs, inventoryUpdates: updates, summary: summary };
+  }
+
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     ERP_SETTINGS_DEFAULTS: ERP_SETTINGS_DEFAULTS,
@@ -1423,6 +1619,12 @@
     evalTrend: evalTrend,
     evalUnrecorded: evalUnrecorded,
     evalPattern: evalPattern,
+    STOCK_COUNT_TYPES: STOCK_COUNT_TYPES,
+    stockCountTheory: stockCountTheory,
+    stockCountRow: stockCountRow,
+    errorBar: errorBar,
+    stockCountTypeOf: stockCountTypeOf,
+    buildStockCountPlan: buildStockCountPlan,
     toMs: toMs,
     round4: r4
   };

@@ -307,6 +307,16 @@
         .inv-loc-inputs{margin-top:.6rem;display:flex;flex-direction:column;gap:.35rem}
         .inv-loc-input-row{display:flex;align-items:center;gap:.5rem;padding:.35rem .5rem;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm)}
         .inv-loc-input-row.loc-filled{border-color:var(--green);background:rgba(90,122,90,.06)}
+        .inv-sc{margin:.35rem 0 .25rem}
+        .sc-cells{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:.35rem;font-size:.74rem}
+        .sc-cell{background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:.3rem .45rem;min-width:0}
+        .sc-h{font-size:.62rem;color:var(--text-muted);margin-bottom:1px}
+        .sc-sub{font-size:.62rem;color:var(--text-muted)}
+        .sc-badge{display:inline-block;background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;font-size:.6rem;padding:1px 6px;border-radius:var(--r-sm)}
+        .sc-bar{position:relative;height:6px;background:#f3f4f6;border-radius:3px;margin-top:3px;overflow:hidden}
+        .sc-bar-fill{position:absolute;top:0;bottom:0;border-radius:3px}
+        .sc-bar-mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:#6b7280}
+        .sc-bar-lim{position:absolute;top:0;bottom:0;border-left:1px dashed #9ca3af}
         .inv-loc-label{flex:1;font-size:.78rem;color:var(--text-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .inv-loc-sys{font-size:.75rem;color:var(--text-muted);min-width:38px;text-align:right;white-space:nowrap}
         .inv-stock-input{width:70px;padding:.4rem .3rem;border:1px solid var(--border);font-size:.95rem;text-align:center;font-weight:600;border-radius:var(--r-sm);background:#fff;flex-shrink:0}
@@ -8773,6 +8783,7 @@
                             </div>
                         </div>
                     </div>
+                    <div class="inv-sc" id="inv-sc-${item.id}">${_scCellHtml(item)}</div>
                     <div class="inv-loc-inputs">${locRows}</div>
                 </div>`;
             }).join('');
@@ -8793,6 +8804,138 @@
         function filterInventoryItems(){
             currentAuditLocation = document.getElementById('invAuditLocationFilter')?.value || '';
             renderInvAuditList();
+        }
+
+        // ===== 📏 ERP 3-2 실사 v2 — 이론재고 / 실재고 / 오차(허용 범위 막대) =====
+        // 계산은 erp-core.js(stockCountTheory·stockCountRow·buildStockCountPlan). 여기는 화면·임시저장·제출 트랜잭션만.
+        // 입력은 auditInputs 에만 쌓는다(예전 onInvInput 의 즉시 currentStock 덮어쓰기 제거).
+        // 브라우저가 닫혀도 남도록 localStorage + stockCountDrafts/{countId}(가능할 때만) 에 draft 저장 — inventory 는 제출 때만 바뀐다.
+        let _scTxByItem=null;      // {itemId: [tx...]} — ledgerStart 이후 inventoryTransactions
+        let _scTxLoading=null;
+        let _scCountId=null;       // 이번 실사 세션 id (draft·stockCounts 문서 id, 재제출 시 같은 id → 이미 정산된 품목은 건너뜀)
+        let _scFsDraftOff=false;   // stockCountDrafts 쓰기가 거부되면(규칙 3-4 배포 전) 이 세션에선 더 시도하지 않음
+        let _scFsDraftTimer=null;
+        const _SC_DRAFT_KEY='lumi_stock_count_draft_v1';
+        const _SC_CHUNK=90;        // 트랜잭션당 품목 수 (품목당 쓰기 4건 + 문서 2건 < 500)
+        const _SC_TYPE_LABEL={monthly_all:'월간 전수', weekly_high:'주간 고가', spot:'스팟'};
+
+        function _scNewCountId(){
+            const ymd=(window.ErpCore&&ErpCore.kstDateOf)?ErpCore.kstDateOf(Date.now()).replace(/-/g,''):new Date().toISOString().slice(0,10).replace(/-/g,'');
+            return 'sc_'+ymd+'_'+Math.random().toString(36).slice(2,8);
+        }
+        function _scEnsureCountId(){ if(!_scCountId) _scCountId=_scNewCountId(); return _scCountId; }
+        function _scFmt(n){ const v=Math.round((Number(n)||0)*100)/100; return (v===0?0:v).toLocaleString('ko-KR',{maximumFractionDigits:2}); }
+        function _scLocInputs(itemId){
+            const src=auditInputs[itemId]||{}; const out={};
+            Object.keys(src).forEach(k=>{ const q=Number(src[k]); if(isFinite(q)) out[k]=q; });
+            return out;
+        }
+        async function _scLoadTx(force){
+            if(_scTxByItem && !force) return _scTxByItem;
+            if(_scTxLoading && !force) return _scTxLoading;
+            _scTxLoading=(async()=>{
+                const C=window.ErpCore;
+                let min=Infinity;
+                (invItems||[]).forEach(i=>{ if(i&&i.ledgerStart&&C){ const t=C.toMs(i.ledgerStart.at); if(isFinite(t)&&t<min) min=t; } });
+                const by={};
+                if(isFinite(min)){
+                    const s=await db.collection('inventoryTransactions').where('createdAt','>',new Date(min).toISOString()).get();
+                    s.docs.forEach(d=>{ const x=d.data()||{}; if(!x.itemId) return; (by[x.itemId]=by[x.itemId]||[]).push({...x,id:d.id}); });
+                }
+                _scTxByItem=by;
+                return by;
+            })();
+            try{ return await _scTxLoading; }
+            catch(e){ console.warn('[실사] 원장 로드 실패 — 이론재고 표시 생략:', e?.message||e); _scTxByItem=null; throw e; }
+            finally{ _scTxLoading=null; }
+        }
+        // 화면용 행 계산 (입력 없으면 이론재고만)
+        function _scRowFor(item){
+            const C=window.ErpCore;
+            if(!C||typeof C.stockCountRow!=='function'||!item) return null;
+            const txList=(_scTxByItem&&_scTxByItem[item.id])||[];
+            const inputs=_scLocInputs(item.id);
+            const now=Date.now();
+            if(!Object.keys(inputs).length){
+                return { theoryOnly:true, ...C.stockCountTheory(item, txList, now), baseUnit:item.baseUnit||item.unit||'개' };
+            }
+            return C.stockCountRow({item, locInputs:inputs, txList}, {now, settings:_erpSettings||undefined});
+        }
+        function _scCellHtml(item){
+            const r=_scRowFor(item);
+            if(!r) return '';
+            const unit=_esc(r.baseUnit||item.unit||'개');
+            const loading=item.ledgerStart&&!_scTxByItem;
+            const badges=(r.source==='system'
+                    ?'<span class="sc-badge" title="ledgerStart 없음 — 시스템 재고를 이론값으로 씁니다. 이번 실사가 기초점이 됩니다">기초점 없음 · 시스템재고 기준</span>'
+                    :(r.firstPeriod?'<span class="sc-badge" title="기초점(ledgerStart) 이후 첫 실사 — 기초점 이전 거래는 계산에 없습니다">기초점 이전 이력 없음</span>':''));
+            const th=loading?'…':_scFmt(r.theoreticalBase);
+            let actual='<span style="color:var(--text-muted)">입력 전</span>', err='<span style="color:var(--text-muted)">—</span>';
+            if(!r.theoryOnly){
+                actual=`<strong>${_scFmt(r.actualBase)}</strong>`+(r.openBase>0?`<div class="sc-sub">개봉 ${_scFmt(r.openBase)} 포함</div>`:'');
+                const b=r.bar||{side:'zero',fillPct:0,within:true};
+                const col=b.side==='zero'?'#9ca3af':(b.within?'#16a34a':'#dc2626');
+                const sign=r.errorBase>0?'+':(r.errorBase<0?'−':'');
+                const half=Math.min(50,b.fillPct/2); // 막대 가운데 기준 한쪽 최대 50%
+                const barFill=b.side==='loss'?`right:50%;width:${half}%`:(b.side==='gain'?`left:50%;width:${half}%`:'left:50%;width:0');
+                err=`<div style="color:${col};font-weight:700">${sign}${_scFmt(Math.abs(r.errorBase))} <span style="font-weight:400;font-size:.65rem">허용 ±${_scFmt(r.allowedBase)}</span>${r.flagged?' 🚩':''}</div>
+                    <div class="sc-bar" title="막대 끝 = 허용치의 2배, 점선 = 허용 경계"><span class="sc-bar-lim" style="left:25%"></span><span class="sc-bar-lim" style="left:75%"></span><span class="sc-bar-mid"></span><span class="sc-bar-fill" style="${barFill};background:${col}"></span></div>
+                    ${r.unitCost>0&&r.lossWon?`<div class="sc-sub">${r.lossWon>0?'손실':'과잉'} ₩${Math.abs(r.lossWon).toLocaleString()}</div>`:''}`;
+            }
+            return `<div class="sc-cells">
+                <div class="sc-cell"><div class="sc-h">이론재고</div><div>${th} ${unit}</div></div>
+                <div class="sc-cell"><div class="sc-h">실재고</div><div>${actual}</div></div>
+                <div class="sc-cell"><div class="sc-h">오차</div>${err}</div>
+            </div>${badges?`<div style="margin-top:2px">${badges}</div>`:''}`;
+        }
+        function _scUpdateCell(itemId){
+            const el=document.getElementById('inv-sc-'+itemId); if(!el) return;
+            const item=invItems.find(i=>i.id===itemId); if(!item) return;
+            el.innerHTML=_scCellHtml(item);
+        }
+        function _scRefreshAllCells(){ (invItems||[]).forEach(i=>_scUpdateCell(i.id)); }
+
+        // ── 임시저장 (draft) ──
+        function _scSaveDraft(){
+            const has=Object.keys(auditInputs).length>0;
+            try{
+                if(!has){ localStorage.removeItem(_SC_DRAFT_KEY); }
+                else localStorage.setItem(_SC_DRAFT_KEY, JSON.stringify({countId:_scEnsureCountId(), inputs:auditInputs,
+                    byStaffId:currentUser?.id||'', savedAt:new Date().toISOString()}));
+            }catch(_){}
+            if(!has||_scFsDraftOff) return;
+            clearTimeout(_scFsDraftTimer);
+            _scFsDraftTimer=setTimeout(async()=>{
+                try{
+                    await db.collection('stockCountDrafts').doc(_scEnsureCountId()).set(JSON.parse(JSON.stringify({
+                        countId:_scCountId, inputs:auditInputs, byStaffId:currentUser?.id||'', byName:currentUser?.name||'',
+                        updatedAt:new Date().toISOString() })));
+                }catch(e){ _scFsDraftOff=true; console.warn('[실사] stockCountDrafts 저장 생략(로컬 임시저장만):', e?.code||e?.message||e); }
+            },1500);
+        }
+        function _scRestoreDraft(){
+            if(Object.keys(auditInputs).length) return false;
+            let d=null; try{ d=JSON.parse(localStorage.getItem(_SC_DRAFT_KEY)||'null'); }catch(_){ d=null; }
+            if(!d||!d.inputs||typeof d.inputs!=='object') return false;
+            const age=Date.now()-new Date(d.savedAt||0).getTime();
+            if(!(age<7*86400000) || (d.byStaffId && currentUser?.id && d.byStaffId!==currentUser.id)){
+                try{ localStorage.removeItem(_SC_DRAFT_KEY); }catch(_){}
+                return false;
+            }
+            const ids=new Set((invItems||[]).map(i=>i.id));
+            Object.keys(d.inputs).forEach(id=>{ if(ids.has(id)&&d.inputs[id]&&Object.keys(d.inputs[id]).length) auditInputs[id]={...d.inputs[id]}; });
+            if(!Object.keys(auditInputs).length) return false;
+            _scCountId=d.countId||_scNewCountId();
+            return true;
+        }
+        function _scClearDraft(){
+            clearTimeout(_scFsDraftTimer);
+            try{ localStorage.removeItem(_SC_DRAFT_KEY); }catch(_){}
+        }
+        function _scSig(d){
+            d=d||{}; const locs=d.locations||{};
+            const sorted={}; Object.keys(locs).sort().forEach(k=>{ sorted[k]=Number(locs[k])||0; });
+            return JSON.stringify([Number(d.currentStock)||0, sorted, d.openUnits||null, String(d.updatedAt||'')]);
         }
 
         function onInvInputLive(itemId,locId,val){
@@ -8816,6 +8959,7 @@
                 if(hasFilled)row.classList.add('saved');
                 else row.classList.remove('saved');
             }
+            _scUpdateCell(itemId);
             updateInvProgress();
         }
 
@@ -8910,89 +9054,134 @@
             }).catch(e=>alert('추가 실패: '+(e.message||e)));
         }
 
-        async function onInvInput(itemId,locId,val){
+        // 입력 확정(onchange) — inventory 는 건드리지 않고 임시저장만 한다(ERP 3-2). 정산은 '실사 결과 제출' 때 한 번에.
+        function onInvInput(itemId,locId,val){
             onInvInputLive(itemId,locId,val);
-            if(val===''||val==null)return;
-            const locQty=parseFloat(val);
-            const item=invItems.find(i=>i.id===itemId);
-            if(!item)return;
-            const staffName=currentUser?.name||currentUser?.id||'staff';
-            try{
-                const ref=db.collection('inventory').doc(itemId);
-                await db.runTransaction(async tx=>{
-                    const doc=await tx.get(ref);
-                    const data=doc.data()||{};
-                    const prevStock=data.currentStock||0;
-                    // locations 업데이트
-                    let newLocations={...(data.locations||{})};
-                    if(locId==='__total__'){
-                        // 구형: 위치 미지정 상태에서 총량으로 저장 — 이후엔 위치 지정을 유도
-                        const newTotal=locQty;
-                        tx.update(ref,{currentStock:newTotal,lastAuditAt:new Date().toISOString(),lastAuditBy:staffName});
-                        console.warn('[audit] '+item.name+' 위치 미지정 상태로 총량만 갱신됨. 편집에서 위치 지정 권장.');
-                        // inventoryLogs
-                        const logRef=db.collection('inventoryLogs').doc();
-                        tx.set(logRef,{itemId,itemName:item.name,prevStock,newStock:newTotal,diff:newTotal-prevStock,type:'audit',staffName,createdAt:new Date().toISOString()});
-                    }else{
-                        // 신형: 해당 장소 수량 업데이트 → 총량 재계산
-                        newLocations[locId]=locQty;
-                        const newTotal=Object.values(newLocations).reduce((s,q)=>s+(q||0),0);
-                        tx.update(ref,{locations:newLocations,currentStock:newTotal,lastAuditAt:new Date().toISOString(),lastAuditBy:staffName});
-                        // 로컬 locations도 업데이트
-                        if(!item.locations)item.locations={};
-                        item.locations[locId]=locQty;
-                        // inventoryLogs
-                        const logRef=db.collection('inventoryLogs').doc();
-                        tx.set(logRef,{itemId,itemName:item.name,location:locId,prevLocQty:(data.locations||{})[locId]||0,newLocQty:locQty,prevStock,newStock:newTotal,diff:newTotal-prevStock,type:'audit',staffName,createdAt:new Date().toISOString()});
-                    }
-                });
-                // inventoryAudits 기록 (장소 정보 포함)
-                const allLocInputs=auditInputs[itemId]||{};
-                const totalAuditQty=Object.values(allLocInputs).reduce((s,q)=>s+(parseFloat(q)||0),0);
-                await db.collection('inventoryAudits').add({
-                    itemId,location:locId,locationQty:locQty,actualStock:totalAuditQty,
-                    staffId:currentUser?.id||'unknown',staffName,
-                    createdAt:new Date().toISOString()
-                });
-                // 로컬 총재고 동기화
-                if(locId!=='__total__'){
-                    item.currentStock=Object.values(item.locations||{}).reduce((s,q)=>s+(q||0),0);
-                }else{
-                    item.currentStock=locQty;
-                }
-                const row=document.getElementById('inv-row-'+itemId);
-                if(row)row.classList.add('saved');
-            }catch(e){console.error('실사 저장 오류:',e);}
+            _scSaveDraft();
         }
 
         let _submitInProgress=false;
+        // 📏 실사 제출 (ERP 3-2): stockCounts/{countId} + audit_loss/audit_gain 원장 tx + inventory currentStock 확정 + draft 정리.
+        // 트랜잭션마다 read(stockCounts → inventory) 먼저, write 나중. 미리보기 이후 재고가 바뀌었으면 CHANGED 로 중단(입력값은 남음).
         async function submitInventoryAudit(){
             if(_submitInProgress) return; // 중복 클릭 방지
-            const filledItems=Object.keys(auditInputs).length;
-            const totalLocEntries=Object.values(auditInputs).reduce((s,locs)=>s+Object.keys(locs).length,0);
-            if(!totalLocEntries){alert('입력된 실사 데이터가 없습니다.');return;}
+            const C=window.ErpCore;
+            if(!C||typeof C.buildStockCountPlan!=='function'){ alert('erp-core.js 를 불러오지 못했습니다. 새로고침 해주세요.'); return; }
+            const ids=Object.keys(auditInputs).filter(id=>Object.keys(_scLocInputs(id)).length>0 && invItems.some(i=>i.id===id));
+            if(!ids.length){alert('입력된 실사 데이터가 없습니다.');return;}
+            const neg=ids.filter(id=>Object.values(_scLocInputs(id)).some(q=>q<0));
+            if(neg.length){ alert('음수 수량이 있습니다: '+neg.map(id=>invItems.find(i=>i.id===id)?.name||id).join(', ')); return; }
             _submitInProgress=true;
             const btn=document.getElementById('invSubmitBtn');
-            const originalText=btn?btn.textContent:'';
-            if(btn){ btn.textContent='제출 중...'; btn.classList.add('disabled'); btn.classList.remove('ready'); }
+            if(btn){ btn.textContent='계산 중...'; btn.classList.add('disabled'); btn.classList.remove('ready'); }
+            const countId=_scEnsureCountId();
+            const staffName=currentUser?.name||currentUser?.id||'staff';
+            const meta={countId, staffId:currentUser?.id||'', staffName, role:currentUser?.role||''};
+            let committed=0;
             try{
-                alert(`✅ ${filledItems}개 품목 / ${totalLocEntries}개 장소 실사 완료!\n\n각 항목은 입력 즉시 시스템에 반영되었습니다.`);
+                await loadErpSettings();
+                // ① 재고 문서를 먼저 읽고(서명 보관) ② 원장 tx 를 읽는다 → 그 사이 생긴 거래는 재고 문서도 바꾸므로 트랜잭션에서 CHANGED 로 잡힌다.
+                const pre={};
+                await Promise.all(ids.map(async id=>{ const d=await db.collection('inventory').doc(id).get(); if(d.exists) pre[id]={item:{id,...d.data()}, sig:_scSig(d.data())}; }));
+                const live=ids.filter(id=>pre[id]);
+                await _scLoadTx(true);
+                const entryOf=item=>({item, locInputs:_scLocInputs(item.id), txList:(_scTxByItem&&_scTxByItem[item.id])||[]});
+                const activeTotal=(invItems||[]).filter(i=>!i.discontinued).length;
+                const type=C.stockCountTypeOf(live.map(id=>pre[id].item), activeTotal);
+                const preview=C.buildStockCountPlan(live.map(id=>entryOf(pre[id].item)), {...meta, type, now:Date.now(), settings:_erpSettings});
+                const sm=preview.summary;
+                const flaggedLines=preview.rows.filter(r=>r.flagged).slice(0,6).map(r=>'🚩 '+r.message);
+                const msg=`📏 실사 결과 제출 (${_SC_TYPE_LABEL[type]||type})\n\n`
+                    +`${sm.items}개 품목 · 오차 기록 ${sm.txCount}건 (부족 ${sm.lossCount} / 과잉 ${sm.gainCount})\n`
+                    +`부족 ₩${sm.lossWon.toLocaleString()} · 과잉 ₩${sm.gainWon.toLocaleString()} · 허용 초과 ${sm.flaggedCount}건`
+                    +(flaggedLines.length?'\n\n'+flaggedLines.join('\n')+(sm.flaggedCount>flaggedLines.length?`\n… 외 ${sm.flaggedCount-flaggedLines.length}건`:''):'')
+                    +`\n\n제출하면 입력한 수량이 재고(currentStock)로 확정되고, 오차는 원장(inventoryTransactions)에 audit_loss/audit_gain 으로 남습니다.`;
+                if(btn) btn.textContent='확인 대기...';
+                if(!(await _uiConfirm(msg))) return;
+                if(btn) btn.textContent='제출 중...';
+                const countRef=db.collection('stockCounts').doc(countId);
+                const draftRef=db.collection('stockCountDrafts').doc(countId);
+                for(let k=0;k<live.length;k+=_SC_CHUNK){
+                    const chunk=live.slice(k,k+_SC_CHUNK);
+                    const isLast=k+_SC_CHUNK>=live.length;
+                    const done=await db.runTransaction(async t=>{
+                        // read
+                        const cdoc=await t.get(countRef);
+                        const refs=chunk.map(id=>db.collection('inventory').doc(id));
+                        const docs=[]; for(const r of refs) docs.push(await t.get(r));
+                        const items=[];
+                        docs.forEach((d,i)=>{
+                            if(!d.exists) return;
+                            const data=d.data()||{};
+                            if(data.lastStockCountId===countId) return; // 이전 시도에서 이미 정산됨
+                            if(_scSig(data)!==pre[chunk[i]].sig) throw Object.assign(new Error('CHANGED'),{code:'CHANGED', itemName:data.name||chunk[i]});
+                            items.push({id:chunk[i],...data});
+                        });
+                        const nowMs=Date.now(), iso=new Date(nowMs).toISOString();
+                        const plan=C.buildStockCountPlan(items.map(entryOf), {...meta, type, now:nowMs, settings:_erpSettings});
+                        // write — stockCounts (여러 트랜잭션이면 items 를 누적)
+                        const prev=cdoc.exists?(cdoc.data()||{}):null;
+                        const prevItems=Array.isArray(prev?.items)?prev.items:[];
+                        const seen=new Set(plan.countDoc.items.map(x=>x.itemId));
+                        const mergedItems=prevItems.filter(x=>!seen.has(x.itemId)).concat(plan.countDoc.items);
+                        const froms=[prev?.windowFrom, plan.countDoc.windowFrom].filter(Boolean).sort();
+                        const txIds=Array.isArray(prev?.txIds)?prev.txIds.slice():[];
+                        const txRefs=plan.txs.map(()=>db.collection('inventoryTransactions').doc());
+                        txRefs.forEach(r=>txIds.push(r.id));
+                        t.set(countRef, _erpPlain({...plan.countDoc, items:mergedItems, windowFrom:froms[0]||null, txIds,
+                            status:isLast?'done':'partial', createdAt:prev?.createdAt||iso, updatedAt:iso}));
+                        plan.txs.forEach((x,i)=>t.set(txRefs[i], _erpPlain(x)));
+                        const byId={}; items.forEach(it=>{ byId[it.id]=it; });
+                        plan.inventoryUpdates.forEach(u=>{
+                            const it=byId[u.itemId]; const prevStock=Number(it.currentStock)||0;
+                            const upd={currentStock:u.currentStock, lastAuditAt:u.lastAuditAt, lastAuditBy:staffName,
+                                lastStockCountAt:u.lastStockCountAt, lastStockCountId:u.lastStockCountId, updatedAt:iso};
+                            if(u.locations) upd.locations=u.locations;
+                            if(u.ledgerStart) upd.ledgerStart=u.ledgerStart;
+                            t.update(db.collection('inventory').doc(u.itemId), _erpPlain(upd));
+                            // 호환: 예전 실사 이력(inventoryLogs type 'audit' · inventoryAudits actualStock) 도 같이 남긴다
+                            t.set(db.collection('inventoryLogs').doc(), _erpPlain({itemId:u.itemId, itemName:it.name||'', prevStock, newStock:u.currentStock,
+                                diff:Math.round((u.currentStock-prevStock)*1e4)/1e4, prevLocations:it.locations||{}, newLocations:u.locations||it.locations||{},
+                                type:'audit', countId, staffName, createdAt:iso}));
+                            t.set(db.collection('inventoryAudits').doc(), _erpPlain({itemId:u.itemId, location:Object.keys(_scLocInputs(u.itemId)).join(', '),
+                                locations:u.locations||it.locations||{}, actualStock:u.currentStock, countId,
+                                staffId:currentUser?.id||'unknown', staffName, createdAt:iso}));
+                        });
+                        if(isLast) t.delete(draftRef);
+                        return items.length;
+                    });
+                    committed+=done;
+                }
+                const flagged=preview.summary.flaggedCount;
+                alert(`✅ 실사 제출 완료 — ${live.length}개 품목 재고 확정\n오차 기록 ${preview.summary.txCount}건${flagged?` · 🚩 허용 초과 ${flagged}건`:''}`);
                 auditInputs={};
+                _scCountId=null;
+                _scClearDraft();
                 await loadInventoryForStaff();
                 await loadLastWeekAudits();
+                try{ await _scLoadTx(true); }catch(_){}
                 renderInvAuditList();
                 renderLowStockAlert();
+            }catch(e){
+                console.error('실사 제출 오류:',e);
+                const part=committed?`\n\n(앞서 ${committed}개 품목은 이미 반영됐습니다. 다시 제출하면 나머지만 처리됩니다.)`:'';
+                if(e?.code==='CHANGED') alert(`⚠️ 제출 중 '${e.itemName}' 재고가 다른 화면에서 바뀌었습니다.\n입력값은 그대로 있으니 다시 제출해 주세요.`+part);
+                else if(e?.code==='permission-denied') alert('⚠️ 실사 저장 권한이 없습니다(stockCounts 규칙 미배포 — ERP 3-4).\n입력값은 이 기기에 임시저장돼 있습니다.'+part);
+                else alert('실사 제출 실패: '+(e?.message||e)+'\n입력값은 이 기기에 임시저장돼 있습니다.'+part);
+                if(committed){ try{ await loadInventoryForStaff(); renderInvAuditList(); }catch(_){} }
             }finally{
                 _submitInProgress=false;
-                // 명시적 리셋: 입력 없는 상태로 버튼 초기화
                 if(btn){ btn.textContent='실사 결과 제출'; btn.classList.add('disabled'); btn.classList.remove('ready'); }
-                // 이후 재입력이 들어오면 updateInvProgress 가 다시 활성화
                 updateInvProgress();
             }
         }
 
         async function initInventoryTab(){
             await Promise.all([loadInventoryForStaff(),loadLastWeekAudits(),loadReceivingLocations()]);
+            // 📏 ERP 3-2: 허용오차 설정 · 임시저장 복원 · 이론재고용 원장(백그라운드)
+            loadErpSettings().then(()=>_scRefreshAllCells()).catch(()=>{});
+            if(_scRestoreDraft()) console.info('[실사] 임시저장된 입력값을 복원했습니다:', Object.keys(auditInputs).length+'품목');
+            _scLoadTx().then(()=>_scRefreshAllCells()).catch(()=>{});
 
             // 장소 필터 초기화
             const locFilter = document.getElementById('invAuditLocationFilter');
@@ -21896,6 +22085,7 @@
                 
                 // 실사 입력값도 제거
                 delete auditInputs[itemId];
+                _scSaveDraft();
                 
                 // UI 리렌더링
                 renderInvCatButtons();
@@ -25128,7 +25318,7 @@
     <script src="treat-prep.js?v=20261217d"></script>
     <script src="treat-prep-tab.js?v=20261218a"></script>
     <script src="equipment.js?v=20261219a"></script>
-    <script src="erp-core.js?v=20261220c"></script>
+    <script src="erp-core.js?v=20261220d"></script>
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>

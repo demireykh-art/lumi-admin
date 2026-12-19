@@ -352,3 +352,26 @@
 - 되돌리기·방문 삭제(`_erpPlanRefunds`)는 adjust 도 받는다: 환원 adjust(qty>0) 합을 품목별 공제액으로 procedure_use·추가차감 adjust 환원량에서 빼고,
   추가차감 adjust(qty<0)는 1건당 refund 1건. 되돌리기는 `adjustTxIds:[]` 로 비운다.
 - 테스트: `node --test test/erp` (`test/erp/adjust-v2.test.mjs`).
+
+## 📏 ERP 3-2 실사 v2 — 이론재고 · 허용오차 막대 · stockCounts 정산 (2026-12-20)
+
+- 순수 로직(`erp-core.js`): **`stockCountTheory(item, txList, now)`** → `{theoreticalBase, source:'ledger'|'system', firstPeriod, windowFrom, systemBase}`
+  (ledgerStart 없으면 시스템 재고 = currentStock + 개봉 잔량 base 로 대신하고 source 'system') ·
+  **`stockCountRow({item, locInputs|actualBase, txList, unitCost?}, {now, settings})`** — 입력한 장소만 덮어쓰고 나머지 장소는 그대로,
+  실재고 = 봉인 합 + 개봉 잔량(active·만료 포함, remainingQty÷contentQty). errorBase = 실 − 이론, allowedBase = `allowedError`, flagged = `evalSingleGap().triggered`,
+  `lossWon = round(−errorBase × unitCost)`(부족 +, 과잉 −), `bar = errorBar(err, allowed)`(fillPct 100% = 허용치 2배) ·
+  **`buildStockCountPlan(entries, {now, settings, countId, type, staffId, staffName, role, notes})`** → `{countDoc, rows, txs, inventoryUpdates, summary}`.
+  오차 ≠ 0 품목만 tx(`audit_loss`|`audit_gain`, reason 'stock_count', qty=baseQty=errorBase, costWon=lossWon, balanceAfter, locBreakdown, countId…).
+  기초점 없던 품목은 `ledgerStart{at=제출 시각, qty=실재고, source:'stock_count'}` 를 같이 쓴다(at == tx.createdAt 이라 이후 이론재고에 이중 합산 안 됨).
+  `stockCountTypeOf(items, activeTotal)`: 활성 80%↑ monthly_all / 전부 high_value weekly_high / 그 외 spot.
+- 화면(`staff.html` 재고 실사 목록): 품목 행마다 `#inv-sc-{id}` 3칸(이론재고 / 실재고 / 오차 + 허용 막대, 🚩 허용 초과) + 배지
+  "기초점 없음 · 시스템재고 기준" / "기초점 이전 이력 없음"(기초점 이후 첫 실사). 원장은 `_scLoadTx`(가장 이른 ledgerStart 이후 tx 한 번 조회).
+- **`onInvInput` 은 더 이상 inventory 를 쓰지 않는다** — `auditInputs` + 임시저장(localStorage `lumi_stock_count_draft_v1`, 가능하면 `stockCountDrafts/{countId}`)만.
+  탭을 다시 열면 `_scRestoreDraft()` 가 같은 직원·7일 이내 draft 를 복원.
+- 제출 `submitInventoryAudit()`: 재고 문서 먼저 읽기(서명 `_scSig`) → 원장 tx 읽기 → 미리보기 `_uiConfirm` → 90품목씩 `db.runTransaction`
+  (read stockCounts·inventory → 서명이 바뀌었으면 `CHANGED` 중단 → write `stockCounts/{countId}`(items 누적, status partial|done, txIds) +
+  audit tx + inventory `{currentStock, locations, lastAuditAt/By, lastStockCountAt/Id, ledgerStart?}` + 호환 `inventoryLogs`(type 'audit')·`inventoryAudits`(actualStock=확정 재고) + 마지막에 draft 삭제).
+  같은 countId 로 재제출하면 `lastStockCountId` 가 같은 품목은 건너뛴다(부분 성공 후 재시도 안전).
+- ⚠️ `stockCounts`·`stockCountDrafts` 는 아직 `firestore.rules` 에 없다(catch-all deny) → **ERP 3-4 규칙과 함께 배포해야 제출이 된다.** 그 전엔 권한 거부로 전체 롤백·입력 유지.
+- 범위 밖: stockAlerts upsert·🚨 알림 탭(3-3), 규칙(3-4), 주간 high_value 스팟 진입 필터(3-5).
+- 테스트: `node --test test/erp` (`test/erp/stock-count.test.mjs` — 순수 15 + 통합앱 하네스 6).
