@@ -405,3 +405,20 @@
 - `erpEquipment`: 읽기·쓰기 모두 `isCostAdmin()` 유지(구입가 = 원가 데이터, treatmentCosts 와 같은 정책).
 - `settings/erp`: 직원 읽기, 쓰기는 `isCostAdmin() ∪ adminHigh`. visibleAlert 만 가진 계정은 못 쓴다(스스로 권한 목록을 늘리지 못하게). 다른 settings 문서는 예전처럼 직원 쓰기.
 - 테스트: `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/erp.rules.test.mjs"` (14케이스).
+
+## 💎 ERP 3-5 주간 고가 스팟 실사 · weekly_high 시계열 → trend (2026-12-20)
+
+- 진입: 재고 홈 **💎 주간 고가 실사** 카드(`showInvListWeeklyHigh`) 또는 실사 목록 상단 3행 `#scModeBar` 의 **[💎 주간 고가 스팟 실사]** 토글(`toggleScWeeklyMode`).
+  켜면(`_scWeeklyMode`) 목록·진행률이 `ErpCore.isHighValueItem`(itemClass 'high_value' · 단종 아님)만 보이고, 배지가 💎 / 📦 전체 실사 / 🔎 수시 점검 으로 바뀐다(`_scCurrentType`).
+  고가 품목 0건이면 "ERP 1-2 메타 정리 도구로 등급 지정" 안내. 홈으로 나가면(`showInvHome`) 모드가 꺼진다.
+- 제출 유형 `ErpCore.resolveStockCountType(mode, items, activeTotal)`: 💎 모드면 `weekly_high`, 아니면 자동(monthly_all | spot).
+  ⚠️ 자동 판정이 weekly_high(센 품목이 모두 고가)여도 **spot 으로 낮춘다** — 1~2품목 수시 점검이 주간 시계열에 섞이지 않게(weekly_high 는 명시적으로만). `stockCountTypeOf` 자체는 그대로.
+  💎 모드 제출은 고가 품목 입력만 정산하고, 다른 품목 입력은 새 countId 로 임시저장에 남긴다(끝난 stockCounts 문서는 done 이라 다시 못 씀).
+- 직전 실시일: 제출 때 inventory 에 `lastStockCountType` + (weekly_high 면) `lastWeeklySpotAt/Id` 를 남긴다. 일반 직원은 stockCounts 목록을 못 읽어서(규칙 3-4)
+  `ErpCore.lastWeeklySpotInfo(items, countDocs, now)` 가 품목 필드 + (관리자면) 최근 56일 stockCounts weekly_high 중 최근을 쓴다. 7일 지나면 "이번 주 실사 필요".
+- 시계열: `buildWeeklyErrorSeries(countDocs, itemId, {weeks=8, types=['weekly_high'], now})` — KST 주(월요일) 단위, 같은 주 여러 번은 errorBase 합,
+  theoreticalBase 는 그 주 마지막 값, **안 센 주는 0 으로 채우지 않고 뺀다**(부족분은 다음 실사 오차에 그대로 들어옴) + `gapWeeks`. 항목 `{week, from, to, date, errorBase, theoreticalBase, actualBase, countId, countIds, counts, source, gapWeeks}`.
+  `buildWeeklyHighSeriesByItem` → `mergeWeeklyHighSeries(weeklyByItem, hi, {settings})`: weekly_high 표본이 `trend.weeks`(4) 이상인 고가 품목만 그 시계열로 교체, 아니면 3-3 시계열 그대로.
+- 연결: `_saGenerate` 가 collectStockAlertInputs 뒤에 위 병합을 끼운다 → `buildStockAlertsPlan` 의 evalTrend → `rule:'trend'` (alertKey·문서 id·24h upsert 는 3-3 그대로, 근거 `evidence.weeks[].source='weekly_high'`).
+  실사 제출 성공 뒤 백그라운드로 돌기 때문에 stockAlerts 쓰기가 막혀도(규칙 미배포) stockCounts 정산은 이미 끝나 있다.
+- 테스트: `node --test test/erp` (`test/erp/spot-audit.test.mjs` — 순수 10 + 통합앱 하네스 6).

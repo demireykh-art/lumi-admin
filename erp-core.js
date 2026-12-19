@@ -10,6 +10,7 @@
      ⑤ 비정상 재고 탐지 룰 evalSingleGap · evalTrend · evalUnrecorded · evalPattern (ERP 3-1)
      ⑥ 실사 v2 정산 계획 buildStockCountPlan · stockCountRow · errorBar (ERP 3-2)
      ⑦ stockAlerts 알림 계획 buildStockAlertsPlan · 24h 중복 방지 · 확인/무시 전이 · isStockAdmin (ERP 3-3)
+     ⑧ 주간 고가 스팟 실사 buildWeeklyErrorSeries · mergeWeeklyHighSeries · lastWeeklySpotInfo (ERP 3-5)
    · 새 필드(baseUnit·contentQty·contentUnit·itemClass·openPolicy·openValidHours·openUnits·
      ledgerStart·products[].packUnit)가 없는 기존 품목에서도 동작한다(unit·volumeMl 폴백).
    · 단위가 안 맞으면 null — 절대 1:1 로 빼지 않는다.
@@ -2150,6 +2151,139 @@
     return out;
   }
 
+  // ---------- 8) 주간 고가 스팟 실사 · weekly_high 시계열 (ERP 3-5) ----------
+  // 주 1회 고가 품목(itemClass 'high_value')만 10분 실사 → stockCounts.type 'weekly_high' 로 쌓고,
+  // 그 기록만으로 품목별 주간 오차 시계열을 만들어 evalTrend(→ stockAlerts rule 'trend') 에 넘긴다.
+  var WEEKLY_SPOT_DEFAULT_WEEKS = 8;
+  var WEEKLY_SPOT_INTERVAL_DAYS = 7;
+
+  // 주간 고가 스팟 대상 품목 — itemClass 'high_value' 이고 단종이 아닌 것. (등급은 ERP 1-2 메타 정리 도구가 채운다)
+  function isHighValueItem(item) {
+    return !!item && itemClassOf(item) === 'high_value' && !item.discontinued;
+  }
+
+  // 제출할 실사 유형. mode 'weekly_high'(💎 주간 고가 스팟을 켠 상태) 면 그대로 weekly_high.
+  // 그 외는 stockCountTypeOf 자동 판정(monthly_all | spot)을 쓰되, 자동 판정이 weekly_high 여도 spot 으로 낮춘다
+  // — 고가 품목 1~2개 수시 점검이 주간 시계열(buildWeeklyErrorSeries)에 섞이지 않게, weekly_high 는 명시적으로만.
+  function resolveStockCountType(mode, countedItems, activeTotal) {
+    if (mode === 'weekly_high') return 'weekly_high';
+    var t = stockCountTypeOf(countedItems, activeTotal);
+    return t === 'weekly_high' ? 'spot' : t;
+  }
+
+  // 품목 하나의 주간 오차 시계열. countDocs = stockCounts 문서(id 포함) 배열.
+  // opts = { weeks(기본 8: 이번 주 포함 최근 8주), types(기본 ['weekly_high'], 'all'·[] 이면 유형 무관), now }
+  // 반환 [{ week(KST 월요일 YYYY-MM-DD), from, to, date(그 주 마지막 실사 KST 날짜), errorBase(같은 주 여러 번이면 합),
+  //        theoreticalBase·actualBase(그 주 마지막 실사 값), countId(마지막), countIds, counts, source }] — 시간 오름차순(최신이 끝).
+  // 그 품목을 세지 않은 주는 0 으로 채우지 않고 뺀다: 실사 사이 부족분은 다음 실사 오차에 그대로 들어오므로(이론재고가 직전 실사에서
+  // 다시 시작) 빈 주를 0 으로 넣으면 "연속 부족"이 끊긴 것처럼 보이고 누적도 줄지 않는다. 대신 gapWeeks(직전 표본과의 주 간격 − 1)를 남긴다.
+  // 표본이 trend.weeks(기본 4) 미만이면 evalTrend 가 '표본 부족'으로 판정하지 않는다. 입력 불변.
+  function buildWeeklyErrorSeries(countDocs, itemId, opts) {
+    opts = opts || {};
+    var tNow = nowMs(opts.now);
+    var weeks = Math.max(1, Math.min(52, Math.floor(numOr(opts.weeks, WEEKLY_SPOT_DEFAULT_WEEKS)) || WEEKLY_SPOT_DEFAULT_WEEKS));
+    var types = opts.types === 'all' ? [] : (Array.isArray(opts.types) ? opts.types : ['weekly_high']);
+    var id = itemId == null ? '' : String(itemId);
+    if (!id) return [];
+    var curWeek = kstWeekKey(tNow);
+    var w0 = Date.parse(curWeek + 'T00:00:00+09:00');
+    var fromMs = w0 - (weeks - 1) * 7 * DAY_MS;
+    var by = {};
+    (Array.isArray(countDocs) ? countDocs : []).filter(function (d) {
+      if (!d || !Array.isArray(d.items)) return false;
+      if (types.length && types.indexOf(d.type) < 0) return false;
+      var c = toMs(d.createdAt);
+      return isFinite(c) && c >= fromMs && c <= tNow + DAY_MS;
+    }).slice().sort(function (a, b) {
+      return (toMs(a.createdAt) || 0) - (toMs(b.createdAt) || 0);
+    }).forEach(function (d) {
+      var c = toMs(d.createdAt);
+      d.items.forEach(function (row) {
+        if (!row || String(row.itemId) !== id || !isFinite(Number(row.errorBase))) return;
+        var wk = kstWeekKey(c);
+        var ws = Date.parse(wk + 'T00:00:00+09:00');
+        var w = by[wk] = by[wk] || { week: wk, from: new Date(ws).toISOString(), to: new Date(ws + 7 * DAY_MS).toISOString(),
+          date: '', errorBase: 0, theoreticalBase: 0, actualBase: 0, countId: null, countIds: [], counts: 0,
+          source: types.length === 1 ? types[0] : (types.length ? types.join('|') : 'all') };
+        w.errorBase = r4(w.errorBase + Number(row.errorBase));
+        w.theoreticalBase = numOr(row.theoreticalBase, w.theoreticalBase);
+        w.actualBase = numOr(row.actualBase, w.actualBase);
+        w.date = kstDateOf(c);
+        w.counts++;
+        if (d.id) { w.countId = d.id; if (w.countIds.indexOf(d.id) < 0) w.countIds.push(d.id); }
+      });
+    });
+    var out = Object.keys(by).sort().map(function (k) { return by[k]; });
+    out.forEach(function (w, i) {
+      w.gapWeeks = i ? Math.max(0, Math.round((Date.parse(w.week) - Date.parse(out[i - 1].week)) / (7 * DAY_MS)) - 1) : 0;
+    });
+    return out;
+  }
+
+  // 모든 고가 품목의 weekly_high 시계열 { itemId: series } (표본 없는 품목은 뺌).
+  // opts = { items(있으면 isHighValueItem 인 품목만), weeks, types, now }. items 가 없으면 weekly_high 실사에 나온 품목 전부.
+  function buildWeeklyHighSeriesByItem(countDocs, opts) {
+    opts = opts || {};
+    var ids = {};
+    var restrict = opts.items != null;
+    if (restrict) {
+      var m = mapById(opts.items);
+      Object.keys(m).forEach(function (k) { if (isHighValueItem(m[k])) ids[k] = 1; });
+    } else {
+      var types = opts.types === 'all' ? [] : (Array.isArray(opts.types) ? opts.types : ['weekly_high']);
+      (Array.isArray(countDocs) ? countDocs : []).forEach(function (d) {
+        if (!d || !Array.isArray(d.items) || (types.length && types.indexOf(d.type) < 0)) return;
+        d.items.forEach(function (r) { if (r && r.itemId != null && r.itemId !== '') ids[String(r.itemId)] = 1; });
+      });
+    }
+    var out = {};
+    Object.keys(ids).forEach(function (id) {
+      var s = buildWeeklyErrorSeries(countDocs, id, opts);
+      if (s.length) out[id] = s;
+    });
+    return out;
+  }
+
+  // collectStockAlertInputs().weeklyByItem(유형 무관 주별 합) 에 weekly_high 시계열을 얹는다 → 새 객체(입력 불변).
+  // 고가 품목의 weekly_high 표본이 trend.weeks 이상이면 그 시계열을 쓴다(주 1회 같은 방식으로 센 값이라 추세 판정에 더 맞다).
+  // 표본이 모자라면 예전(ERP 3-3) 시계열을 그대로 둔다 → 월간 실사만 하던 품목의 추세 판정은 바뀌지 않는다.
+  function mergeWeeklyHighSeries(weeklyByItem, highByItem, opts) {
+    opts = opts || {};
+    var N = Math.max(1, Math.floor(normalizeErpSettings(opts.settings).trend.weeks) || 4);
+    var out = {};
+    var base = isPlainObj(weeklyByItem) ? weeklyByItem : {};
+    Object.keys(base).forEach(function (k) { out[k] = cloneJson(base[k]); });
+    var hi = isPlainObj(highByItem) ? highByItem : {};
+    Object.keys(hi).forEach(function (k) {
+      if (Array.isArray(hi[k]) && hi[k].length >= N) out[k] = cloneJson(hi[k]);
+    });
+    return out;
+  }
+
+  // 직전 주간 고가 스팟 실사일. items 의 lastWeeklySpotAt(실사 제출 때 inventory 에 남김 — 일반 직원도 읽을 수 있음)과
+  // stockCounts type 'weekly_high' 문서(관리자만 목록 조회 가능, 없으면 생략) 중 가장 최근.
+  // 반환 { at(ISO|null), date(KST|null), daysAgo(|null), due(7일 지났거나 미실시면 true), countId }
+  function lastWeeklySpotInfo(items, countDocs, now) {
+    var tNow = nowMs(now);
+    var best = NaN, countId = null;
+    var m = mapById(items);
+    Object.keys(m).forEach(function (k) {
+      var it = m[k];
+      if (!it || itemClassOf(it) !== 'high_value') return;
+      var t = toMs(it.lastWeeklySpotAt);
+      if (isFinite(t) && t <= tNow + DAY_MS && !(t <= best)) { best = t; countId = it.lastWeeklySpotId || it.lastStockCountId || null; }
+    });
+    (Array.isArray(countDocs) ? countDocs : []).forEach(function (d) {
+      if (!d || d.type !== 'weekly_high') return;
+      var t = toMs(d.updatedAt || d.createdAt);
+      if (isFinite(t) && t <= tNow + DAY_MS && !(t <= best)) { best = t; countId = d.id || null; }
+    });
+    if (!isFinite(best)) return { at: null, date: null, daysAgo: null, due: true, countId: null };
+    var days = Math.floor((Date.parse(kstDateOf(tNow)) - Date.parse(kstDateOf(best))) / DAY_MS);
+    return { at: new Date(best).toISOString(), date: kstDateOf(best), daysAgo: days,
+      due: days >= WEEKLY_SPOT_INTERVAL_DAYS, countId: countId };
+  }
+
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     ERP_SETTINGS_DEFAULTS: ERP_SETTINGS_DEFAULTS,
@@ -2205,6 +2339,12 @@
     collectStockAlertInputs: collectStockAlertInputs,
     applyStockAlertAction: applyStockAlertAction,
     summarizeStockAlerts: summarizeStockAlerts,
+    isHighValueItem: isHighValueItem,
+    resolveStockCountType: resolveStockCountType,
+    buildWeeklyErrorSeries: buildWeeklyErrorSeries,
+    buildWeeklyHighSeriesByItem: buildWeeklyHighSeriesByItem,
+    mergeWeeklyHighSeries: mergeWeeklyHighSeries,
+    lastWeeklySpotInfo: lastWeeklySpotInfo,
     toMs: toMs,
     round4: r4
   };
