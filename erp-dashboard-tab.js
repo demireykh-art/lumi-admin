@@ -8,6 +8,9 @@
    · alert/confirm 사용 금지(iOS 대화상자 차단) — 상세는 화면 안 모달.
    · staff.html 인라인 스크립트의 전역(db·_isStockAdminUser·_ensureInvItems·invItems·loadErpSettings·_erpSettings·
      ensureFeeData·_feeData·_migrateVisit·_esc·showTop)을 쓴다. 이 파일은 그 뒤에 로드된다.
+   · ERP 4-3: [제품·브랜드 ROI](computeProductRoi · 정렬 표 · 품목 상세 모달 · 💤 데드스톡 · 🏷️ 브랜드 단가 비교 토글)
+     · [로스·누출](summarizeLossAndDeadstock — 로스율·폐기 사유별·실사 부족) · 요약 카드 폐기·부족 손실 / 데드스톡 타일.
+     제품 계산이 실패해도 시술 ROI 는 그대로 그린다(state.product 만 비움).
    =========================================================== */
 (function () {
   'use strict';
@@ -24,7 +27,13 @@
     result: null,
     failed: [],
     loading: false,
-    seq: 0
+    seq: 0,
+    // ERP 4-3
+    product: null,         // {result, loss, brand} | {error}
+    pSort: null,
+    showDead: false,
+    showBrand: false,
+    deadTxFailed: false
   };
 
   function R() { return window.ErpRoi || null; }
@@ -84,7 +93,38 @@
       return [];
     })();
 
-    var got = await Promise.all([vByDate, vByVisitDate, txs, procDocs, equip, ptimes, settings, inv, fee]);
+    // ERP 4-3 — 데드스톡 판정용 최근 90일 원장(보조 · 실패해도 안내만), 매입 폴백 receiveHistory, 기초재고 실사(stockCounts)
+    state.deadTxFailed = false;
+    var nowMs = Date.now();
+    var txs90 = (async function () {
+      try {
+        var iso90 = new Date(nowMs - 91 * 86400000).toISOString();
+        return docs(await db.collection('inventoryTransactions').where('createdAt', '>=', iso90).get());
+      } catch (_) { state.deadTxFailed = true; return []; }
+    })();
+    var recv = safe('입고 이력(receiveHistory)', async function () {
+      return docs(await db.collection('receiveHistory').where('receiveDate', '>=', b.fromYmd).where('receiveDate', '<=', b.toYmd).get());
+    }, []);
+    var counts = (async function () {
+      try {
+        var f = new Date(Date.parse(b.fromYmd + 'T00:00:00Z') - 9 * 3600e3 - 8 * 86400000).toISOString();
+        var t = new Date(Date.parse(b.fromYmd + 'T00:00:00Z') - 9 * 3600e3 + 86400000).toISOString();
+        return docs(await db.collection('stockCounts').where('createdAt', '>=', f).where('createdAt', '<', t).get());
+      } catch (_) { return []; }   // 선택 입력 — 없으면 원장으로 기초재고를 재구성
+    })();
+
+    var got = await Promise.all([vByDate, vByVisitDate, txs, procDocs, equip, ptimes, settings, inv, fee, txs90, recv, counts]);
+    var invList = Array.isArray(got[7]) ? got[7] : [];
+    if (!invList.length) {
+      invList = await safe('재고(inventory)', async function () { return docs(await db.collection('inventory').get()); }, []);
+    }
+    // 제품 계산용 원장 = 기간 ∪ 최근 90일 (doc id 중복 제거). 시술 ROI(4-2)는 예전처럼 기간 원장만 쓴다.
+    var txSeen = {}, productTxs = [];
+    (got[2] || []).concat(got[9] || []).forEach(function (t) {
+      if (!t) return;
+      if (t.id) { if (txSeen[t.id]) return; txSeen[t.id] = true; }
+      productTxs.push(t);
+    });
     var seen = {}, visits = [];
     got[0].concat(got[1]).forEach(function (v) {
       if (!v || seen[v.id]) return;
@@ -108,7 +148,11 @@
       txs: got[2],
       procedures: lib.buildRoiProcedures(got[8], got[3]),
       erpEquipment: got[4],
-      opts: { inventory: got[7], vouchers: vouchers, procedureTimes: got[5], settings: got[6] || {} }
+      opts: { inventory: invList, vouchers: vouchers, procedureTimes: got[5], settings: got[6] || {} },
+      productTxs: productTxs,
+      receiveHistory: got[10] || [],
+      stockCounts: got[11] || [],
+      now: nowMs
     };
   }
 
@@ -163,16 +207,36 @@
       if (my !== state.seq) return;          // 그 사이 기간이 또 바뀜
       state.data = data;
       state.result = lib.computeProcedureRoi(data.visits, data.txs, data.procedures, data.erpEquipment, { from: p.from, to: p.to }, data.opts);
+      state.product = computeProduct(data, p);
     } catch (e) {
       if (my !== state.seq) return;
       console.warn('[경영 대시보드] 계산 실패:', e);
       state.data = null;
+      state.product = null;
       state.result = { rows: [], categories: [], summary: {}, warnings: [] };
       state.failed.push({ label: '계산 오류: ' + ((e && e.message) || e), denied: false });
     } finally {
       if (my === state.seq) state.loading = false;
     }
     renderAll();
+  }
+
+  // ERP 4-3 제품·로스 계산 — 실패해도 시술 ROI 는 살린다
+  function computeProduct(data, p) {
+    var lib = R();
+    if (!lib || typeof lib.computeProductRoi !== 'function') return { error: '계산 모듈(erp-roi.js 4-3)이 없습니다' };
+    try {
+      var period = { from: p.from, to: p.to, days: p.days };
+      var items = data.opts.inventory || [];
+      var result = lib.computeProductRoi(items, data.productTxs || data.txs, data.visits, data.opts.vouchers, period,
+        { receiveHistory: data.receiveHistory, stockCounts: data.stockCounts, now: data.now, procedures: data.procedures });
+      var loss = lib.summarizeLossAndDeadstock(result, data.productTxs || data.txs, items, period, {});
+      var brand = lib.buildBrandComparison(items, {});
+      return { result: result, loss: loss, brand: brand };
+    } catch (e) {
+      console.warn('[경영 대시보드] 제품 ROI 계산 실패:', e);
+      return { error: (e && e.message) || String(e) };
+    }
   }
 
   // ── 그리기 ──
@@ -223,7 +287,17 @@
       tile('실재료비', lib.fmtWon(s.materialCost), '원가율 ' + lib.fmtPct(s.materialPct)) +
       tile('장비·위생비', lib.fmtWon(s.equipHygieneCost), '장비 ' + lib.fmtWon(s.equipCost) + ' · 위생 ' + lib.fmtWon(s.hygieneCost)) +
       tile('순마진', lib.fmtWon(s.margin), '마진율 ' + lib.fmtPct(s.marginPct), s.margin < 0 ? '#b91c1c' : '#047857') +
-      tile('표본', '시술 ' + s.procedureCount + '종 / ' + s.caseCount + '건', s.lowSampleCount ? '표본 부족 ' + s.lowSampleCount + '종' : '');
+      tile('표본', '시술 ' + s.procedureCount + '종 / ' + s.caseCount + '건', s.lowSampleCount ? '표본 부족 ' + s.lowSampleCount + '종' : '') +
+      productTiles();
+  }
+  // ERP 4-3 — 폐기·부족 손실 / 데드스톡(잠긴 자본) 실데이터
+  function productTiles() {
+    var lib = R(), pr = state.product;
+    if (!pr || pr.error || !pr.loss) return tile('폐기·부족 손실', '—', pr && pr.error ? '제품 계산 실패' : '') + tile('데드스톡 (잠긴 자본)', '—', '');
+    var L = pr.loss;
+    return tile('폐기·부족 손실', lib.fmtWon(L.totalLossWon), '폐기 ' + lib.fmtWon(L.disposeLossWon) + ' · 실사 부족 ' + lib.fmtWon(L.auditLossWon) +
+        ' · 로스율 ' + lib.fmtPct(L.lossRatePct), L.totalLossWon > 0 ? '#b91c1c' : '') +
+      tile('데드스톡 (잠긴 자본)', lib.fmtWon(L.lockedCapitalWon), L.deadstockCount + '품목 · ' + (pr.result.deadstockDays || 90) + '일 미소비', L.deadstockCount ? '#b45309' : '');
   }
 
   function renderStatus() {
@@ -260,14 +334,9 @@
 
   function renderBody() {
     var el = $('erpDashBody'); if (!el) return;
-    if (state.sub === 'brand') { el.innerHTML = '<div class="empty" style="padding:1.5rem .5rem">🧴 제품·브랜드 ROI — 준비 중 (ERP 4-3에서 구현)</div>'; return; }
     if (state.sub === 'order') { el.innerHTML = '<div class="empty" style="padding:1.5rem .5rem">📦 발주 최적화 — 준비 중</div>'; return; }
-    if (state.sub === 'loss') {
-      el.innerHTML = '<div style="padding:1rem .25rem;text-align:center;font-size:.85rem;color:var(--text-secondary)">' +
-        '<div>로스·누출 분석은 준비 중입니다. 지금은 실사 오차·기록 없는 출고 알림을 아래에서 볼 수 있어요.</div>' +
-        '<button type="button" class="view-btn" style="margin-top:.6rem" onclick="showTop(\'stockAlerts\')">🚨 비정상 재고 알림 열기</button></div>';
-      return;
-    }
+    if (state.sub === 'brand') { el.innerHTML = productBodyHtml(); return; }
+    if (state.sub === 'loss') { el.innerHTML = lossBodyHtml(); return; }
     if (state.loading && !state.result) { el.innerHTML = '<div class="empty">불러오는 중...</div>'; return; }
     var res = state.result;
     if (!res || !res.rows || !res.rows.length) {
@@ -443,11 +512,214 @@
     document.body.appendChild(ov);
   }
 
+  // ═════════════ ERP 4-3 🧴 제품·브랜드 ROI ═════════════
+  var TH = 'position:sticky;top:0;background:#f3f4f6;padding:.4rem .45rem;font-size:.72rem;font-weight:700;color:#374151;white-space:nowrap';
+  var TD = 'padding:.38rem .45rem;font-size:.76rem;border-bottom:1px solid #f3f4f6;white-space:nowrap;text-align:right';
+  var STATUS_BADGE = {
+    deadstock: '<span style="display:inline-block;padding:1px 6px;border-radius:999px;background:#e5e7eb;color:#374151;font-size:.68rem;font-weight:700">💤 데드스톡</span>',
+    overstock: '<span style="display:inline-block;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:.68rem;font-weight:700">⚠️ 과다</span>',
+    normal: '<span style="color:#047857;font-size:.72rem">정상</span>'
+  };
+  function productNotReady() {
+    if (state.loading && !state.product) return '<div class="empty">불러오는 중...</div>';
+    var pr = state.product;
+    if (!pr) return '<div class="empty" style="padding:1.5rem .5rem">선택한 기간에 제품 데이터가 없습니다.</div>';
+    if (pr.error) return '<div class="empty" style="padding:1.5rem .5rem">제품 ROI 를 계산하지 못했습니다: ' + esc(pr.error) + '</div>';
+    return '';
+  }
+  function productBodyHtml() {
+    var nr = productNotReady(); if (nr) return nr;
+    var lib = R(), res = state.product.result;
+    if (!state.pSort) state.pSort = { key: lib.PRODUCT_DEFAULT_SORT.key, dir: lib.PRODUCT_DEFAULT_SORT.dir };
+    var s = res.summary;
+    var head = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.4rem;margin-bottom:.6rem">' +
+      tile('기간 매입액', lib.fmtWon(s.purchaseWon), '') +
+      tile('소비 원가', lib.fmtWon(s.consumeCostWon), '사용 + 실사용 차액 + 폐기') +
+      tile('귀속 매출', lib.fmtWon(s.attributedRevenueWon), '제품 ROI ' + lib.fmtMult(s.productRoi)) +
+      tile('매입 대비 창출', lib.fmtMult(s.revenueOverPurchase), '귀속매출 ÷ 매입액') + '</div>';
+    var table;
+    var active = res.rows.filter(function (r) { return r.hasActivity; });
+    if (s.empty || !active.length) table = '<div class="empty" style="padding:1.2rem .5rem">선택한 기간에 제품 데이터가 없습니다.</div>';
+    else table = productTableHtml(active);
+    return head + table + deadSectionHtml() + brandSectionHtml();
+  }
+  function productTableHtml(rows) {
+    var lib = R(), cols = lib.PRODUCT_COLUMNS;
+    var sorted = lib.sortProductRows(rows, state.pSort);
+    var th = cols.map(function (c, i) {
+      var arrow = lib.sortArrow(state.pSort, c.key);
+      return '<th onclick="ErpDashTab.productSortBy(\'' + c.key + '\')" style="' + TH + ';cursor:pointer;text-align:' + (i === 0 ? 'left' : 'right') + (i === 0 ? ';left:0;z-index:2' : '') + '">' +
+        esc(c.label) + (arrow ? ' <span style="color:#4f46e5">' + arrow + '</span>' : '') + '</th>';
+    }).join('');
+    var body = sorted.map(function (r) {
+      var cells = cols.map(function (c, i) {
+        var txt;
+        if (i === 0) {
+          txt = esc(r.name) + '<div style="font-size:.66rem;color:var(--text-muted)">' + esc(r.category || '') +
+            (r.discontinued ? ' · 단종' : '') + (r.isFreeGift ? ' · 🎁 증정' : '') +
+            (r.purchaseSource === 'receive_history' ? ' · 매입=입고이력' : '') + '</div>';
+        } else if (c.key === 'status') txt = STATUS_BADGE[r.status] || STATUS_BADGE.normal;
+        else if (c.key === 'turnover') {
+          txt = esc(lib.fmtTurnover(r.turnover)) + (r.turnoverAnnual != null ? '<div style="font-size:.64rem;color:var(--text-muted)">연 ' + esc(lib.fmtTurnover(r.turnoverAnnual)) + '</div>' : '');
+        } else {
+          txt = esc(lib.fmtProductCell(r, c));
+          if (c.key === 'disposeLossWon' && r.disposeLossWon > 0) txt = '<span style="color:#b91c1c">' + txt + '</span>';
+        }
+        return '<td style="' + TD + (i === 0 ? ';text-align:left;position:sticky;left:0;background:#fff;max-width:180px;white-space:normal' : '') + '">' + txt + '</td>';
+      }).join('');
+      return '<tr data-item="' + esc(r.itemId) + '" onclick="ErpDashTab.openProductDetail(this.getAttribute(\'data-item\'))" style="cursor:pointer">' + cells + '</tr>';
+    }).join('');
+    var isDef = state.pSort.key === lib.PRODUCT_DEFAULT_SORT.key && state.pSort.dir === lib.PRODUCT_DEFAULT_SORT.dir;
+    return '<div style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin-bottom:.35rem;font-size:.76rem;color:var(--text-secondary)">' +
+      '<span>헤더를 누르면 정렬 (기본 귀속매출 ▼) · 기간에 매입·사용·폐기·귀속매출이 있는 품목 ' + rows.length + '개</span>' +
+      (isDef ? '' : '<button type="button" class="view-btn" style="padding:.15rem .5rem;font-size:.72rem" onclick="ErpDashTab.productSortBy(null)">기본 정렬</button>') + '</div>' +
+      '<div style="overflow:auto;max-height:60vh;border:1px solid #e5e7eb;border-radius:var(--r-sm)">' +
+      '<table style="width:100%;border-collapse:collapse;min-width:820px"><thead><tr>' + th + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '<div style="font-size:.7rem;color:var(--text-muted);margin-top:.35rem;line-height:1.5">귀속매출 = 품목이 쓰인 준비카드 매출 × (그 카드 재료원가 중 이 품목 비중). 제품ROI = 귀속매출 ÷ 소비원가. ' +
+      '회전율 = 기간 사용량 ÷ 평균재고((기초+기말)/2), 아래 작은 글씨는 연환산. DOH = 기간일수 ÷ 회전율. 행을 누르면 상세.</div>';
+  }
+  function productSortBy(key) {
+    var lib = R();
+    state.pSort = lib.nextProductSort(state.pSort, key);
+    renderBody();
+  }
+  function toggleSection(which) {
+    if (which === 'dead') state.showDead = !state.showDead;
+    else if (which === 'brand') state.showBrand = !state.showBrand;
+    renderBody();
+  }
+  function sectionHead(which, title, on, sub) {
+    return '<button type="button" onclick="ErpDashTab.toggleSection(\'' + which + '\')" style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-top:.8rem;padding:.5rem .6rem;border:1px solid #e5e7eb;border-radius:var(--r-sm);background:' + (on ? '#eef2ff' : '#fff') + ';cursor:pointer;text-align:left">' +
+      '<span style="font-size:.82rem;font-weight:700;color:#374151">' + title + '</span><span style="font-size:.74rem;color:var(--text-secondary)">' + sub + ' ' + (on ? '▲' : '▼') + '</span></button>';
+  }
+  function deadSectionHtml() {
+    var lib = R(), L = state.product.loss;
+    var head = sectionHead('dead', '💤 데드스톡 (' + (state.product.result.deadstockDays || 90) + '일 미소비)', state.showDead, L.deadstockCount + '품목 · 잠긴 자본 ' + esc(lib.fmtWon(L.lockedCapitalWon)));
+    if (!state.showDead) return head;
+    var warn = state.deadTxFailed ? '<div style="font-size:.72rem;color:#b45309;margin:.3rem 0">⚠ 최근 90일 원장을 읽지 못해 데드스톡 판정이 부정확할 수 있어요.</div>' : '';
+    if (!L.deadstock.length) return head + warn + '<div class="empty" style="padding:.8rem .5rem">90일 동안 소비가 없는 재고 품목이 없습니다.</div>';
+    return head + warn + '<div id="erpDashDeadList" style="overflow:auto;max-height:45vh;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 var(--r-sm) var(--r-sm)">' +
+      '<table style="width:100%;border-collapse:collapse"><thead><tr>' +
+      ['품목', '현재고', '단가', '잠긴 자본', '마지막 사용'].map(function (h, i) { return '<th style="' + TH + ';text-align:' + (i ? 'right' : 'left') + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      L.deadstock.map(function (d) {
+        return '<tr data-item="' + esc(d.itemId) + '" onclick="ErpDashTab.openProductDetail(this.getAttribute(\'data-item\'))" style="cursor:pointer"><td style="' + TD + ';text-align:left;white-space:normal">' + esc(d.name) + '</td>' +
+          '<td style="' + TD + '">' + esc(String(d.stockNowBase)) + ' ' + esc(d.unit || '') + '</td><td style="' + TD + '">' + esc(lib.fmtUnitPrice(d.unitCost)) + '</td>' +
+          '<td style="' + TD + ';font-weight:700">' + esc(lib.fmtWon(d.lockedCapitalWon)) + '</td><td style="' + TD + '">' + esc(d.lastUseAt ? d.lastUseAt.slice(0, 10) : '기록 없음') + '</td></tr>';
+      }).join('') +
+      '<tr style="background:#f9fafb;font-weight:700"><td style="' + TD + ';text-align:left" colspan="3">합계 ' + L.deadstockCount + '품목</td><td style="' + TD + '">' + esc(lib.fmtWon(L.lockedCapitalWon)) + '</td><td style="' + TD + '"></td></tr>' +
+      '</tbody></table></div>';
+  }
+  function brandTableHtml(groups, opts) {
+    var lib = R();
+    opts = opts || {};
+    if (!groups.length) return '<div class="empty" style="padding:.8rem .5rem">비교할 제품 단가가 없습니다.</div>';
+    return groups.map(function (g) {
+      var unitLabel = g.usageUnit ? '원/' + g.usageUnit : '원/사용단위';
+      var rows = g.rows.map(function (r) {
+        var best = g.usageUnit && r.pricePerUsage != null && r.pricePerUsage === g.minPerUsage && g.rows.length > 1;
+        return '<tr' + (best ? ' style="background:#ecfdf5"' : '') + '>' +
+          '<td style="' + TD + ';text-align:left;white-space:normal">' + esc(r.brand) + (r.isDefault && !r.fromItem ? ' <span style="color:#4f46e5;font-size:.66rem">기본</span>' : '') + '</td>' +
+          (opts.hideItem ? '' : '<td style="' + TD + ';text-align:left;white-space:normal">' + esc(r.itemName) + '</td>') +
+          '<td style="' + TD + ';text-align:left;white-space:normal">' + esc(r.productName) + (r.spec ? '<div style="font-size:.66rem;color:var(--text-muted)">' + esc(r.spec) + '</div>' : '') + '</td>' +
+          '<td style="' + TD + '">' + esc(lib.fmtUnitPrice(r.pricePerBase)) + '<span style="color:var(--text-muted)">/' + esc(r.baseUnit) + '</span></td>' +
+          '<td style="' + TD + ';font-weight:600">' + (r.pricePerUsage == null ? '—' : esc(lib.fmtUnitPrice(r.pricePerUsage)) + '<span style="color:var(--text-muted)">/' + esc(r.usageUnit) + '</span>') + '</td></tr>';
+      }).join('');
+      var heads = ['브랜드', opts.hideItem ? null : '품목', '제품·규격', '원/기본단위', unitLabel].filter(function (x) { return x != null; });
+      return '<div style="margin-top:.45rem"><div style="font-size:.74rem;font-weight:700;color:#4b5563;margin-bottom:.2rem">' + esc(g.label) +
+        (g.spreadPct != null && g.rows.length > 1 ? ' <span style="font-weight:500;color:var(--text-muted)">· 최저↔최고 ' + esc(lib.fmtPct(g.spreadPct)) + ' 차이</span>' : '') + '</div>' +
+        '<div style="overflow:auto;border:1px solid #e5e7eb;border-radius:var(--r-sm)"><table style="width:100%;border-collapse:collapse"><thead><tr>' +
+        heads.map(function (h, i) { return '<th style="' + TH + ';text-align:' + (i >= heads.length - 2 ? 'right' : 'left') + '">' + esc(h) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+    }).join('');
+  }
+  function brandSectionHtml() {
+    var b = state.product.brand;
+    var withUnit = b.groups.filter(function (g) { return g.usageUnit; });
+    var head = sectionHead('brand', '🏷️ 브랜드·제품 단가 비교', state.showBrand, withUnit.length + '개 사용단위 · ' + b.rows.length + '제품');
+    if (!state.showBrand) return head;
+    return head + '<div id="erpDashBrandList" style="padding:.2rem 0">' + brandTableHtml(withUnit.length ? withUnit : b.groups) +
+      '<div style="font-size:.7rem;color:var(--text-muted);margin-top:.35rem">원/기본단위 = 구매제품 낱개 단가(포장단가 ÷ 포장수량). 원/사용단위 = 그 단가 ÷ 함량(contentQty). 같은 사용단위끼리 싼 순, 초록 = 최저가.' +
+      (withUnit.length && withUnit.length < b.groups.length ? ' 함량이 없는 품목은 품목 상세에서 볼 수 있어요.' : '') + '</div></div>';
+  }
+
+  // ── 품목 상세 모달 ──
+  function closeProductDetail() { var m = $('erpDashProductModal'); if (m) m.remove(); }
+  function openProductDetail(itemId) {
+    var lib = R(), pr = state.product;
+    if (!pr || pr.error) return;
+    var row = null;
+    pr.result.rows.forEach(function (r) { if (r.itemId === itemId) row = r; });
+    if (!row) return;
+    closeProductDetail();
+    var ov = document.createElement('div');
+    ov.id = 'erpDashProductModal';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99000;display:flex;align-items:flex-end;justify-content:center';
+    ov.onclick = function (e) { if (e.target === ov) closeProductDetail(); };
+    var sec = function (t, inner) { return '<div style="margin-top:.75rem"><div style="font-size:.8rem;font-weight:700;color:#374151;margin-bottom:.3rem">' + t + '</div>' + inner + '</div>'; };
+    var kv = function (k, v, strong) { return '<div style="display:flex;justify-content:space-between;gap:.5rem;font-size:.78rem;padding:.2rem 0;border-bottom:1px dashed #f3f4f6"><span style="color:var(--text-secondary)">' + k + '</span><span style="' + (strong ? 'font-weight:700' : '') + '">' + v + '</span></div>'; };
+    var html = '<div style="background:#fff;border-radius:14px 14px 0 0;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:1rem 1rem 1.4rem;box-shadow:0 -8px 30px rgba(0,0,0,.2)">' +
+      '<div style="display:flex;align-items:flex-start;gap:.5rem"><div style="flex:1;min-width:0"><div style="font-size:1rem;font-weight:700">' + esc(row.name) + ' ' + (STATUS_BADGE[row.status] || '') + '</div>' +
+      '<div style="font-size:.74rem;color:var(--text-secondary)">' + esc(row.category || '') + ' · ' + esc(state.period.from) + ' ~ ' + esc(state.period.to) +
+      (row.statusReasons && row.statusReasons.length && row.status !== 'normal' ? ' · ' + esc(row.statusReasons.join(', ')) : '') + '</div></div>' +
+      '<button type="button" class="view-btn" onclick="ErpDashTab.closeProductDetail()">닫기</button></div>';
+    var openLbl = { stock_count: '실사 기준', ledger: '원장 재구성', current: '현재고 근사' }[row.openingSource] || row.openingSource;
+    html += sec('요약', kv('기간 매입액', esc(lib.fmtWon(row.purchaseWon)) + (row.purchaseSource === 'receive_history' ? ' <span style="color:var(--text-muted)">(입고 이력)</span>' : '')) +
+      kv('소비 원가', esc(lib.fmtWon(row.consumeCostWon)) + ' <span style="color:var(--text-muted)">(사용 ' + esc(String(row.useBase)) + ' ' + esc(row.unit) + ')</span>') +
+      kv('귀속 매출', esc(lib.fmtWon(row.attributedRevenueWon)), true) +
+      kv('제품 ROI / 매입 대비 창출', esc(lib.fmtMult(row.productRoi)) + ' / ' + esc(lib.fmtMult(row.revenueOverPurchase))) +
+      kv('회전율 (연환산)', esc(lib.fmtTurnover(row.turnover)) + ' (' + esc(lib.fmtTurnover(row.turnoverAnnual)) + ')') +
+      kv('DOH', esc(lib.fmtDays(row.doh))) +
+      kv('재고 기초 → 기말 (현재)', esc(String(row.openingBase)) + ' → ' + esc(String(row.closingBase)) + ' (' + esc(String(row.stockNowBase)) + ') ' + esc(row.unit) + ' <span style="color:var(--text-muted)">· 기초 ' + esc(openLbl) + '</span>') +
+      (row.deadstock ? kv('잠긴 자본', esc(lib.fmtWon(row.lockedCapitalWon)), true) : ''));
+    html += sec('🩺 사용처 시술 Top 3', row.topUses.length ? '<table style="width:100%;border-collapse:collapse"><thead><tr>' +
+      ['시술', '건수', '기여 매출', '원가'].map(function (h, i) { return '<th style="font-size:.7rem;color:#6b7280;text-align:' + (i ? 'right' : 'left') + ';padding:.2rem .25rem;border-bottom:1px solid #e5e7eb">' + h + '</th>'; }).join('') +
+      '</tr></thead><tbody>' + row.topUses.map(function (u) {
+        return '<tr><td style="font-size:.74rem;padding:.2rem .25rem">' + esc(u.procName) + '</td><td style="font-size:.74rem;text-align:right;padding:.2rem .25rem">' + u.count + '건</td>' +
+          '<td style="font-size:.74rem;text-align:right;padding:.2rem .25rem">' + esc(lib.fmtWon(u.revenueWon)) + '</td><td style="font-size:.74rem;text-align:right;padding:.2rem .25rem">' + esc(lib.fmtWon(u.costWon)) + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<div style="font-size:.74rem;color:var(--text-muted)">기간에 시술 사용 기록이 없습니다.</div>');
+    html += sec('🗑 폐기 사유별', row.disposeByReason.length ? row.disposeByReason.map(function (g) {
+      return kv(esc(g.label) + ' <span style="color:var(--text-muted)">' + g.count + '건 · ' + esc(String(g.qtyBase)) + ' ' + esc(row.unit) + '</span>', esc(lib.fmtWon(g.costWon)));
+    }).join('') + kv('합계', esc(lib.fmtWon(row.disposeLossWon)), true) : '<div style="font-size:.74rem;color:var(--text-muted)">기간에 폐기 기록이 없습니다.</div>');
+    var b = lib.buildBrandComparison(state.data && state.data.opts ? state.data.opts.inventory : [], { itemId: itemId });
+    html += sec('🏷️ 제품·브랜드 단가', brandTableHtml(b.groups, { hideItem: true }));
+    html += '</div>';
+    ov.innerHTML = html;
+    document.body.appendChild(ov);
+  }
+
+  // ═════════════ ERP 4-3 🚨 로스·누출 ═════════════
+  function lossBodyHtml() {
+    var lib = R();
+    var link = '<div style="text-align:center;margin-top:.9rem"><button type="button" class="view-btn" onclick="showTop(\'stockAlerts\')">🚨 비정상 재고 알림 열기</button>' +
+      '<div style="font-size:.7rem;color:var(--text-muted);margin-top:.3rem">실사 오차 추세·기록 없는 출고·패턴 알림은 알림 탭에서 확인·처리합니다.</div></div>';
+    var nr = productNotReady(); if (nr) return nr + link;
+    var L = state.product.loss;
+    var p = state.period || {};
+    var head = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.4rem;margin-bottom:.6rem">' +
+      tile('로스율', lib.fmtPct(L.lossRatePct), '(폐기 + 실사 부족) ÷ 재료원가', L.lossRatePct >= 5 ? '#b91c1c' : '') +
+      tile('폐기 손실', lib.fmtWon(L.disposeLossWon), L.disposeCount + '건', L.disposeLossWon > 0 ? '#b91c1c' : '') +
+      tile('실사 부족 손실', lib.fmtWon(L.auditLossWon), L.auditLossCount + '건' + (L.auditGainCount ? ' · 과잉 ' + lib.fmtWon(L.auditGainWon) + '(상계 안 함)' : '')) +
+      tile('총 재료 원가', lib.fmtWon(L.totalMaterialCostWon), '사용 + 실사용 차액 + 폐기') + '</div>' +
+      '<div style="font-size:.72rem;color:var(--text-secondary);margin-bottom:.4rem">' + esc(p.from || '') + ' ~ ' + esc(p.to || '') + ' 기준 · 되돌리기·방문 삭제로 환원된 원장은 제외</div>';
+    var reasons = L.disposeByReason.length ? '<table id="erpDashLossReasons" style="width:100%;border-collapse:collapse"><thead><tr>' +
+      ['사유', '건수', '수량(base)', '금액'].map(function (h, i) { return '<th style="' + TH + ';text-align:' + (i ? 'right' : 'left') + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      L.disposeByReason.map(function (g) {
+        var sub = g.reasons.length > 1 ? '<div style="font-size:.66rem;color:var(--text-muted)">' + g.reasons.map(function (x) { return esc(x.label) + ' ' + x.count + '건'; }).join(' · ') + '</div>' : '';
+        return '<tr><td style="' + TD + ';text-align:left;white-space:normal">' + esc(g.label) + sub + '</td><td style="' + TD + '">' + g.count + '</td><td style="' + TD + '">' + esc(String(g.qtyBase)) + '</td><td style="' + TD + ';font-weight:600">' + esc(lib.fmtWon(g.costWon)) + '</td></tr>';
+      }).join('') + '<tr style="background:#f9fafb;font-weight:700"><td style="' + TD + ';text-align:left">합계</td><td style="' + TD + '">' + L.disposeCount + '</td><td style="' + TD + '"></td><td style="' + TD + '">' + esc(lib.fmtWon(L.disposeLossWon)) + '</td></tr></tbody></table>'
+      : '<div class="empty" style="padding:.8rem .5rem">선택한 기간에 폐기 기록이 없습니다.</div>';
+    return head + '<div style="font-size:.8rem;font-weight:700;color:#374151;margin:.4rem 0 .3rem">🗑 폐기 사유별 손실</div>' + reasons +
+      '<div style="font-size:.8rem;font-weight:700;color:#374151;margin:.8rem 0 .3rem">📏 실사 부족 손실</div>' +
+      '<div style="font-size:.78rem">기간 내 실사 부족(audit_loss) ' + L.auditLossCount + '건 · 합계 <b>' + esc(lib.fmtWon(L.auditLossWon)) + '</b></div>' + link;
+  }
+
   window.ErpDashTab = {
     init: init, reload: reload, applyHomeUi: applyHomeUi,
     setPeriod: setPeriod, onCustomDate: onCustomDate, setSub: setSub,
     toggleChip: toggleChip, sortBy: sortBy, toggleGroup: toggleGroup,
     openDetail: openDetail, closeDetail: closeDetail,
+    productSortBy: productSortBy, toggleSection: toggleSection,
+    openProductDetail: openProductDetail, closeProductDetail: closeProductDetail,
     _state: state
   };
 })();

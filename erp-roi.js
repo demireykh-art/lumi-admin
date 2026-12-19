@@ -1,5 +1,6 @@
 /* ===========================================================
    erp-roi.js — ERP 4-1 시술별 매출·원가 귀속 및 ROI 순수 계산 엔진 (화면 없음)
+   · ERP 4-3: 제품·브랜드 ROI(computeProductRoi)·브랜드 단가 비교(buildBrandComparison)·로스/데드스톡 요약(summarizeLossAndDeadstock) 덧붙임
    -----------------------------------------------------------
    · 2026-12-20 ERP Phase 4-1. 화면(📊 경영 대시보드·시술 ROI 표)은 4-2 에서 붙인다.
    · 통합앱은 window.ErpRoi 로, Node 테스트는 require 로 쓴다.
@@ -883,6 +884,520 @@
     };
   }
 
+  // =====================================================================
+  //  ERP 4-3 🧴 제품·브랜드 ROI · 회전율/DOH · 데드스톡 · 로스율 · 브랜드 단가 비교 (순수 함수, 덧붙임)
+  //  4-1(computeProcedureRoi 등)·4-2 화면 헬퍼는 그대로 — 여기서는 호출·재사용만 한다.
+  //  수량은 모두 base 단위(tx.qty 부호 포함), 날짜 경계는 KST.
+  // =====================================================================
+  var DEADSTOCK_DAYS = 90;
+  var OVERSTOCK_DOH = 180;
+  var OPENING_COUNT_WINDOW_DAYS = 7;   // 기간 시작 전 이 일수 안의 실사만 기초재고로 쓴다
+  var CONSUME_TYPES = { procedure_use: true, adjust: true };
+
+  // 되돌리기·방문 삭제로 환원된 쌍(원본 + 환원 tx)을 뺀다. 환원 tx = refundedFrom | reverses 가 원본 id. refunded:true 도 제외.
+  function excludeRefundedPairs(txs) {
+    var list = Array.isArray(txs) ? txs : [];
+    var gone = {};
+    list.forEach(function (tx) {
+      if (!tx) return;
+      var target = tx.refundedFrom || tx.reverses;
+      if (target) { gone[String(target)] = true; if (tx.id) gone[String(tx.id)] = true; }
+      if (tx.refunded === true && tx.id) gone[String(tx.id)] = true;
+    });
+    return list.filter(function (tx) {
+      if (!tx) return false;
+      if (tx.refundedFrom || tx.reverses || tx.refunded === true) return false;
+      return !(tx.id && gone[String(tx.id)]);
+    });
+  }
+
+  function txQty(tx) {
+    if (!tx) return 0;
+    if (tx.qty != null && tx.qty !== '' && isFinite(Number(tx.qty))) return Number(tx.qty);
+    if (tx.baseQty != null && isFinite(Number(tx.baseQty))) return Number(tx.baseQty);
+    if (tx.qtyBase != null && isFinite(Number(tx.qtyBase))) return tx.type === 'receive' || tx.type === 'audit_gain' ? Math.abs(Number(tx.qtyBase)) : -Math.abs(Number(tx.qtyBase));
+    return 0;
+  }
+  function txUnitCost(tx, item) {
+    var u = Number(tx && tx.unitCost);
+    return u > 0 ? u : core().invUnitCost(item);
+  }
+  // 절댓값 원가(receive·procedure_use·dispose·audit_*): |qty| × 단가, qty 없으면 |costWon|
+  function txAbsCost(tx, item) {
+    var q = txQty(tx);
+    if (q !== 0) return Math.abs(q) * txUnitCost(tx, item);
+    var cw = Number(tx && tx.costWon);
+    return isFinite(cw) ? Math.abs(cw) : 0;
+  }
+  // 소비 원가 1건: procedure_use·dispose = 절댓값, adjust = 부호 유지(4-1 규칙). 그 외 null.
+  function txConsumeCost(tx, item) {
+    if (!tx) return null;
+    if (tx.type === 'adjust') {
+      var q = txQty(tx);
+      if (q !== 0) return -q * txUnitCost(tx, item);
+      var cw = Number(tx.costWon);
+      return isFinite(cw) ? cw : 0;
+    }
+    if (tx.type === 'procedure_use' || tx.type === 'dispose') return txAbsCost(tx, item);
+    return null;
+  }
+  // 소비량(base): procedure_use = |qty|, adjust = −qty(부호 유지)
+  function txUseBase(tx) {
+    if (!tx) return 0;
+    if (tx.type === 'adjust') return -txQty(tx);
+    if (tx.type === 'procedure_use') return Math.abs(txQty(tx));
+    return 0;
+  }
+  function txYmd(tx) { return ymdOf(tx && tx.createdAt); }
+  // 매입 기준일: receiveDate(YYYY-MM-DD) → createdAt
+  function receiveYmd(tx) {
+    var r = tx && typeof tx.receiveDate === 'string' ? tx.receiveDate.trim() : '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(r) ? r : txYmd(tx);
+  }
+
+  // 폐기 사유 묶음
+  var DISPOSE_GROUPS = {
+    expiry: { label: '유효기간·개봉 후 기한', reasons: ['expired', 'expired_open'] },
+    residual: { label: '잔량 폐기(싱글유즈)', reasons: ['residual_single_use'] },
+    manual: { label: '수동 폐기·파손', reasons: ['manual_dispose', 'damaged'] }
+  };
+  var REASON_LABEL = {
+    expired: '유효기간 만료', expired_open: '개봉 후 기한 만료', residual_single_use: '싱글유즈 잔량',
+    manual_dispose: '수동 폐기', damaged: '파손'
+  };
+  function disposeGroupOf(reason) {
+    var r = String(reason || '');
+    for (var g in DISPOSE_GROUPS) if (has(DISPOSE_GROUPS, g) && DISPOSE_GROUPS[g].reasons.indexOf(r) >= 0) return { key: g, label: DISPOSE_GROUPS[g].label };
+    return { key: r || 'unknown', label: r || '사유 없음' };
+  }
+  // 사유별 누적 맵 → 배열(금액 큰 순). 그룹 안에 원 사유 내역(reasons)도 둔다.
+  function addDispose(map, tx, cost) {
+    var g = disposeGroupOf(tx.reason);
+    var e = map[g.key] || (map[g.key] = { key: g.key, label: g.label, count: 0, qtyBase: 0, costWon: 0, reasons: {} });
+    var q = Math.abs(txQty(tx));
+    e.count += 1; e.qtyBase = r4(e.qtyBase + q); e.costWon = r4(e.costWon + cost);
+    var rk = String(tx.reason || 'unknown');
+    var rr = e.reasons[rk] || (e.reasons[rk] = { reason: rk, label: REASON_LABEL[rk] || rk, count: 0, qtyBase: 0, costWon: 0 });
+    rr.count += 1; rr.qtyBase = r4(rr.qtyBase + q); rr.costWon = r4(rr.costWon + cost);
+  }
+  function disposeList(map) {
+    return Object.keys(map).map(function (k) {
+      var e = map[k];
+      return { key: e.key, label: e.label, count: e.count, qtyBase: e.qtyBase, costWon: won(e.costWon),
+        reasons: Object.keys(e.reasons).map(function (rk) { var x = e.reasons[rk]; return { reason: x.reason, label: x.label, count: x.count, qtyBase: x.qtyBase, costWon: won(x.costWon) }; })
+          .sort(function (a, b) { return b.costWon - a.costWon; }) };
+    }).sort(function (a, b) { return b.costWon - a.costWon || (a.key < b.key ? -1 : 1); });
+  }
+
+  // 현재고(base) = 봉인(currentStock, 없으면 locations 합) + 개봉 잔량(active·만료 포함) ÷ 함량
+  function stockNowBase(item, now) {
+    if (!item) return 0;
+    var C = core();
+    var sealed = item.currentStock != null && item.currentStock !== '' ? num(item.currentStock) : 0;
+    if ((item.currentStock == null || item.currentStock === '') && item.locations && typeof item.locations === 'object') {
+      for (var k in item.locations) if (has(item.locations, k)) sealed += num(item.locations[k]);
+    }
+    var open = 0;
+    if (Array.isArray(item.openUnits) && item.openUnits.length) {
+      var s = C.summarizeOpenUnits(item, now);
+      var cq = C.contentOf(item).qty;
+      s.active.concat(s.expired).forEach(function (ou) {
+        var q = cq > 0 ? cq : num(ou.contentQty);
+        if (q > 0) open += num(ou.remainingQty) / q;
+      });
+    }
+    return r4(sealed + open);
+  }
+
+  function periodOf(period) {
+    period = period || {};
+    var p = normPeriod({ from: period.from != null ? period.from : period.start, to: period.to != null ? period.to : period.end });
+    var days = Number(period.days);
+    if (!(days > 0)) days = (p.from && p.to) ? Math.round((Date.parse(p.to + 'T00:00:00Z') - Date.parse(p.from + 'T00:00:00Z')) / DAY_MS) + 1 : 0;
+    p.days = days > 0 ? days : 0;
+    return p;
+  }
+
+  // 기초재고 실사: 기간 시작 전 OPENING_COUNT_WINDOW_DAYS 안(시작일 포함)의 가장 최근 stockCounts 행
+  function openingCountOf(itemId, counts, p) {
+    if (!p.from || !Array.isArray(counts)) return null;
+    var minYmd = ymdAddDays(p.from, -OPENING_COUNT_WINDOW_DAYS), best = null;
+    counts.forEach(function (c) {
+      if (!c || !Array.isArray(c.items)) return;
+      var y = ymdOf(c.createdAt);
+      if (!y || y < minYmd || y > p.from) return;
+      var ms = toMs(c.createdAt);
+      c.items.forEach(function (it) {
+        if (!it || String(it.itemId) !== String(itemId) || it.actualBase == null || !isFinite(Number(it.actualBase))) return;
+        if (!best || ms > best.ms) best = { ms: ms, actualBase: Number(it.actualBase), countId: c.id || c.countId || '' };
+      });
+    });
+    return best;
+  }
+
+  // ---------- 제품별 ROI ----------
+  // items: 배열|맵, txs: 기간 + 최근 90일 inventoryTransactions, visits: 기간 방문, vouchers: 배열|맵
+  // period { from|start, to|end, days? } · opts { receiveHistory, stockCounts, now, procedures, includeZero, overstockDoh, deadstockDays }
+  function computeProductRoi(items, txs, visits, vouchers, period, opts) {
+    opts = opts || {};
+    var C = core();
+    var p = periodOf(period);
+    var tNow = toMs(opts.now == null ? Date.now() : opts.now);
+    if (!isFinite(tNow)) tNow = Date.now();
+    var deadDays = opts.deadstockDays > 0 ? Number(opts.deadstockDays) : DEADSTOCK_DAYS;
+    var overDoh = opts.overstockDoh > 0 ? Number(opts.overstockDoh) : OVERSTOCK_DOH;
+    var deadFromMs = tNow - deadDays * DAY_MS;
+    var invMap = toMap(items, ['id', 'itemId']);
+    var procMap = normalizeProcedures(opts.procedures);
+    var clean = excludeRefundedPairs(txs);
+    var byItem = {};
+    clean.forEach(function (tx) { if (tx.itemId) (byItem[tx.itemId] || (byItem[tx.itemId] = [])).push(tx); });
+
+    // 매출 귀속: 기간 오더 → 카드 키(cardId | visitId|procId)
+    var rev = attributeOrderRevenue(visits, opts.procedures, p, { vouchers: vouchers });
+    var cardRev = {}, cardProc = {};
+    rev.orders.forEach(function (o) {
+      var k = o.cardId || (o.visitId && o.procId ? o.visitId + '|' + o.procId : '');
+      if (!k) return;
+      cardRev[k] = r4((cardRev[k] || 0) + num(o.revenue));
+      if (!cardProc[k]) cardProc[k] = { procId: o.procId, procName: o.procName };
+    });
+    // 카드별 품목 재료원가(4-1 txMaterialCost 와 같은 규칙) → 비중
+    var cardItem = {};
+    clean.forEach(function (tx) {
+      var k = tx.cardId ? String(tx.cardId) : (tx.visitId && tx.procId ? tx.visitId + '|' + tx.procId : '');
+      if (!k || !has(cardRev, k) || !tx.itemId) return;
+      var cost = txMaterialCost(tx, invMap);
+      if (cost == null) return;
+      var m = cardItem[k] || (cardItem[k] = {});
+      m[tx.itemId] = r4((m[tx.itemId] || 0) + cost);
+    });
+    var itemRev = {}, itemCardRev = {};   // itemId → 귀속 매출, itemId → {cardKey: 귀속}
+    Object.keys(cardItem).forEach(function (k) {
+      var m = cardItem[k], total = 0;
+      for (var id in m) if (has(m, id) && m[id] > 0) total += m[id];
+      if (!(total > 0)) return;                            // 카드 원가 0 방어
+      for (var id2 in m) if (has(m, id2) && m[id2] > 0) {
+        var share = cardRev[k] * (m[id2] / total);
+        itemRev[id2] = (itemRev[id2] || 0) + share;
+        (itemCardRev[id2] || (itemCardRev[id2] = {}))[k] = share;
+      }
+    });
+
+    var rhByItem = {};
+    (Array.isArray(opts.receiveHistory) ? opts.receiveHistory : []).forEach(function (h) {
+      if (!h || !h.itemId) return;
+      var y = typeof h.receiveDate === 'string' ? h.receiveDate.trim() : ymdOf(h.createdAt);
+      if (!inPeriod(y, p)) return;
+      (rhByItem[h.itemId] || (rhByItem[h.itemId] = [])).push(h);
+    });
+
+    var rows = [];
+    Object.keys(invMap).forEach(function (id) {
+      var item = invMap[id];
+      var list = byItem[id] || [];
+      var purchaseTx = 0, purchaseBase = 0, hasReceiveTx = false;
+      var consumeCost = 0, useBase = 0, disposeBase = 0, disposeCost = 0, netPeriod = 0, afterPeriod = 0;
+      var periodTxCount = 0, recentUse = 0, lastUseMs = NaN;
+      var disp = {}, uses = {};
+      list.forEach(function (tx, txIdx) {
+        var y = txYmd(tx), q = txQty(tx);
+        var inP = inPeriod(y, p);
+        if (inP) { netPeriod += q; periodTxCount += 1; }
+        else if (p.to && y && y > p.to) afterPeriod += q;
+        if (CONSUME_TYPES[tx.type]) {
+          var ms = toMs(tx.createdAt);
+          if (isFinite(ms) && ms >= deadFromMs && ms <= tNow + DAY_MS) recentUse += 1;
+          if (isFinite(ms) && tx.type === 'procedure_use' && !(ms <= lastUseMs)) lastUseMs = ms;
+        }
+        if (tx.type === 'receive' && inPeriod(receiveYmd(tx), p)) {
+          hasReceiveTx = true; purchaseTx += txAbsCost(tx, item); purchaseBase += Math.abs(q);
+        }
+        if (!inP) return;
+        var cc = txConsumeCost(tx, item);
+        if (cc != null) consumeCost += cc;
+        useBase += txUseBase(tx);
+        if (tx.type === 'dispose') {
+          var dc = txAbsCost(tx, item);
+          disposeCost += dc; disposeBase += Math.abs(q);
+          addDispose(disp, tx, dc);
+        }
+        if (CONSUME_TYPES[tx.type]) {
+          var ck = tx.cardId ? String(tx.cardId) : (tx.visitId && tx.procId ? tx.visitId + '|' + tx.procId : '');
+          var cp = ck && cardProc[ck];
+          var pid = String(tx.procId || (cp && cp.procId) || '');
+          var ukey = pid || ('name:' + normName((cp && cp.procName) || tx.procName || ''));
+          var u = uses[ukey] || (uses[ukey] = { procId: pid, procName: (cp && cp.procName) || (pid && procMap[pid] && procMap[pid].name) || tx.procName || pid || '(시술 미상)', cards: {}, count: 0, costWon: 0, revenueWon: 0 });
+          if (tx.type === 'procedure_use') {
+            var cardKey = ck || ('tx:' + (tx.id || txIdx));
+            if (!u.cards[cardKey]) { u.cards[cardKey] = true; u.count += 1; if (ck && itemCardRev[id] && itemCardRev[id][ck]) u.revenueWon += itemCardRev[id][ck]; }
+          }
+          u.costWon += txConsumeCost(tx, item) || 0;
+        }
+      });
+      var purchase = hasReceiveTx ? purchaseTx : 0, purchaseSource = hasReceiveTx ? 'receive_tx' : 'none';
+      if (!hasReceiveTx && rhByItem[id]) {
+        purchaseSource = 'receive_history';
+        rhByItem[id].forEach(function (h) {
+          var q = num(h.totalQty);
+          var u = Number(h.unitPrice) > 0 ? Number(h.unitPrice) : C.invUnitCost(item);
+          purchase += Math.abs(q) * u; purchaseBase += Math.abs(q);
+        });
+      }
+
+      var nowBase = stockNowBase(item, tNow);
+      var closing = r4(nowBase - afterPeriod);
+      if (closing < 0) closing = 0;
+      var openingSource = 'ledger', opening;
+      var oc = openingCountOf(id, opts.stockCounts, p);
+      if (oc) {
+        var between = 0, fromMs = p.from ? Date.parse(p.from + 'T00:00:00Z') - KST_OFFSET_MS : NaN;
+        list.forEach(function (tx) { var ms = toMs(tx.createdAt); if (isFinite(ms) && ms > oc.ms && ms < fromMs) between += txQty(tx); });
+        opening = r4(oc.actualBase + between); openingSource = 'stock_count';
+      } else if (periodTxCount === 0) { opening = closing; openingSource = 'current'; }
+      else opening = r4(closing - netPeriod);
+      if (opening < 0) { opening = closing; openingSource = 'current'; }
+      var avgStock = r4((opening + closing) / 2);
+      useBase = r4(useBase);
+      var turnover = avgStock > 0 && useBase > 0 ? r4(useBase / avgStock) : (avgStock > 0 ? 0 : null);
+      var turnoverAnnual = turnover != null && p.days > 0 ? r2(turnover * 365 / p.days) : null;
+      var doh = turnover > 0 && p.days > 0 ? r2(p.days / turnover) : null;
+
+      consumeCost = won(consumeCost); purchase = won(purchase);
+      var attributed = won(itemRev[id] || 0);
+      var unitCost = C.invUnitCost(item);
+      var deadstock = recentUse === 0 && nowBase > 0;
+      var reasons = [];
+      if (!deadstock) {
+        if (doh != null && doh > overDoh) reasons.push('DOH ' + Math.round(doh) + '일 > ' + overDoh + '일');
+        if (num(item.targetStock) > 0 && nowBase > num(item.targetStock) * 2) reasons.push('목표재고 ' + num(item.targetStock) + '의 2배 초과');
+        else if (!(num(item.targetStock) > 0) && num(item.safetyStock) > 0 && nowBase > num(item.safetyStock) * 4) reasons.push('안전재고 ' + num(item.safetyStock) + '의 4배 초과');
+      }
+      var status = deadstock ? 'deadstock' : (reasons.length ? 'overstock' : 'normal');
+      var hasActivity = periodTxCount > 0 || purchase > 0 || attributed > 0;
+      if (!opts.includeZero && !hasActivity && !(nowBase > 0)) return;           // 재고도 활동도 없는 품목은 표에서 뺀다
+      if (item.discontinued && !hasActivity && !(nowBase > 0)) return;
+
+      var topUses = Object.keys(uses).map(function (k) {
+        var u = uses[k];
+        return { procId: u.procId, procName: u.procName, count: u.count, revenueWon: won(u.revenueWon), costWon: won(u.costWon) };
+      }).filter(function (u) { return u.count > 0 || u.costWon !== 0; })
+        .sort(function (a, b) { return b.count - a.count || b.costWon - a.costWon; }).slice(0, 3);
+
+      rows.push({
+        itemId: id, name: item.name || id, category: item.category || item.categoryName || '', unit: C.baseUnitOf(item),
+        discontinued: !!item.discontinued, isFreeGift: !!item.isFreeGift,
+        purchaseWon: purchase, purchaseBase: r4(purchaseBase), purchaseSource: purchaseSource,
+        consumeCostWon: consumeCost, useBase: useBase,
+        attributedRevenueWon: attributed,
+        productRoi: consumeCost > 0 ? r2(attributed / consumeCost) : null,
+        revenueOverPurchase: purchase > 0 ? r2(attributed / purchase) : null,
+        openingBase: opening, closingBase: closing, avgStockBase: avgStock, openingSource: openingSource,
+        stockNowBase: nowBase, unitCost: unitCost,
+        turnover: turnover, turnoverAnnual: turnoverAnnual, doh: doh,
+        disposeLossWon: won(disposeCost), disposeBase: r4(disposeBase), disposeByReason: disposeList(disp),
+        deadstock: deadstock, recentUseTxCount: recentUse, lastUseAt: isFinite(lastUseMs) ? new Date(lastUseMs).toISOString() : null,
+        lockedCapitalWon: deadstock ? won(nowBase * unitCost) : 0,
+        status: status, statusReasons: deadstock ? [deadDays + '일 소비 없음'] : reasons,
+        periodTxCount: periodTxCount, hasActivity: hasActivity,
+        topUses: topUses
+      });
+    });
+    rows = sortProductRows(rows, PRODUCT_DEFAULT_SORT);
+    var s = { itemCount: rows.length, activeCount: 0, purchaseWon: 0, consumeCostWon: 0, attributedRevenueWon: 0, disposeLossWon: 0,
+      deadstockCount: 0, lockedCapitalWon: 0, overstockCount: 0 };
+    rows.forEach(function (r) {
+      if (r.hasActivity) s.activeCount += 1;
+      s.purchaseWon += r.purchaseWon; s.consumeCostWon += r.consumeCostWon; s.attributedRevenueWon += r.attributedRevenueWon;
+      s.disposeLossWon += r.disposeLossWon; s.lockedCapitalWon += r.lockedCapitalWon;
+      if (r.deadstock) s.deadstockCount += 1; if (r.status === 'overstock') s.overstockCount += 1;
+    });
+    s.productRoi = s.consumeCostWon > 0 ? r2(s.attributedRevenueWon / s.consumeCostWon) : null;
+    s.revenueOverPurchase = s.purchaseWon > 0 ? r2(s.attributedRevenueWon / s.purchaseWon) : null;
+    s.attributedOrderRevenueWon = won(rev.totalRevenue);
+    s.empty = s.activeCount === 0;
+    return { period: { from: p.from, to: p.to, days: p.days }, now: new Date(tNow).toISOString(), deadstockDays: deadDays, rows: rows, summary: s };
+  }
+
+  // ---------- 브랜드·제품 단가 비교 ----------
+  // products[] 1개 = 1행(없으면 품목 자체 1행). brand → vendorName → vendor → productName 순으로 브랜드 라벨.
+  // 원/기본단위 = unitPrice → packPrice/packQty (품목 행은 invUnitCost), 원/사용단위 = 원/기본단위 ÷ contentQty.
+  // opts { itemId, includeDiscontinued } → { rows, groups[{usageUnit, rows, minPerUsage, maxPerUsage, spreadPct}], byItem }
+  function buildBrandComparison(items, opts) {
+    opts = opts || {};
+    var C = core();
+    var invMap = toMap(items, ['id', 'itemId']);
+    var rows = [];
+    Object.keys(invMap).forEach(function (id) {
+      var item = invMap[id];
+      if (opts.itemId && String(opts.itemId) !== id) return;
+      if (item.discontinued && !opts.includeDiscontinued && !opts.itemId) return;
+      var content = C.contentOf(item);
+      var baseUnit = C.baseUnitOf(item);
+      var prods = Array.isArray(item.products) ? item.products.filter(Boolean) : [];
+      function mk(pr, i) {
+        var unitPrice = null;
+        if (pr) {
+          if (Number(pr.unitPrice) > 0) unitPrice = Number(pr.unitPrice);
+          else if (Number(pr.packPrice) > 0 && Number(pr.packQty) > 0) unitPrice = Number(pr.packPrice) / Number(pr.packQty);
+        } else {
+          var u = C.invUnitCost(item); unitPrice = u > 0 ? u : null;
+        }
+        var cq = pr && Number(pr.contentQty) > 0 ? Number(pr.contentQty) : content.qty;
+        var cu = pr && pr.contentUnit ? C.normalizeUnit(pr.contentUnit) : content.unit;
+        var hasContent = cq > 0 && !!cu;
+        var brand = pr ? (pr.brand || pr.vendorName || pr.vendor || pr.productName || '') : (item.brand || item.vendorName || '');
+        return {
+          itemId: id, itemName: item.name || id, productId: pr ? (pr.id || ('p' + i)) : '', brand: String(brand || '(미지정)'),
+          brandSource: pr ? (pr.brand ? 'brand' : pr.vendorName || pr.vendor ? 'vendor' : pr.productName ? 'productName' : 'none') : 'item',
+          productName: pr ? (pr.productName || item.name || '') : (item.name || ''), spec: pr ? (pr.spec || '') : (item.spec || ''),
+          vendorName: pr ? (pr.vendorName || pr.vendor || '') : (item.vendorName || ''),
+          isDefault: pr ? !!pr.isDefault : true, fromItem: !pr,
+          baseUnit: baseUnit, pricePerBase: unitPrice == null ? null : r2(unitPrice),
+          usageUnit: hasContent ? cu : null, contentQty: hasContent ? cq : null,
+          pricePerUsage: unitPrice != null && hasContent ? r4(unitPrice / cq) : null
+        };
+      }
+      if (prods.length) prods.forEach(function (pr, i) { rows.push(mk(pr, i)); });
+      else rows.push(mk(null, 0));
+    });
+    var groupsMap = {};
+    rows.forEach(function (r) {
+      var gk = r.usageUnit || '';
+      (groupsMap[gk] || (groupsMap[gk] = [])).push(r);
+    });
+    function cmp(a, b) {
+      var va = a.pricePerUsage != null ? a.pricePerUsage : a.pricePerBase, vb = b.pricePerUsage != null ? b.pricePerUsage : b.pricePerBase;
+      if (va == null && vb != null) return 1;
+      if (vb == null && va != null) return -1;
+      if (va != null && vb != null && va !== vb) return va - vb;
+      return String(a.itemName).localeCompare(String(b.itemName), 'ko') || String(a.brand).localeCompare(String(b.brand), 'ko');
+    }
+    var groups = Object.keys(groupsMap).sort(function (a, b) {
+      if (!a) return 1; if (!b) return -1;
+      return groupsMap[b].length - groupsMap[a].length || (a < b ? -1 : 1);
+    }).map(function (k) {
+      var list = groupsMap[k].slice().sort(cmp);
+      var vals = list.map(function (r) { return k ? r.pricePerUsage : r.pricePerBase; }).filter(function (v) { return v != null; });
+      var mn = vals.length ? Math.min.apply(null, vals) : null, mx = vals.length ? Math.max.apply(null, vals) : null;
+      return { usageUnit: k || null, label: k ? '원/' + k : '원/기본단위(함량 없음)', rows: list, minPerUsage: mn, maxPerUsage: mx,
+        spreadPct: mn > 0 && mx != null ? r2((mx - mn) / mn * 100) : null };
+    });
+    var sorted = [];
+    groups.forEach(function (g) { sorted = sorted.concat(g.rows); });
+    var byItem = {};
+    sorted.forEach(function (r) { (byItem[r.itemId] || (byItem[r.itemId] = [])).push(r); });
+    return { rows: sorted, groups: groups, byItem: byItem };
+  }
+
+  // ---------- 로스·데드스톡 요약 ----------
+  // productResult = computeProductRoi() 결과, txs = 같은 원장(환원 쌍 포함 가능), items = 재고(단가 폴백)
+  // opts { totalMaterialCostWon } — 없으면 rows 소비원가 합
+  function summarizeLossAndDeadstock(productResult, txs, items, period, opts) {
+    opts = opts || {};
+    var p = periodOf(period || (productResult && productResult.period));
+    var invMap = toMap(items, ['id', 'itemId']);
+    var rows = productResult && Array.isArray(productResult.rows) ? productResult.rows : [];
+    var disp = {}, disposeLoss = 0, disposeCount = 0, auditLoss = 0, auditLossCount = 0, auditGain = 0, auditGainCount = 0;
+    excludeRefundedPairs(txs).forEach(function (tx) {
+      if (!inPeriod(txYmd(tx), p)) return;
+      var item = invMap[tx.itemId];
+      if (tx.type === 'dispose') { var c = txAbsCost(tx, item); disposeLoss += c; disposeCount += 1; addDispose(disp, tx, c); }
+      else if (tx.type === 'audit_loss') {
+        var cw = Number(tx.costWon);
+        auditLoss += isFinite(cw) && cw !== 0 ? Math.abs(cw) : txAbsCost(tx, item); auditLossCount += 1;
+      } else if (tx.type === 'audit_gain') {
+        var cg = Number(tx.costWon);
+        auditGain += isFinite(cg) && cg !== 0 ? Math.abs(cg) : txAbsCost(tx, item); auditGainCount += 1;
+      }
+    });
+    var total = opts.totalMaterialCostWon != null && isFinite(Number(opts.totalMaterialCostWon)) ? Number(opts.totalMaterialCostWon)
+      : rows.reduce(function (s, r) { return s + num(r.consumeCostWon); }, 0);
+    total = won(total);
+    disposeLoss = won(disposeLoss); auditLoss = won(auditLoss);
+    var dead = rows.filter(function (r) { return r.deadstock; }).sort(function (a, b) { return b.lockedCapitalWon - a.lockedCapitalWon; });
+    return {
+      period: { from: p.from, to: p.to, days: p.days },
+      disposeLossWon: disposeLoss, disposeCount: disposeCount, disposeByReason: disposeList(disp),
+      auditLossWon: auditLoss, auditLossCount: auditLossCount, auditGainWon: won(auditGain), auditGainCount: auditGainCount,
+      totalLossWon: disposeLoss + auditLoss,
+      totalMaterialCostWon: total,
+      lossRatePct: total > 0 ? r2((disposeLoss + auditLoss) / total * 100) : null,
+      deadstockCount: dead.length,
+      lockedCapitalWon: dead.reduce(function (s, r) { return s + num(r.lockedCapitalWon); }, 0),
+      deadstock: dead.map(function (r) { return { itemId: r.itemId, name: r.name, stockNowBase: r.stockNowBase, unit: r.unit, unitCost: r.unitCost, lockedCapitalWon: r.lockedCapitalWon, lastUseAt: r.lastUseAt }; })
+    };
+  }
+
+  // ---------- 표 헬퍼 ----------
+  var PRODUCT_COLUMNS = [
+    { key: 'name', label: '품목', type: 'text' },
+    { key: 'purchaseWon', label: '기간매입액', type: 'won' },
+    { key: 'consumeCostWon', label: '소비원가', type: 'won' },
+    { key: 'attributedRevenueWon', label: '귀속매출', type: 'won' },
+    { key: 'productRoi', label: '제품ROI', type: 'mult' },
+    { key: 'turnover', label: '회전율', type: 'turnover' },
+    { key: 'doh', label: 'DOH', type: 'days' },
+    { key: 'disposeLossWon', label: '폐기손실', type: 'won' },
+    { key: 'status', label: '상태', type: 'status' }
+  ];
+  var PRODUCT_DEFAULT_SORT = { key: 'attributedRevenueWon', dir: 'desc' };
+  var STATUS_RANK = { deadstock: 3, overstock: 2, normal: 1 };
+  var STATUS_LABEL = { deadstock: '💤 데드스톡', overstock: '⚠️ 과다', normal: '정상' };
+  function productSortVal(r, key) {
+    var v = r ? r[key] : null;
+    if (key === 'status') return STATUS_RANK[v] || 0;
+    if (v == null || v === '') return null;
+    if (key === 'name' || key === 'category') return String(v);
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+  // 정렬된 새 배열. null 은 항상 아래, 동률은 귀속매출 ▼ → 소비원가 ▼ → 품목명.
+  function sortProductRows(rows, sort) {
+    sort = sort || PRODUCT_DEFAULT_SORT;
+    var key = sort.key || PRODUCT_DEFAULT_SORT.key;
+    var sign = sort.dir === 'asc' ? 1 : -1;
+    return (Array.isArray(rows) ? rows.slice() : []).sort(function (a, b) {
+      var va = productSortVal(a, key), vb = productSortVal(b, key);
+      if (va == null && vb != null) return 1;
+      if (vb == null && va != null) return -1;
+      if (va != null && vb != null && va !== vb) {
+        if (typeof va === 'string') return sign * va.localeCompare(vb, 'ko');
+        return sign * (va - vb);
+      }
+      return num(b.attributedRevenueWon) - num(a.attributedRevenueWon) || num(b.consumeCostWon) - num(a.consumeCostWon) ||
+        String(a.name || '').localeCompare(String(b.name || ''), 'ko');
+    });
+  }
+  function nextProductSort(current, key) {
+    if (!key) return { key: PRODUCT_DEFAULT_SORT.key, dir: PRODUCT_DEFAULT_SORT.dir };
+    current = current || PRODUCT_DEFAULT_SORT;
+    if (current.key === key) return { key: key, dir: current.dir === 'asc' ? 'desc' : 'asc' };
+    return { key: key, dir: key === 'name' ? 'asc' : 'desc' };
+  }
+  function fmtDays(n) { return n == null || !isFinite(Number(n)) ? '—' : Math.round(Number(n)) + '일'; }
+  function fmtTurnover(n) { return n == null || !isFinite(Number(n)) ? '—' : (Math.round(Number(n) * 100) / 100) + '회'; }
+  function fmtUnitPrice(n) {
+    if (n == null || !isFinite(Number(n))) return '—';
+    var v = Number(n);
+    if (Math.abs(v) >= 100) return fmtWon(v);
+    var s = (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+    return s + '원';
+  }
+  function fmtProductCell(r, col) {
+    var v = r ? r[col.key] : null;
+    switch (col.type) {
+      case 'text': return String(v == null ? '' : v);
+      case 'won': return fmtWon(v);
+      case 'mult': return fmtMult(v);
+      case 'turnover': return fmtTurnover(v);
+      case 'days': return fmtDays(v);
+      case 'status': return STATUS_LABEL[v] || '정상';
+      default: return String(v == null ? '' : v);
+    }
+  }
+  function disposeReasonLabel(reason) { return REASON_LABEL[reason] || disposeGroupOf(reason).label; }
+
   return {
     MIN_SAMPLE: MIN_SAMPLE,
     normName: normName,
@@ -920,6 +1435,25 @@
     buildRoiProcedures: buildRoiProcedures,
     voucherRefsOf: voucherRefsOf,
     canViewDashboard: canViewDashboard,
-    buildRoiDetail: buildRoiDetail
+    buildRoiDetail: buildRoiDetail,
+    // ERP 4-3 제품·브랜드 ROI · 로스 · 데드스톡
+    DEADSTOCK_DAYS: DEADSTOCK_DAYS,
+    OVERSTOCK_DOH: OVERSTOCK_DOH,
+    DISPOSE_GROUPS: DISPOSE_GROUPS,
+    PRODUCT_COLUMNS: PRODUCT_COLUMNS,
+    PRODUCT_DEFAULT_SORT: PRODUCT_DEFAULT_SORT,
+    STATUS_LABEL: STATUS_LABEL,
+    excludeRefundedPairs: excludeRefundedPairs,
+    stockNowBase: stockNowBase,
+    computeProductRoi: computeProductRoi,
+    buildBrandComparison: buildBrandComparison,
+    summarizeLossAndDeadstock: summarizeLossAndDeadstock,
+    sortProductRows: sortProductRows,
+    nextProductSort: nextProductSort,
+    fmtDays: fmtDays,
+    fmtTurnover: fmtTurnover,
+    fmtUnitPrice: fmtUnitPrice,
+    fmtProductCell: fmtProductCell,
+    disposeReasonLabel: disposeReasonLabel
   };
 });

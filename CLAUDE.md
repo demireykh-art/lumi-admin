@@ -444,7 +444,7 @@
   노출 = `_isStockAdminUser()`(ErpCore.isStockAdmin — 원가 관리자 ∪ adminHigh ∪ settings/erp.visibleAlert). 홈 카드는 `_saApplyHomeUi()` 가 🚨 알림 카드와 같이 켜고 끈다.
   권한 없는 계정이 라우터로 들어와도 `ErpDashTab.init` 이 **Firestore 를 읽지 않고** 안내만 그린다(alert 없음).
 - 코드: 화면 **`erp-dashboard-tab.js`**(`window.ErpDashTab`) — staff.html 은 마운트 지점·홈 카드·라우터 두 줄·스크립트 태그만.
-  스크립트 순서: `equipment.js` → `erp-core.js` → **`erp-roi.js?v=20261220f`** → `erp-dashboard-tab.js`.
+  스크립트 순서: `equipment.js` → `erp-core.js` → **`erp-roi.js?v=20261220g`** → `erp-dashboard-tab.js?v=20261220g` (4-3 에서 둘 다 g 로 갱신).
 - 화면용 순수 헬퍼는 `erp-roi.js` 끝(4-1 계산 함수는 그대로): `dashboardPeriod(kind, now, custom)`(this_month 기본 | last_month | last_30 | last_90 | custom — KST, 양 끝 포함,
   역전은 맞바꿈 `swapped`, 형식 오류는 이번 달 + `error:'INVALID_RANGE'`) · `periodQueryBounds`(visits `date` 문자열 범위, tx `createdAt` ISO — to 다음날 + 여유 1일 전) ·
   `ROI_COLUMNS`(11컬럼) · `sortRoiRows`/`nextSort`/`sortArrow`(기본 총 순마진 ▼, null 은 항상 아래) · `roiTopChips`(💎 총 순마진 Top5 · ⏱ doctorHourlyMargin Top5 ·
@@ -454,5 +454,34 @@
 - 데이터 읽기(컬렉션별 실패 허용 → 빈 값 + 상단 노란 안내): visits(`date` 범위 + `visitDate` 범위 합침, `_migrateVisit` 적용) · inventoryTransactions(createdAt 범위) ·
   procedures · erpEquipment(규칙상 원가 관리자만 — 다른 stockAdmin 은 장비원가 0 + 안내) · procedureTimes/main · settings/erp(`loadErpSettings`) · vouchers(voucherRef 문서별 get) · 재고(`_ensureInvItems`) · 수가표(`ensureFeeData`).
 - 매출 구성의 현금/카드: 차팅 오더에 결제수단 필드가 없어 단건은 '결제수단 미기록'으로 묶는다(오더에 `payMethod:'cash'|'card'` 가 있으면 나눔).
-- 서브 탭: 시술 ROI(구현) / 제품·브랜드 ROI(준비 중 — 4-3) / 로스·누출(🚨 알림 바로가기) / 발주 최적화(준비 중).
+- 서브 탭: 시술 ROI(구현) / 제품·브랜드 ROI(4-3) / 로스·누출(4-3 + 🚨 알림 바로가기) / 발주 최적화(준비 중).
 - 테스트: `node --test test/erp` (`test/erp/dashboard.test.mjs` — 순수 8 + 탭 하네스 2).
+
+## 📦 ERP 4-3 제품·브랜드 ROI · 데드스톡 · 로스율 · 브랜드 단가 비교 (2026-12-20)
+
+- 순수 함수는 **`erp-roi.js` 끝(4-3 블록)** — 4-1·4-2 함수는 그대로 두고 `attributeOrderRevenue`·`txMaterialCost` 를 호출만 한다.
+  - **`computeProductRoi(items, txs, visits, vouchers, period, opts)`** — items/vouchers 는 배열·맵 모두, period `{from|start, to|end, days?}`,
+    opts `{receiveHistory, stockCounts, now, procedures}`. 반환 `{period, now, deadstockDays, rows[], summary}`.
+    행: `purchaseWon`(기간 receive tx |qty|×단가, receive tx 가 없을 때만 receiveHistory totalQty×unitPrice — `purchaseSource`) ·
+    `consumeCostWon`(procedure_use·dispose 절댓값 + adjust 부호 유지) · `attributedRevenueWon`(카드 매출 × 카드 재료원가 중 품목 비중, 카드 원가 0 이면 배분 안 함) ·
+    `productRoi` · `revenueOverPurchase` · `turnover`/`turnoverAnnual`/`doh` · `disposeLossWon`/`disposeByReason` · `deadstock`/`lockedCapitalWon` · `status` · `topUses`(시술 Top 3).
+  - 환원 쌍 제외 `excludeRefundedPairs`: `refundedFrom`|`reverses` 가 가리키는 원본 + 환원 tx 자신 + `refunded:true` 를 모두 뺀다.
+  - 재고 base = `stockNowBase(item)` = currentStock(없으면 locations 합) + 개봉 잔량(active·만료 포함) ÷ 함량.
+  - 회전율 = 기간 **사용량**(procedure_use + adjust, 폐기 제외) ÷ 평균재고((기초+기말)/2). 기말 = 현재고 − 기간 뒤 원장 변동,
+    기초 = 기간 시작 7일 전~시작일의 stockCounts 실사(그 뒤~시작 전 원장 보정) → 없으면 기말 − 기간 순변동(원장 전 type) → 기간 원장이 없거나 음수면 기말(현재고 근사).
+    `openingSource` stock_count|ledger|current. 연환산 = ×365/기간일수, DOH = 기간일수 ÷ 회전율(사용 0 → null).
+  - 데드스톡 = now 기준 최근 90일 procedure_use·adjust 0건 + 현재고 > 0. 잠긴 자본 = 현재고 × invUnitCost.
+    과다(⚠️) = DOH > 180 또는 targetStock×2 초과(목표 없으면 safetyStock×4 초과). 재고·기간 활동 둘 다 없는 품목은 행에서 뺀다(단종 포함).
+  - 폐기 묶음 `DISPOSE_GROUPS`: expiry(expired·expired_open) · residual(residual_single_use) · manual(manual_dispose·damaged) · 그 밖 사유는 원문.
+  - **`buildBrandComparison(items, {itemId, includeDiscontinued})`** — products[] 1개 = 1행(없으면 품목 1행). 브랜드 = brand → vendorName → vendor → productName.
+    원/기본단위 = unitPrice → packPrice÷packQty(품목 행은 invUnitCost), 원/사용단위 = ÷ contentQty. 사용단위별 그룹(함량 없음은 마지막), 싼 순.
+  - **`summarizeLossAndDeadstock(productResult, txs, items, period, {totalMaterialCostWon})`** — 기간 dispose 전체(사유별) + audit_loss(costWon 우선) →
+    `lossRatePct = (폐기 + 실사 부족) ÷ 총 재료원가(기본 rows 소비원가 합)`. audit_gain 은 따로 보여 주고 상계하지 않는다. 데드스톡 수·잠긴 자본 합·목록.
+  - 표 헬퍼: `PRODUCT_COLUMNS`(9) · `PRODUCT_DEFAULT_SORT`(귀속매출 ▼) · `sortProductRows`/`nextProductSort` · `fmtDays`/`fmtTurnover`/`fmtUnitPrice`/`fmtProductCell`.
+- 화면(`erp-dashboard-tab.js`): [제품·브랜드 ROI] 요약 4칸 + 정렬 표(행 → `openProductDetail` 화면 안 모달: 사용처 Top 3 · 폐기 사유별 · 제품 단가 비교) +
+  토글 `toggleSection('dead'|'brand')`(💤 데드스톡 목록·합계 / 🏷️ 단가 비교). [로스·누출] 로스율·폐기 사유별 표·실사 부족 합계 + 🚨 알림 바로가기.
+  상단 요약에 **폐기·부족 손실 / 데드스톡(잠긴 자본)** 타일. 제품 계산은 `computeProduct()` 에서 따로 try — 실패해도 시술 ROI 는 그대로.
+- 읽기(`loadData`): 재고는 `_ensureInvItems()` → 비면 `inventory` 직접 조회 · 원장은 기간 + **최근 90일**(createdAt ≥ now−91일, 실패하면 데드스톡 섹션에 경고) 합집합(id 중복 제거) →
+  `data.productTxs`. 시술 ROI(4-2)는 예전처럼 기간 원장(`data.txs`)만. `receiveHistory`(receiveDate 범위) · `stockCounts`(기간 시작 8일 전 ~ 시작 다음날, 실패 무시).
+- 테스트: `node --test test/erp` (`test/erp/product-roi.test.mjs` — 순수 8 + 탭 하네스 2).
+

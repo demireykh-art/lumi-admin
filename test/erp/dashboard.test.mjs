@@ -255,7 +255,7 @@ test('staff.html: erp-roi.js 태그(erp-core.js·equipment.js 다음) · #tab-er
   const html = fs.readFileSync(path.join(ROOT, 'staff.html'), 'utf8');
   const iEquip = html.indexOf('<script src="equipment.js');
   const iCore = html.indexOf('<script src="erp-core.js');
-  const iRoi = html.indexOf('<script src="erp-roi.js?v=20261220f"></script>');
+  const iRoi = html.indexOf('<script src="erp-roi.js?v=20261220g"></script>');
   const iTab = html.indexOf('<script src="erp-dashboard-tab.js');
   assert.ok(iEquip > 0 && iCore > 0 && iRoi > 0 && iTab > 0);
   assert.ok(iRoi > iEquip && iRoi > iCore, 'erp-roi.js 는 equipment.js·erp-core.js 뒤');
@@ -318,7 +318,7 @@ test('탭 하네스: 권한 없음 → Firestore 읽기 0회 + 안내 / 읽기 �
   assert.match(h2.els.erpDashSummary.innerHTML, /시술 0종 \/ 0건/);
   // 서브 탭 뼈대
   h2.ctx.ErpDashTab.setSub('brand');
-  assert.match(h2.els.erpDashBody.innerHTML, /ERP 4-3/);
+  assert.match(h2.els.erpDashBody.innerHTML, /선택한 기간에 제품 데이터가 없습니다/);   // ERP 4-3 — 빈 상태
   h2.ctx.ErpDashTab.setSub('loss');
   assert.match(h2.els.erpDashBody.innerHTML, /showTop\('stockAlerts'\)/);
   h2.ctx.ErpDashTab.setSub('order');
