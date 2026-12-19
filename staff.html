@@ -9156,7 +9156,7 @@
                         });
                         const nowMs=Date.now(), iso=new Date(nowMs).toISOString();
                         const plan=C.buildStockCountPlan(items.map(entryOf), {...meta, type, now:nowMs, settings:_erpSettings});
-                        // write — stockCounts (여러 트랜잭션이면 items 를 누적)
+                        // write — stockCounts (여러 트랜잭션이면 items 를 누적). byEmail = 제출자 토큰 이메일(소문자) — 규칙 ERP 3-4 가 강제
                         const prev=cdoc.exists?(cdoc.data()||{}):null;
                         const prevItems=Array.isArray(prev?.items)?prev.items:[];
                         const seen=new Set(plan.countDoc.items.map(x=>x.itemId));
@@ -9165,7 +9165,7 @@
                         const txIds=Array.isArray(prev?.txIds)?prev.txIds.slice():[];
                         const txRefs=plan.txs.map(()=>db.collection('inventoryTransactions').doc());
                         txRefs.forEach(r=>txIds.push(r.id));
-                        t.set(countRef, _erpPlain({...plan.countDoc, items:mergedItems, windowFrom:froms[0]||null, txIds,
+                        t.set(countRef, _erpPlain({...plan.countDoc, byEmail:_reqMyEmail(), items:mergedItems, windowFrom:froms[0]||null, txIds,
                             status:isLast?'done':'partial', createdAt:prev?.createdAt||iso, updatedAt:iso}));
                         plan.txs.forEach((x,i)=>t.set(txRefs[i], _erpPlain(x)));
                         const byId={}; items.forEach(it=>{ byId[it.id]=it; });

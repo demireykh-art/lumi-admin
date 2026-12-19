@@ -313,6 +313,7 @@ function loadUi({ docs, confirm = true, denyCols, beforeTx } = {}) {
     console: { log() {}, info() {}, warn() {}, error() {} },
     ErpCore: C, window: {}, db: fake.db,
     currentUser: { id: 'u1', name: '김간호', role: 'nurse' },
+    auth: { currentUser: { email: 'Kim@Lumi.local' } },
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
     document: { getElementById: () => null },
     setTimeout: (f) => { ctx._pending = f; return 1; }, clearTimeout: () => {},
@@ -330,7 +331,7 @@ function loadUi({ docs, confirm = true, denyCols, beforeTx } = {}) {
   const b = SRC.indexOf('\n', SRC.indexOf('const _SC_TYPE_LABEL='));
   const prelude = 'var auditInputs={}; var invItems=[];\n' + SRC.slice(a, b).replace(/^\s*(let|const)\s/gm, 'var ');
   const fns = ['_scNewCountId', '_scEnsureCountId', '_scLocInputs', '_scLoadTx', '_scSaveDraft', '_scRestoreDraft', '_scClearDraft', '_scSig',
-    '_erpPlain', 'onInvInputLive', 'onInvInput', 'submitInventoryAudit'].map(n => extractFunction(SRC, n)).join('\n');
+    '_erpPlain', '_reqMyEmail', 'onInvInputLive', 'onInvInput', 'submitInventoryAudit'].map(n => extractFunction(SRC, n)).join('\n');
   vm.runInContext(prelude + '\nvar _submitInProgress=false;\n' + fns, ctx);
   return { ctx, fake, store, alerts, confirms };
 }
@@ -379,6 +380,7 @@ test('통합앱: 제출 → stockCounts · audit_loss tx · currentStock 확정 
   const sc = fake.docs['stockCounts/' + countId];
   assert.equal(sc.status, 'done');
   assert.equal(sc.byName, '김간호');
+  assert.equal(sc.byEmail, 'kim@lumi.local'); // ERP 3-4 규칙: 제출자 토큰 이메일(소문자)
   assert.equal(sc.items.length, 2);
   const fi = sc.items.find(x => x.itemId === 'filler');
   assert.equal(fi.theoreticalBase, 4);

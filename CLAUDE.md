@@ -372,7 +372,7 @@
   (read stockCounts·inventory → 서명이 바뀌었으면 `CHANGED` 중단 → write `stockCounts/{countId}`(items 누적, status partial|done, txIds) +
   audit tx + inventory `{currentStock, locations, lastAuditAt/By, lastStockCountAt/Id, ledgerStart?}` + 호환 `inventoryLogs`(type 'audit')·`inventoryAudits`(actualStock=확정 재고) + 마지막에 draft 삭제).
   같은 countId 로 재제출하면 `lastStockCountId` 가 같은 품목은 건너뛴다(부분 성공 후 재시도 안전).
-- ⚠️ `stockCounts`·`stockCountDrafts` 는 아직 `firestore.rules` 에 없다(catch-all deny) → **ERP 3-4 규칙과 함께 배포해야 제출이 된다.** 그 전엔 권한 거부로 전체 롤백·입력 유지.
+- 규칙은 ERP 3-4 에서 추가(아래 🔐 절). 제출 문서에 `byEmail`(제출자 토큰 이메일, 소문자)을 남긴다 — 규칙이 강제한다. **규칙이 운영에 배포되기 전엔** 권한 거부로 전체 롤백·입력 유지.
 - 범위 밖: stockAlerts upsert·🚨 알림 탭(3-3), 규칙(3-4), 주간 high_value 스팟 진입 필터(3-5).
 - 테스트: `node --test test/erp` (`test/erp/stock-count.test.mjs` — 순수 15 + 통합앱 하네스 6).
 
@@ -392,5 +392,16 @@
 - 화면(`staff.html`): 홈 `관리` → **🚨 비정상 재고 알림**(`topHomeStockAlertBtn`, new 배지 `stockAlertNewBadge`) → `tab-stockAlerts`(`showTop('stockAlerts')`, 라우터 가드 `_isStockAdminUser()`).
   요약(30일 high/medium · 손실 합) · 필터 new/reviewed/dismissed/전체 · 펼침 근거(주별 오차 표·패턴 분포·근거 사유·관련 원장 요약) · [✓ 확인함] / [무시(사유)](화면 안 입력칸) + `_uiConfirm`.
   생성: 탭 진입(`_initStockAlerts` → `_saGenerate`) · 실사 제출 성공 후(`submitInventoryAudit` → `_saGenerate({countRows:preview.rows, countId})`, 백그라운드). 처리: `_saAct`(트랜잭션 read → apply → update).
-- ⚠️ `stockAlerts` 는 아직 `firestore.rules` 에 없다 → permission-denied 는 잡아서 "규칙 미배포(ERP 3-4)" 배너 + 계산 미리보기만 보여 준다(저장·확인/무시 안 됨). 3-4 에서 규칙(isStockAdmin 상당) 추가.
+- `stockAlerts` 규칙은 ERP 3-4(`isStockAdmin()`). 배포 전 permission-denied 는 잡아서 "규칙 미배포(ERP 3-4)" 배너 + 계산 미리보기만 보여 준다.
 - 테스트: `node --test test/erp` (`test/erp/stock-alerts.test.mjs` — 순수 16 + 통합앱 하네스 5).
+
+## 🔐 ERP 3-4 Firestore 규칙 (2026-12-20)
+
+- `isStockAdmin()` = `isCostAdmin()` ∪ `settings/adminHigh.emails` ∪ `settings/erp.visibleAlert` — `erp-core.js isStockAdmin` 과 같은 기준.
+  두 문서 모두 `exists` 가드 + `get('필드', [])` 라 문서가 없어도 예외 없음. 토큰 이메일을 `lower()` 해서 비교하므로 목록은 소문자로 넣는다.
+- `stockCounts`: 목록·수정·삭제는 isStockAdmin. 직원은 create(`byEmail` = 본인) + 본인 문서 get(없는 문서 get 포함 — 제출 트랜잭션이 먼저 읽음)
+  + 본인 `status:'partial'` 문서 update(90품목 분할 제출 누적). `done` 이 되면 제출자도 못 고친다.
+- `stockCountDrafts`: 직원 전원 읽기·쓰기. `stockAlerts`: isStockAdmin 전용.
+- `erpEquipment`: 읽기·쓰기 모두 `isCostAdmin()` 유지(구입가 = 원가 데이터, treatmentCosts 와 같은 정책).
+- `settings/erp`: 직원 읽기, 쓰기는 `isCostAdmin() ∪ adminHigh`. visibleAlert 만 가진 계정은 못 쓴다(스스로 권한 목록을 늘리지 못하게). 다른 settings 문서는 예전처럼 직원 쓰기.
+- 테스트: `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/erp.rules.test.mjs"` (14케이스).
