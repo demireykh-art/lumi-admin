@@ -7,6 +7,7 @@
      ③ 개봉 잔량(openUnits) 선소진 계획 planConsume — item 을 바꾸지 않고 계획만 돌려준다
      ③-2 차감 엔진 v2 buildDeductionPlanV2 · 환원 buildRefundPlanV2 (ERP 2-2)
      ④ 이론재고 theoretical = ledgerStart.qty + 이후 거래(tx.qty, 부호 포함) 합
+     ⑤ 비정상 재고 탐지 룰 evalSingleGap · evalTrend · evalUnrecorded · evalPattern (ERP 3-1)
    · 새 필드(baseUnit·contentQty·contentUnit·itemClass·openPolicy·openValidHours·openUnits·
      ledgerStart·products[].packUnit)가 없는 기존 품목에서도 동작한다(unit·volumeMl 폴백).
    · 단위가 안 맞으면 null — 절대 1:1 로 빼지 않는다.
@@ -1002,6 +1003,393 @@
     return out;
   }
 
+  // ---------- 5) 비정상 재고 탐지 룰 (ERP 3-1) ----------
+  // 4계열 순수 판정: ① single_gap ② trend ③ unrecorded_out(+ missing_deduction info) ④ pattern.
+  // 입력(item·weeklySeries·events·tx 배열)은 읽기만 한다. settings 는 부분 객체여도 normalizeErpSettings 로 채운다.
+  // 저장(stockAlerts upsert)·화면은 3-3 범위 — 여기는 판정 결과 객체만 돌려준다.
+  var LEVEL_RANK = { info: 0, medium: 1, high: 2 };
+  // 기록 없는 출고 — 차감 스킵 급증 기본 기준(설계서에 수치 없음 → 상수, settings.unrecorded 로 덮어씀).
+  // 3건 미만은 한두 번의 품목 미등록·단위 불일치로도 생기는 정상 잡음이라 제외, 10% 는 단발 스킵과 습관적 스킵을 가르는 선.
+  var UNRECORDED_DEFAULTS = { skippedMinCount: 3, skippedMinRatio: 0.10, recordedDiffPct: 0.10 };
+  // 편중 패턴 기본값: 8주 창, 표본 3건 이상, 비율 배수(요일·시간 2.5배, 담당·시술자 2배), 진료 시간 10–20시.
+  var PATTERN_DEFAULTS = {
+    weeks: 8, minSample: 3, minCount: 2,
+    weekdayExpected: 0.2, weekdayMultiplier: 2.5,
+    timeBucketMultiplier: 2.5, personMultiplier: 2,
+    clinicBuckets: ['10-12', '12-14', '14-16', '16-18', '18-20']
+  };
+  var WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+  var DAY_MS = 86400000;
+
+  function numOr(v, d) { return (v != null && v !== '' && isFinite(Number(v))) ? Number(v) : d; }
+  function itemClassOf(item) { return (item && item.itemClass != null) ? item.itemClass : 'general'; }
+  function alertLevelOf(item) { return itemClassOf(item) === 'high_value' ? 'high' : 'medium'; }
+  function maxLevel(a, b) { return (LEVEL_RANK[b] || 0) > (LEVEL_RANK[a] || 0) ? b : a; }
+  // 메시지용 단위 표기 — 품목에 적힌 그대로(vial 등). 계산 단위 정규화(baseUnitOf)와 별개.
+  function unitLabel(item) {
+    var u = item && (item.baseUnit != null && item.baseUnit !== '' ? item.baseUnit : item.unit);
+    return u != null && String(u).trim() !== '' ? String(u).trim() : baseUnitOf(item);
+  }
+  function itemLabel(item) { return (item && (item.name || item.itemName || item.id)) || '품목'; }
+  function groupDigits(s) { return s.replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  // 사람이 읽는 숫자: 소수 4자리까지, 음수는 '−'(U+2212), signed 면 양수에 '+'.
+  function fmtNum(x, signed) {
+    var n = r4(Number(x) || 0);
+    var a = Math.abs(n);
+    var parts = String(a).split('.');
+    var s = groupDigits(parts[0]) + (parts[1] ? '.' + parts[1] : '');
+    if (n < 0) return '−' + s;
+    return (signed && n > 0 ? '+' : '') + s;
+  }
+  function fmtWon(x, signed) {
+    var n = Math.round(Number(x) || 0);
+    var s = groupDigits(String(Math.abs(n))) + '원';
+    if (n < 0) return '−' + s;
+    return (signed && n > 0 ? '+' : '') + s;
+  }
+  function pct(x) { return Math.round((Number(x) || 0) * 100) + '%'; }
+  function unitCostOf(v) { var n = Number(v); return n > 0 && isFinite(n) ? n : 0; }
+
+  // ① 단발성 큰 오차. 부족은 |오차| > 허용이면 금액과 무관하게, 과잉은 금액 ≥ minLossWon 일 때만.
+  function evalSingleGap(args) {
+    args = args || {};
+    var item = args.item || {};
+    var s = normalizeErpSettings(args.settings);
+    var uc = unitCostOf(args.unitCost);
+    var th = numOr(args.theoreticalBase, 0);
+    var ac = numOr(args.actualBase, 0);
+    var error = r4(ac - th);
+    var allowed = allowedError(item, th, uc, s);
+    var absErr = Math.abs(error);
+    var estLoss = r4(absErr * uc);
+    var triggered = absErr > allowed + EPS && (error < -allowed || estLoss >= s.minLossWon);
+    var direction = error < 0 ? 'shortage' : 'surplus';
+    var unit = unitLabel(item);
+    var head = itemLabel(item) + ' — 이론 ' + fmtNum(th) + ' ' + unit + ' vs 실사 ' + fmtNum(ac) + ' ' + unit +
+      ', 오차 ' + fmtNum(error, true) + ' ' + unit + '(' + fmtWon(direction === 'shortage' ? -estLoss : estLoss, true) +
+      ', 허용 ±' + fmtNum(allowed) + ')';
+    var tail = !triggered ? ' — 허용 범위 안' :
+      (direction === 'shortage' ? ' — 부족: 누출 의심' : ' — 과잉: 기록 누락·입고 오류 의심');
+    return {
+      triggered: !!triggered,
+      rule: 'single_gap',
+      level: alertLevelOf(item),
+      direction: direction,
+      errorBase: error,
+      allowedBase: allowed,
+      errorPct: th > 0 ? r4(error / th) : 0,
+      estLossWon: estLoss,
+      message: head + tail
+    };
+  }
+
+  // ② 누적 오차 추세. 최근 N주(settings.trend.weeks) 모두 부족 AND 누적 ≤ −임계치.
+  // 임계치 = max(absCountMultiplier × absCount, pctOfTheory × baselineTheoretical).
+  // absCount 0 품목(portion·consumable·general)은 앞 항이 0 이라 5% 항이 임계치가 된다.
+  // baselineTheoretical 까지 0 이면 임계치가 0 → 아주 작은 부족 4주에도 울리므로,
+  // 그 경우는 allowedError(최근 주 이론값) 를 최소 임계치로 쓴다(단발 허용오차보다 작은 누적은 추세로 보지 않음).
+  function evalTrend(weeklySeries, opts) {
+    opts = opts || {};
+    var item = opts.item || {};
+    var s = normalizeErpSettings(opts.settings);
+    var uc = unitCostOf(opts.unitCost);
+    var N = Math.max(1, Math.floor(s.trend.weeks) || 4);
+    var all = Array.isArray(weeklySeries) ? weeklySeries.filter(function (w) { return w && typeof w === 'object'; }) : [];
+    var level = alertLevelOf(item);
+    var unit = unitLabel(item);
+    if (all.length < N) {
+      return {
+        triggered: false, rule: 'trend', level: level, weeks: all.length,
+        cumulativeErrorBase: r4(all.reduce(function (a, w) { return a + numOr(w.errorBase, 0); }, 0)),
+        avgErrorBase: 0, estLossWon: 0, thresholdBase: null,
+        message: itemLabel(item) + ' — 표본 부족(' + all.length + '/' + N + '주), 추세 판정 안 함'
+      };
+    }
+    var recent = all.slice(all.length - N);
+    var errs = recent.map(function (w) { return numOr(w.errorBase, 0); });
+    var sum = r4(errs.reduce(function (a, b) { return a + b; }, 0));
+    var allShort = errs.every(function (e) { return e < 0; });
+    var cls = itemClassOf(item);
+    var vp = item.variancePolicy || {};
+    var absCount = numOr(vp.absCount, numOr(s.classes[cls] && s.classes[cls].absCount, 0));
+    var baseline = numOr(opts.baselineTheoretical, numOr(recent[0].theoreticalBase, 0));
+    var threshold = r4(Math.max(s.trend.absCountMultiplier * absCount, s.trend.pctOfTheory * baseline));
+    if (!(threshold > 0)) {
+      threshold = allowedError(item, numOr(recent[N - 1].theoreticalBase, 0), uc, s);
+    }
+    var triggered = allShort && sum <= -threshold + EPS;
+    var avg = r4(sum / N);
+    var estLoss = r4(Math.abs(sum) * uc);
+    var msg;
+    if (triggered) {
+      msg = itemLabel(item) + ' — ' + N + '주 연속 부족, 누적 ' + fmtNum(sum) + ' ' + unit + '(' + fmtWon(-estLoss) +
+        '). 주당 평균 ' + fmtNum(avg) + ' ' + unit + '.';
+    } else {
+      msg = itemLabel(item) + ' — 최근 ' + N + '주 누적 ' + fmtNum(sum, true) + ' ' + unit + ', 임계 −' + fmtNum(threshold) +
+        ' ' + unit + (allShort ? ' 미만' : ' · 부족이 연속되지 않음') + ' — 추세 아님';
+    }
+    return {
+      triggered: !!triggered, rule: 'trend', level: level, weeks: N,
+      cumulativeErrorBase: sum, avgErrorBase: avg, estLossWon: estLoss, thresholdBase: threshold,
+      message: msg
+    };
+  }
+
+  // ③ 기록 없는 출고. 신호 5종을 reasons[] 에 담는다. missing_deduction 은 info(triggered 에 안 셈).
+  function evalUnrecorded(args) {
+    args = args || {};
+    var item = args.item || {};
+    var s = normalizeErpSettings(args.settings);
+    var ur = isPlainObj(s.unrecorded) ? s.unrecorded : {};
+    var minCount = numOr(ur.skippedMinCount, UNRECORDED_DEFAULTS.skippedMinCount);
+    var minRatio = numOr(ur.skippedMinRatio, UNRECORDED_DEFAULTS.skippedMinRatio);
+    var diffPct = numOr(ur.recordedDiffPct, UNRECORDED_DEFAULTS.recordedDiffPct);
+    var uc = unitCostOf(args.unitCost);
+    var name = itemLabel(item);
+    var unit = unitLabel(item);
+    var lvl = alertLevelOf(item);
+    var ledgerTh = numOr(args.ledgerTheoreticalBase, NaN);
+    var allowed = numOr(args.allowedBase, NaN);
+    if (!isFinite(allowed)) allowed = allowedError(item, isFinite(ledgerTh) ? ledgerTh : 0, uc, s);
+    var reasons = [];
+
+    // 1) 원장 없는 재고 변동
+    var cur = numOr(args.currentStockBase, NaN);
+    if (isFinite(cur) && isFinite(ledgerTh)) {
+      var diff = r4(cur - ledgerTh);
+      if (Math.abs(diff) > allowed + EPS) {
+        var dLoss = r4(Math.abs(diff) * uc);
+        reasons.push({
+          code: 'ledger_mismatch', level: lvl, diffBase: diff, allowedBase: allowed, estLossWon: dLoss,
+          ledgerTheoreticalBase: ledgerTh, currentStockBase: cur,
+          message: name + ' — 원장 이론 ' + fmtNum(ledgerTh) + ' ' + unit + ' vs 현재 재고 ' + fmtNum(cur) + ' ' + unit +
+            ' — 원장 없는 재고 변동 ' + fmtNum(diff, true) + ' ' + unit + '(' + fmtWon(diff < 0 ? -dLoss : dLoss, true) + ')'
+        });
+      }
+    }
+
+    // 2) 기대 소진(차트·레시피) vs 기록 소진(procedure_use·adjust |qty| 합)
+    var exp = numOr(args.expectedBase, NaN);
+    var rec = numOr(args.recordedBase, NaN);
+    if (isFinite(exp) && isFinite(rec)) {
+      var limit = r4(Math.max(exp * diffPct, allowed));
+      var over = r4(rec - exp);
+      if (over > limit + EPS) {
+        var oLoss = r4(over * uc);
+        reasons.push({
+          code: 'excess_recorded_use', level: lvl, expectedBase: exp, recordedBase: rec, unexplainedBase: over,
+          limitBase: limit, estLossWon: oLoss,
+          message: name + ' — 차트 대비 기록 소진 과다: 기대 ' + fmtNum(exp) + ' ' + unit + ' vs 기록 ' + fmtNum(rec) + ' ' + unit +
+            ' (설명 안 되는 ' + fmtNum(over) + ' ' + unit + ', ' + fmtWon(oLoss) + ')'
+        });
+      } else if (-over > limit + EPS) {
+        reasons.push({
+          code: 'missing_deduction', level: 'info', expectedBase: exp, recordedBase: rec, missingBase: r4(-over),
+          limitBase: limit, estLossWon: r4(-over * uc),
+          message: name + ' — 차트는 있는데 차감 안 됨: 기대 ' + fmtNum(exp) + ' ' + unit + ' vs 기록 ' + fmtNum(rec) + ' ' + unit +
+            ' (미차감 ' + fmtNum(-over) + ' ' + unit + ')'
+        });
+      }
+    }
+
+    // 3-a) 무단 조정: actual_diff + visitId 가 있는 정상 차액 tx 외의 조정
+    var adj = Array.isArray(args.unreasonedAdjustTxs) ? args.unreasonedAdjustTxs : [];
+    var bad = adj.filter(function (tx) {
+      if (!tx) return false;
+      var reason = tx.reason == null ? '' : String(tx.reason).trim();
+      var visit = tx.visitId == null ? '' : String(tx.visitId).trim();
+      return !visit || !reason || reason !== 'actual_diff';
+    });
+    if (bad.length) {
+      var badSum = r4(bad.reduce(function (a, tx) { return a + numOr(tx.qty, 0); }, 0));
+      reasons.push({
+        code: 'unreasoned_adjust', level: lvl, count: bad.length, qtyBase: badSum,
+        txIds: bad.map(function (tx) { return tx.id || tx.txId || null; }).filter(function (x) { return x; }),
+        message: name + ' — 사유·방문 없는 조정 ' + bad.length + '건(합 ' + fmtNum(badSum, true) + ' ' + unit + ')'
+      });
+    }
+
+    // 3-b) 차감 스킵 급증
+    var skipped = numOr(args.skippedCardsCount, 0);
+    var total = numOr(args.totalCardsCount, 0);
+    var ratio = total > 0 ? r4(skipped / total) : 0;
+    if (skipped >= minCount && ratio >= minRatio - EPS) {
+      reasons.push({
+        code: 'deduction_skipped', level: lvl, skippedCardsCount: skipped, totalCardsCount: total, skippedRatio: ratio,
+        message: name + ' — 차감 없이 준비 완료 ' + skipped + '/' + total + '건(' + pct(ratio) + ', 기준 ' + minCount + '건·' + pct(minRatio) + ' 이상)'
+      });
+    }
+
+    var level = reasons.reduce(function (m, r) { return maxLevel(m, r.level); }, 'info');
+    var triggered = reasons.some(function (r) { return r.level !== 'info'; });
+    return {
+      triggered: triggered,
+      rule: 'unrecorded_out',
+      level: level,
+      reasons: reasons,
+      allowedBase: allowed,
+      message: reasons.length ? reasons.map(function (r) { return r.message; }).join(' / ') : (name + ' — 기록 없는 출고 신호 없음')
+    };
+  }
+
+  // ④ 편중 패턴(단정 금지 — "패턴 신호"). 최근 opts.weeks(8)주 순수 부족 이벤트를 차원별로 집계.
+  // 'YYYY-MM-DD' 날짜만 있으면 한국 자정으로 보고 시간 버킷은 계산하지 않는다(hour 를 따로 주면 사용).
+  function eventMs(ev) {
+    var v = ev.date != null ? ev.date : ev.createdAt;
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) {
+      var p = v.trim().split('-');
+      return { t: Date.UTC(+p[0], +p[1] - 1, +p[2]) - KST_OFFSET_MS, dateOnly: true };
+    }
+    return { t: toMs(v), dateOnly: false };
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function bucketOfHour(h) { var b = Math.floor(h / 2) * 2; return pad2(b) + '-' + pad2(b + 2); }
+  function kstWeekKey(t) {
+    var d = new Date(t + KST_OFFSET_MS);
+    var dow = (d.getUTCDay() + 6) % 7; // 월=0
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow)).toISOString().slice(0, 10);
+  }
+  function weekdayLabel(v) {
+    if (typeof v === 'number' && v >= 0 && v <= 6) return WEEKDAY_KO[v];
+    if (typeof v === 'string' && /^[0-6]$/.test(v.trim())) return WEEKDAY_KO[Number(v)];
+    return v == null || v === '' ? '' : String(v);
+  }
+
+  function evalPattern(events, opts) {
+    opts = opts || {};
+    var s = normalizeErpSettings(opts.settings);
+    var ps = isPlainObj(s.pattern) ? s.pattern : {};
+    var weeks = numOr(opts.weeks, numOr(ps.weeks, PATTERN_DEFAULTS.weeks));
+    var minSample = numOr(opts.minSample, numOr(ps.minSample, PATTERN_DEFAULTS.minSample));
+    var minCount = numOr(opts.minCount, numOr(ps.minCount, PATTERN_DEFAULTS.minCount));
+    var excludeDispose = opts.excludeDispose !== false;
+    var excludeActualDiff = opts.excludeActualDiff !== false;
+    var expected = isPlainObj(opts.expected) ? opts.expected : {};
+    var tNow = nowMs(opts.now);
+    var tStart = tNow - weeks * 7 * DAY_MS;
+
+    var sample = [];
+    (Array.isArray(events) ? events : []).forEach(function (ev) {
+      if (!ev || typeof ev !== 'object') return;
+      if (excludeDispose && ev.type === 'dispose') return;
+      var tm = eventMs(ev);
+      if (!isFinite(tm.t) || !(tm.t > tStart && tm.t <= tNow)) return;
+      var pure = numOr(ev.shortageBase, 0) -
+        (excludeDispose ? numOr(ev.disposeBase, 0) : 0) -
+        (excludeActualDiff ? numOr(ev.actualDiffBase, 0) : 0);
+      pure = r4(pure);
+      if (!(pure > EPS)) return;
+      var hour = numOr(ev.hour, NaN);
+      if (!isFinite(hour) && !tm.dateOnly) hour = new Date(tm.t + KST_OFFSET_MS).getUTCHours();
+      var wd = ev.weekday != null && ev.weekday !== '' ? weekdayLabel(ev.weekday) : WEEKDAY_KO[new Date(tm.t + KST_OFFSET_MS).getUTCDay()];
+      sample.push({
+        t: tm.t, pureBase: pure, weekday: wd,
+        timeBucket: isFinite(hour) ? bucketOfHour(Math.max(0, Math.min(23, Math.floor(hour)))) : '',
+        preparedBy: ev.preparedBy == null ? '' : String(ev.preparedBy),
+        practitioner: ev.practitioner == null ? '' : String(ev.practitioner),
+        brandGroup: ev.brandGroup == null ? '' : String(ev.brandGroup),
+        itemId: ev.itemId == null ? '' : String(ev.itemId),
+        itemName: ev.itemName == null ? '' : String(ev.itemName)
+      });
+    });
+    var n = sample.length;
+    var base = { rule: 'pattern', weeks: weeks, sampleSize: n };
+    if (n < minSample) {
+      return Object.assign(base, { triggered: false, signals: [],
+        message: '최근 ' + weeks + '주 부족 ' + n + '건 — 표본 부족(' + minSample + '건 미만), 패턴 판정 안 함' });
+    }
+
+    var signals = [];
+    function countBy(dim) {
+      var c = {}, tot = 0;
+      sample.forEach(function (e) { var k = e[dim]; if (!k) return; c[k] = (c[k] || 0) + 1; tot++; });
+      return { counts: c, total: tot };
+    }
+    function sortedKeys(counts) {
+      return Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || (a < b ? -1 : a > b ? 1 : 0); });
+    }
+    function push(dim, key, count, total, exp, level, message, extra) {
+      var sig = { dim: dim, key: key, count: count, total: total, share: r4(count / total), expected: r4(exp), level: level, message: message };
+      if (extra) for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) sig[k] = extra[k];
+      signals.push(sig);
+    }
+    var head = '최근 ' + weeks + '주 부족 ';
+
+    // weekday — 진료일 5일 균등(0.2) 기대, share ≥ 2.5 × 기대(=0.5)
+    var wdc = countBy('weekday');
+    if (wdc.total >= minSample) {
+      sortedKeys(wdc.counts).forEach(function (k) {
+        var c = wdc.counts[k], share = c / wdc.total;
+        var exp = numOr(expected.weekday && expected.weekday[k], PATTERN_DEFAULTS.weekdayExpected);
+        if (c >= minCount && exp > 0 && share >= PATTERN_DEFAULTS.weekdayMultiplier * exp - EPS) {
+          push('weekday', k, c, wdc.total, exp, 'medium',
+            head + wdc.total + '건 중 ' + c + '건이 ' + k + '요일(' + pct(share) + ', 기대 ' + pct(exp) + ')');
+        }
+      });
+    }
+
+    // timeBucket — 기대 opts.expected.timeBucket, 없으면 진료 5버킷 균등 0.2.
+    // 진료 시간 밖(20–24·00–10) 버킷은 비율과 무관하게 1건이라도 있으면 별도 주의 신호(offHours).
+    var tbc = countBy('timeBucket');
+    if (tbc.total >= minSample) {
+      var clinic = PATTERN_DEFAULTS.clinicBuckets;
+      var tbExp = isPlainObj(expected.timeBucket) ? expected.timeBucket : null;
+      sortedKeys(tbc.counts).forEach(function (k) {
+        var c = tbc.counts[k], share = c / tbc.total;
+        if (clinic.indexOf(k) < 0) {
+          push('timeBucket', k, c, tbc.total, tbExp ? numOr(tbExp[k], 0) : 0, 'medium',
+            head + tbc.total + '건 중 ' + c + '건이 진료 시간 외 ' + k + '시(' + pct(share) + ') — 주의', { offHours: true });
+          return;
+        }
+        var exp = tbExp ? numOr(tbExp[k], 0) : 1 / clinic.length;
+        if (c >= minCount && exp > 0 && share >= PATTERN_DEFAULTS.timeBucketMultiplier * exp - EPS) {
+          push('timeBucket', k, c, tbc.total, exp, 'medium',
+            head + tbc.total + '건 중 ' + c + '건이 ' + k + '시(' + pct(share) + ', 기대 ' + pct(exp) + ')');
+        }
+      });
+    }
+
+    // preparedBy / practitioner — 기대 비중 opts.expected[dim], 없으면 등장한 키 균등. share ≥ 2 × 기대.
+    [['preparedBy', '준비'], ['practitioner', '시술']].forEach(function (pair) {
+      var dim = pair[0];
+      var cc = countBy(dim);
+      if (cc.total < minSample) return;
+      var keys = sortedKeys(cc.counts);
+      var em = isPlainObj(expected[dim]) ? expected[dim] : null;
+      keys.forEach(function (k) {
+        var c = cc.counts[k], share = c / cc.total;
+        var exp = em ? numOr(em[k], 0) : 1 / keys.length;
+        if (c >= minCount && exp > 0 && share >= PATTERN_DEFAULTS.personMultiplier * exp - EPS) {
+          push(dim, k, c, cc.total, exp, 'medium',
+            head + cc.total + '건 중 ' + c + '건이 ' + k + ' ' + pair[1] + ' 건(' + pct(share) + ', 기대 ' + pct(exp) + ')');
+        }
+      });
+    });
+
+    // brandGroup — 같은 한국 시간 주에 같은 계열 서로 다른 품목 2종 이상 동시 부족 → high
+    var bg = {};
+    sample.forEach(function (e) {
+      if (!e.brandGroup || !e.itemId) return;
+      var key = kstWeekKey(e.t) + '|' + e.brandGroup;
+      if (!bg[key]) bg[key] = { week: kstWeekKey(e.t), brandGroup: e.brandGroup, items: {}, names: [] };
+      if (!bg[key].items[e.itemId]) { bg[key].items[e.itemId] = 1; bg[key].names.push(e.itemName || e.itemId); }
+    });
+    Object.keys(bg).sort().forEach(function (k) {
+      var g = bg[k], cnt = Object.keys(g.items).length;
+      if (cnt < 2) return;
+      push('brandGroup', g.brandGroup, cnt, cnt, 0, 'high',
+        g.week + ' 주 ' + g.brandGroup + ' 계열 ' + cnt + '종 동시 부족(' + g.names.join('·') + ')',
+        { week: g.week, itemIds: Object.keys(g.items) });
+    });
+
+    return Object.assign(base, {
+      triggered: signals.length > 0,
+      signals: signals,
+      message: signals.length ? signals.map(function (x) { return x.message; }).join(' / ')
+        : head + n + '건 — 편중 신호 없음'
+    });
+  }
+
   return {
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
     ERP_SETTINGS_DEFAULTS: ERP_SETTINGS_DEFAULTS,
@@ -1031,6 +1419,10 @@
     findRecipeItem: findRecipeItem,
     recipePreview: recipePreview,
     recipeMismatches: recipeMismatches,
+    evalSingleGap: evalSingleGap,
+    evalTrend: evalTrend,
+    evalUnrecorded: evalUnrecorded,
+    evalPattern: evalPattern,
     toMs: toMs,
     round4: r4
   };
