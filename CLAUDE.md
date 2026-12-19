@@ -284,3 +284,14 @@
 - 관리자앱 월 업로드 일괄 차감(`revenue.js deductInventoryByRecipes`)은 `_erpDeductMode()` 가 'charting'(문서·필드 없음·읽기 실패 포함)이면
   재고를 건드리지 않고 `inventoryLogs` 에 `auto_deduct_skipped` 만 남긴다. `deductMode:'legacy'` 일 때만 예전 차감.
 - 테스트: `node --test test/erp` (`settings`·`deduct-guard`·`receive-tx`).
+
+## ⚙️ ERP 2-2 차감 엔진 v2 순수 로직 (2026-12-20)
+
+- `erp-core.js` 의 **`buildDeductionPlanV2(item, needBase, now)`** · **`buildRefundPlanV2(item, tx, now)`** (+ `invUnitCost`) — 화면·DB 없음, 입력 불변.
+  planConsume 필드(fromOpen·closeOpen·newOpen·fromSealed·disposal·openUnits·sealedRemainBase·shortageBase)와 호환 +
+  `openBreakdown{openId:사용량}`·`locBreakdown(=fromSealed)`·`openCreated[]`·`openClosed[]`·`expiredOpen[]`·`openTx[](qty 0, action open|close)`·
+  `disposeTx[](reason 'residual_single_use', qtyBase, qty=-qtyBase)`·스냅샷 `usageQty/usageUnit/unitCost/costWon`.
+- 정책: reuse = 정수 개는 그대로 sealed 차감, 끝자리만 1개 개봉(openValidHours, 기본 24h) / single_use = 개봉 1개의 남은 함량 즉시 dispose, openUnit `disposed` /
+  none = base 그리디(재고 많은 장소 우선). 만료(expiresAt<=now) openUnit 은 안 쓴다. 부족하면 `ok:false`+`shortageBase`, 부분 계획 없음.
+- 환원: reuse 품목의 active·미만료 openUnit(원 tx openBreakdown 먼저 → 최근 개봉 순, 함량 상한)에 먼저, 나머지는 tx.locBreakdown 역순 → 기본 장소(`defaultLocation`).
+- ⚠️ 실제 차감 경로(staff.html·revenue.js) 교체는 2-3, 개봉 잔량 UI 는 2-4·2-5. 테스트: `test/erp/deduct-v2.test.mjs`.

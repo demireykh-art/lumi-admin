@@ -5,6 +5,7 @@
    · ① 3층 단위 환산: 구매단위(products[].packUnit) → baseUnit → 사용단위(contentUnit)
      ② 품목 등급별 허용 오차(high_value ±1개 / portion ±7% / consumable ±15% / general ±10%)
      ③ 개봉 잔량(openUnits) 선소진 계획 planConsume — item 을 바꾸지 않고 계획만 돌려준다
+     ③-2 차감 엔진 v2 buildDeductionPlanV2 · 환원 buildRefundPlanV2 (ERP 2-2)
      ④ 이론재고 theoretical = ledgerStart.qty + 이후 거래(tx.qty, 부호 포함) 합
    · 새 필드(baseUnit·contentQty·contentUnit·itemClass·openPolicy·openValidHours·openUnits·
      ledgerStart·products[].packUnit)가 없는 기존 품목에서도 동작한다(unit·volumeMl 폴백).
@@ -372,6 +373,285 @@
     return plan;
   }
 
+  // ---------- 3-2) 차감 엔진 v2 계획 (ERP 2-2) ----------
+  // planConsume 을 확장: 개봉 생성·닫기 원장 tx(qty 0)·single_use 잔량 폐기 tx·원가 스냅샷.
+  // 순수 함수 — item·openUnits·locations 를 바꾸지 않고 "적용할 계획"만 돌려준다.
+  // 재고 단가 — staff.html _invUnitPrice / equipment.js invUnitPrice 와 같은 규칙(base 단위 1개 원가)
+  function invUnitCost(item) {
+    if (!item) return 0;
+    if (Number(item.unitPrice) > 0) return Math.round(Number(item.unitPrice));
+    var pq = Number(item.purchaseQty) || 0, pp = Number(item.purchasePrice) || 0;
+    return pq > 0 ? Math.round(pp / pq) : 0;
+  }
+
+  function sortedUsableOpen(openUnits, tNow) {
+    var usable = [];
+    openUnits.forEach(function (ou, idx) { if (isUsableOpen(ou, tNow)) usable.push({ ou: ou, idx: idx }); });
+    usable.sort(function (a, b) {
+      var ta = toMs(a.ou.openedAt), tb = toMs(b.ou.openedAt);
+      ta = isFinite(ta) ? ta : 0; tb = isFinite(tb) ? tb : 0;
+      return ta - tb || a.idx - b.idx;
+    });
+    return usable;
+  }
+
+  function buildDeductionPlanV2(item, needBase, now) {
+    item = item || {};
+    var tNow = nowMs(now);
+    var nowIso = new Date(tNow).toISOString();
+    var policy = item.openPolicy || 'none';
+    if (policy !== 'reuse_until_expiry' && policy !== 'single_use_dispose') policy = 'none';
+    var c = contentOf(item);
+    var hasContent = c.qty > 0 && !!c.unit;
+    var cq = c.qty > 0 ? c.qty : 1;
+    var cu = c.unit;
+    var need = Number(needBase);
+    if (!isFinite(need) || need < 0) need = 0;
+    var inOpen = Array.isArray(item.openUnits) ? item.openUnits : [];
+    var openUnits = clone(inOpen);
+    var sealed = sealedList(item);
+    var sealedTotal = sealed.reduce(function (s, x) { return s + x.q; }, 0);
+    var unitCost = invUnitCost(item);
+
+    var plan = {
+      ok: true,
+      policy: policy,
+      needBase: r4(need),
+      needUsage: r4(need * cq),
+      contentQty: cq,
+      // 스냅샷
+      baseUnit: baseUnitOf(item),
+      usageQty: hasContent ? r4(need * cq) : r4(need),
+      usageUnit: hasContent ? cu : baseUnitOf(item),
+      unitCost: unitCost,
+      costWon: Math.round(need * unitCost),
+      // planConsume 호환 필드
+      fromOpen: [],
+      closeOpen: [],
+      newOpen: [],
+      fromSealed: {},
+      disposal: [],
+      openUnits: openUnits,
+      sealedRemainBase: r4(sealedTotal),
+      shortageBase: 0,
+      // v2 추가 필드
+      openBreakdown: {},      // { openId: 사용단위 사용량 }
+      locBreakdown: {},       // = fromSealed (원장 tx 에 그대로 넣는 이름)
+      openCreated: [],        // 새로 만든 openUnit 전체 문서 (status active|disposed)
+      openClosed: [],         // [{ openId, closeReason:'empty' }]
+      expiredOpen: [],        // 만료라 건너뛴 active openUnit id (폐기 처리는 2-4/2-5)
+      openTx: [],             // 원장 open tx 계획 (qty 0)
+      disposeTx: []           // 원장 dispose tx 계획 (residual_single_use)
+    };
+    plan.locBreakdown = plan.fromSealed;
+    if (need <= 0) return plan;
+
+    var usePolicyOpen = policy !== 'none';
+    var usable = usePolicyOpen ? sortedUsableOpen(openUnits, tNow) : [];
+    if (usePolicyOpen) {
+      openUnits.forEach(function (ou) {
+        if (ou && (ou.status || 'active') === 'active' && Number(ou.remainingQty) > 0) {
+          var exp = toMs(ou.expiresAt);
+          if (isFinite(exp) && exp <= tNow) plan.expiredOpen.push(ou.openId);
+        }
+      });
+    }
+    var openAvailBase = usable.reduce(function (s, x) { return s + Number(x.ou.remainingQty) / cq; }, 0);
+
+    // 재고 부족 — 부분 적용 계획을 내지 않는다
+    if (openAvailBase + sealedTotal + EPS < need) {
+      plan.ok = false;
+      plan.openUnits = clone(inOpen);
+      plan.shortageBase = r4(need - openAvailBase - sealedTotal);
+      plan.usableOpenBase = r4(openAvailBase);
+      plan.sealedTotalBase = r4(sealedTotal);
+      return plan;
+    }
+
+    function takeSealed(amount) {
+      // 재고 많은 장소부터 그리디 (_planDeduction 과 같은 방식). 실제로 뺀 [{loc,q}] 반환
+      var out = [];
+      var rem = amount;
+      while (rem > EPS) {
+        sealed.sort(function (a, b) { return b.q - a.q; });
+        var src = sealed[0];
+        if (!src || src.q <= EPS) break;
+        var take = Math.min(src.q, rem);
+        src.q -= take;
+        rem -= take;
+        plan.fromSealed[src.loc] = r4((plan.fromSealed[src.loc] || 0) + take);
+        out.push({ loc: src.loc, q: take });
+      }
+      return out;
+    }
+
+    if (!usePolicyOpen) {
+      takeSealed(need);
+      plan.sealedRemainBase = r4(sealedTotal - need);
+      return plan;
+    }
+
+    // ① 개봉 잔량 선소진 (openedAt 오래된 순, 사용단위)
+    var remU = need * cq;
+    usable.forEach(function (x) {
+      if (remU <= EPS) return;
+      var have = Number(x.ou.remainingQty);
+      var use = Math.min(have, remU);
+      var after = have - use;
+      remU -= use;
+      var closed = after <= EPS;
+      x.ou.remainingQty = closed ? 0 : r4(after);
+      plan.openBreakdown[x.ou.openId] = r4((plan.openBreakdown[x.ou.openId] || 0) + use);
+      plan.fromOpen.push({ openId: x.ou.openId, loc: x.ou.loc, usageUsed: r4(use), remainAfter: x.ou.remainingQty });
+      if (closed) {
+        x.ou.status = 'empty';
+        x.ou.closeReason = 'empty';
+        x.ou.closedAt = nowIso;
+        plan.closeOpen.push(x.ou.openId);
+        plan.openClosed.push({ openId: x.ou.openId, closeReason: 'empty' });
+        plan.openTx.push({ type: 'open', action: 'close', qty: 0, openId: x.ou.openId, loc: x.ou.loc,
+          closeReason: 'empty', usageUnit: cu });
+      }
+    });
+
+    // ② 남은 양: 정수 개는 그대로 sealed 차감, 끝자리(1개 미만)만 1개 개봉
+    var remBase = remU / cq;
+    if (remBase <= EPS) { plan.sealedRemainBase = r4(sealedTotal); return plan; }
+    var whole = Math.floor(remBase + EPS);
+    var frac = remBase - whole;
+    if (frac <= EPS) frac = 0;
+    var taken = 0;
+    if (whole > 0) {
+      takeSealed(whole).forEach(function (t) { taken += t.q; });
+    }
+    if (frac > 0) {
+      var got = takeSealed(1); // 1개를 연다 (장소에 낱개 일부만 남았으면 여러 장소에서 채움)
+      var supplyBase = 0;
+      got.forEach(function (t) { supplyBase += t.q; });
+      taken += supplyBase;
+      var loc = got.length ? got[got.length - 1].loc : null;
+      var supply = supplyBase * cq;
+      var useU = Math.min(supply, frac * cq);
+      var left = supply - useU;
+      if (left > EPS) {
+        var id = newOpenId(tNow);
+        if (policy === 'reuse_until_expiry') {
+          var hrs = Number(item.openValidHours) > 0 ? Number(item.openValidHours) : 24;
+          var expiresAt = new Date(tNow + hrs * 3600 * 1000).toISOString();
+          var nu = { openId: id, status: 'active', loc: loc, contentQty: cq, contentUnit: cu,
+            remainingQty: r4(left), openedAt: nowIso, expiresAt: expiresAt };
+          openUnits.push(nu);
+          plan.openCreated.push(clone(nu));
+          plan.newOpen.push({ openId: id, loc: loc, contentQty: cq, contentUnit: cu, remainingQty: r4(left), expiresAt: expiresAt });
+          plan.openTx.push({ type: 'open', action: 'open', qty: 0, openId: id, loc: loc,
+            remainingQty: r4(left), expiresAt: expiresAt, usageUnit: cu });
+        } else {
+          var du = { openId: id, status: 'disposed', loc: loc, contentQty: cq, contentUnit: cu,
+            remainingQty: 0, openedAt: nowIso, disposedAt: nowIso, closeReason: 'residual_single_use' };
+          openUnits.push(du);
+          plan.openCreated.push(clone(du));
+          var qtyBase = r4(left / cq);
+          plan.disposal.push({ openId: id, loc: loc, usageQty: r4(left), baseQty: qtyBase, reason: 'residual_single_use' });
+          plan.disposeTx.push({ type: 'dispose', reason: 'residual_single_use', openId: id, loc: loc,
+            qtyBase: qtyBase, qty: -qtyBase, usageQty: r4(left), usageUnit: cu,
+            unitCost: unitCost, costWon: Math.round(qtyBase * unitCost) });
+          plan.openTx.push({ type: 'open', action: 'open', qty: 0, openId: id, loc: loc, usageUnit: cu });
+          plan.openTx.push({ type: 'open', action: 'close', qty: 0, openId: id, loc: loc,
+            closeReason: 'residual_single_use', usageUnit: cu });
+        }
+      }
+    }
+    plan.sealedRemainBase = r4(sealedTotal - taken);
+    return plan;
+  }
+
+  // ---------- 3-3) 환원 계획 v2 (되돌리기 · 차액 양수 adjust) ----------
+  // 환원량 = |tx.qty| (없으면 tx.qtyBase · tx.needBase), base 단위.
+  // ① reuse_until_expiry 품목에 쓸 수 있는 active openUnit 이 있으면 그 잔량으로 복원
+  //    (tx.openBreakdown 에 있던 openUnit 먼저 → 가장 최근 개봉 순, 함량 상한까지)
+  // ② 나머지는 sealed 로 — tx.locBreakdown(없으면 fromSealed) 역순으로 차감됐던 만큼까지, 남으면 기본 장소
+  function buildRefundPlanV2(item, txToRefund, now) {
+    item = item || {};
+    var tx = txToRefund || {};
+    var tNow = nowMs(now);
+    var c = contentOf(item);
+    var cq = c.qty > 0 ? c.qty : 1;
+    var policy = item.openPolicy || 'none';
+    var raw = tx.qty != null ? Math.abs(Number(tx.qty))
+      : (tx.qtyBase != null ? Math.abs(Number(tx.qtyBase)) : Math.abs(Number(tx.needBase)));
+    var refund = isFinite(raw) ? raw : 0;
+    var openUnits = clone(Array.isArray(item.openUnits) ? item.openUnits : []);
+    var locations = clone(item.locations || {});
+
+    var plan = {
+      ok: true,
+      refundBase: r4(refund),
+      refundUsage: r4(refund * cq),
+      toOpen: [],            // [{ openId, usageAdded, remainAfter }]
+      openBreakdown: {},     // { openId: 사용단위 복원량 }
+      toSealed: {},          // { loc: base 수량 }
+      openUnits: openUnits,
+      locationsAfter: locations,
+      mode: 'none',          // 'open' | 'sealed' | 'mixed' | 'none'
+      refTxId: tx.id || null
+    };
+    if (refund <= EPS) return plan;
+
+    var remU = refund * cq;
+    if (policy === 'reuse_until_expiry') {
+      var usable = openUnits.filter(function (ou) {
+        if (!ou || (ou.status || 'active') !== 'active') return false;
+        var exp = toMs(ou.expiresAt);
+        return !(isFinite(exp) && exp <= tNow);
+      });
+      var ob = tx.openBreakdown && typeof tx.openBreakdown === 'object' ? tx.openBreakdown : {};
+      usable.sort(function (a, b) {
+        var ia = Object.prototype.hasOwnProperty.call(ob, a.openId) ? 0 : 1;
+        var ib = Object.prototype.hasOwnProperty.call(ob, b.openId) ? 0 : 1;
+        if (ia !== ib) return ia - ib;
+        var ta = toMs(a.openedAt), tb = toMs(b.openedAt);
+        return (isFinite(tb) ? tb : 0) - (isFinite(ta) ? ta : 0); // 최근 개봉 먼저
+      });
+      usable.forEach(function (ou) {
+        if (remU <= EPS) return;
+        var cap = (Number(ou.contentQty) > 0 ? Number(ou.contentQty) : cq) - (Number(ou.remainingQty) || 0);
+        if (cap <= EPS) return;
+        var add = Math.min(cap, remU);
+        remU -= add;
+        ou.remainingQty = r4((Number(ou.remainingQty) || 0) + add);
+        plan.openBreakdown[ou.openId] = r4((plan.openBreakdown[ou.openId] || 0) + add);
+        plan.toOpen.push({ openId: ou.openId, usageAdded: r4(add), remainAfter: ou.remainingQty });
+      });
+    }
+
+    var remBase = remU / cq;
+    if (remBase > EPS) {
+      var lb = tx.locBreakdown && typeof tx.locBreakdown === 'object' ? tx.locBreakdown
+        : (tx.fromSealed && typeof tx.fromSealed === 'object' ? tx.fromSealed : {});
+      var keys = Object.keys(lb).reverse();
+      keys.forEach(function (loc) {
+        if (remBase <= EPS) return;
+        var q = Math.abs(Number(lb[loc]) || 0);
+        if (q <= EPS) return;
+        var put = Math.min(q, remBase);
+        remBase -= put;
+        plan.toSealed[loc] = r4((plan.toSealed[loc] || 0) + put);
+      });
+      if (remBase > EPS) {
+        var def = item.defaultLocation || keys[keys.length - 1] || Object.keys(item.locations || {})[0] || '기본';
+        plan.toSealed[def] = r4((plan.toSealed[def] || 0) + remBase);
+      }
+      Object.keys(plan.toSealed).forEach(function (loc) {
+        locations[loc] = r4((Number(locations[loc]) || 0) + plan.toSealed[loc]);
+      });
+    }
+    var hasOpen = plan.toOpen.length > 0, hasSealed = Object.keys(plan.toSealed).length > 0;
+    plan.mode = hasOpen && hasSealed ? 'mixed' : (hasOpen ? 'open' : (hasSealed ? 'sealed' : 'none'));
+    plan.tx = { type: 'refund', qty: plan.refundBase, locBreakdown: plan.toSealed,
+      openBreakdown: plan.openBreakdown, refTxId: plan.refTxId };
+    return plan;
+  }
+
   // ---------- 4) 이론재고 ----------
   function theoretical(item, txList, at) {
     item = item || {};
@@ -478,6 +758,9 @@
     fromBase: fromBase,
     allowedError: allowedError,
     planConsume: planConsume,
+    buildDeductionPlanV2: buildDeductionPlanV2,
+    buildRefundPlanV2: buildRefundPlanV2,
+    invUnitCost: invUnitCost,
     theoretical: theoretical,
     procPriceWon: procPriceWon,
     findRecipeItem: findRecipeItem,
