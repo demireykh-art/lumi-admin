@@ -187,6 +187,8 @@ service cloud.firestore {
     //    문서ID = treatmentProtocols 와 같은 키. 다른 관리자를 더하려면 아래 목록에 소문자로 추가.
     function isCostAdmin() { return signedIn() && request.auth.token.email.lower() in ['clinic.lumi@gmail.com']; }
     match /treatmentCosts/{id}                  { allow read, write: if isCostAdmin(); }
+    // 🔧 ERP 장비 원가(구매가·샷코스트) — 관리자 계정만. ⚠️ 92줄 equipment 는 홈페이지 장비 소개(공개 읽기)라 별개 컬렉션.
+    match /erpEquipment/{id}                    { allow read, write: if isCostAdmin(); }
 
     // ── 인사·근태·급여 ──
     // employees: 읽기·일반 쓰기는 로그인 직원 그대로(본인 mustChangePassword 해제 등).

@@ -1701,6 +1701,10 @@
                         style="display:none;width:100%;margin-top:.5rem;padding:.6rem;border:1px solid #ddd6fe;background:#f5f3ff;color:#5b21b6;font-weight:700;font-size:.85rem;border-radius:var(--r);cursor:pointer;align-items:center;justify-content:center;gap:.35rem">
                         🧾 구매제품 이관 · 데이터 점검 (관리자)
                     </button>
+                    <button type="button" id="equipToolBtn" onclick="openEquipmentTool()"
+                        style="display:none;width:100%;margin-top:.5rem;padding:.6rem;border:1px solid #fde68a;background:#fffbeb;color:#92400e;font-weight:700;font-size:.85rem;border-radius:var(--r);cursor:pointer;align-items:center;justify-content:center;gap:.35rem">
+                        🔧 장비 원가 관리 (관리자)
+                    </button>
                 </div>
 
                 <!-- === 🧪 시술준비 (홈 카드 → 가격안내 구조 + 시술별 준비방법) · treat-prep-tab.js === -->
@@ -18935,6 +18939,9 @@
             // 🧾 구매제품 이관·점검 버튼 — 관리자만
             const _tb=document.getElementById('invProductToolBtn');
             if(_tb) _tb.style.display=(isBizAdmin||isAdminHigh)?'flex':'none';
+            // 🔧 장비 원가 관리 버튼 — 원가 관리자 계정만(_isCostAdminUser)
+            const _eb=document.getElementById('equipToolBtn');
+            if(_eb) _eb.style.display=_isCostAdminUser()?'flex':'none';
         }
 
         // ───── 🧾 구매제품 이관 · 데이터 점검 (관리자, 2026-12-16 재고 심화 1~3) ─────
@@ -19024,6 +19031,149 @@
             const txt=ta.value;
             (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>alert('복사했습니다. 공유 시트 소통기록에 붙여넣어 주세요.'))
                 .catch(()=>{ ta.removeAttribute('readonly'); ta.select(); document.execCommand('copy'); ta.setAttribute('readonly',''); alert('복사했습니다.'); });
+        }
+
+        // ───── 🔧 ERP 장비 원가 (관리자 계정만, 2026-12-19 ERP 1-4) ─────
+        //  · 데이터 erpEquipment/{eqId} — 규칙 isCostAdmin(). 계산은 equipment.js(window.ErpEquipment)
+        //  · ⚠️ equipment/{id} 는 홈페이지 장비 소개(공개 읽기)라 별개 컬렉션 — 원가를 거기 넣지 않는다.
+        //  · 최소 UI: 목록 + 등록/수정. 삭제 버튼 없음. 시술별 사용량·ROI 는 Phase 4-4.
+        let _equipmentList=[];
+        let _equipmentLoaded=false;
+        let _equipEditId=null;
+        async function _loadEquipment(force){
+            if(!_isCostAdminUser()) return [];
+            if(_equipmentLoaded && !force) return _equipmentList;
+            try{
+                const snap=await db.collection('erpEquipment').get();
+                _equipmentList=snap.docs.map(d=>({id:d.id,...d.data()}))
+                    .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ko'));
+                _equipmentLoaded=true;
+            }catch(e){ console.warn('장비 원가 불러오기 실패',e); }
+            return _equipmentList;
+        }
+        function _equipKindLabel(k){ return (window.ErpEquipment&&ErpEquipment.KIND_LABELS[k])||k||'-'; }
+        function _equipItemName(itemId){
+            if(!itemId) return '';
+            const it=(invItems||[]).find(i=>i.id===itemId);
+            return it?(it.name||''):'(재고에서 없어진 품목)';
+        }
+        async function openEquipmentTool(){
+            if(!_isCostAdminUser()){ alert('장비 원가는 관리자 계정만 볼 수 있어요.'); return; }
+            if(!window.ErpEquipment){ alert('equipment.js 를 불러오지 못했습니다. 새로고침 해주세요.'); return; }
+            await _loadEquipment(true);
+            if(!invItems||!invItems.length) await _ensureInvItems();
+            let m=document.getElementById('equipToolModal');
+            if(!m){
+                const kindOpts=ErpEquipment.KINDS.map(k=>`<option value="${k}">${_esc(_equipKindLabel(k))}</option>`).join('');
+                const inp='width:100%;padding:.45rem;border:1px solid var(--border);border-radius:var(--r-sm);font-size:.85rem;box-sizing:border-box';
+                const lab='display:block;font-size:.72rem;color:#4b5563;margin:.45rem 0 .15rem';
+                m=document.createElement('div'); m.className='modal'; m.id='equipToolModal';
+                m.innerHTML=`<div class="modal-content" style="max-width:600px">
+                    <div class="modal-header"><div class="modal-title">🔧 장비 원가 관리</div><button class="modal-close" onclick="closeModal('equipToolModal')">&times;</button></div>
+                    <div class="modal-body">
+                        <div style="font-size:.74rem;color:#6b7280;margin-bottom:.5rem">샷당 원가 = (구입가 + 유지보수) ÷ 정격 샷 수. 수동 보정값을 넣으면 그 값을 씁니다. 관리자 계정만 보입니다.</div>
+                        <div id="equipList" style="margin-bottom:.75rem"></div>
+                        <div style="border-top:1px solid var(--border);padding-top:.5rem">
+                            <div id="equipFormTitle" style="font-weight:700;font-size:.9rem">＋ 새 장비 등록</div>
+                            <label style="${lab}">장비 이름 *</label><input id="eqName" style="${inp}" placeholder="예: 포텐자">
+                            <label style="${lab}">종류</label><select id="eqKind" style="${inp}">${kindOpts}</select>
+                            <div style="display:flex;gap:.5rem">
+                                <div style="flex:1"><label style="${lab}">구입가(원)</label><input id="eqPurchase" type="number" min="0" inputmode="numeric" style="${inp}" oninput="_equipPreview()"></div>
+                                <div style="flex:1"><label style="${lab}">유지보수 누적(원)</label><input id="eqMaint" type="number" min="0" inputmode="numeric" style="${inp}" oninput="_equipPreview()"></div>
+                            </div>
+                            <div style="display:flex;gap:.5rem">
+                                <div style="flex:1"><label style="${lab}">정격 샷 수</label><input id="eqShots" type="number" min="0" inputmode="numeric" style="${inp}" oninput="_equipPreview()"></div>
+                                <div style="flex:1"><label style="${lab}">수동 샷당 원가(원, 선택)</label><input id="eqManual" type="number" min="0" step="any" inputmode="decimal" style="${inp}" oninput="_equipPreview()"></div>
+                            </div>
+                            <div style="display:flex;gap:.5rem">
+                                <div style="flex:2"><label style="${lab}">소모 팁 재고 품목(선택)</label><input id="eqTipName" list="eqTipList" style="${inp}" placeholder="재고 품목명 검색"><datalist id="eqTipList"></datalist></div>
+                                <div style="flex:1"><label style="${lab}">팁 1개당 사용 횟수</label><input id="eqTipUses" type="number" min="0" step="any" inputmode="decimal" style="${inp}"></div>
+                            </div>
+                            <div id="eqPreview" style="margin-top:.5rem;font-size:.85rem;font-weight:700;color:#92400e"></div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" onclick="_equipResetForm()" style="flex:1">새로 입력</button>
+                        <button class="btn btn-primary" id="eqSaveBtn" onclick="saveEquipmentItem()" style="flex:2">저장</button>
+                    </div></div>`;
+                document.body.appendChild(m);
+            }
+            const dl=document.getElementById('eqTipList'); if(dl) dl.innerHTML=_procInvOptions();
+            _renderEquipList();
+            _equipResetForm();
+            openModal('equipToolModal');
+        }
+        function _renderEquipList(){
+            const el=document.getElementById('equipList'); if(!el) return;
+            if(!_equipmentList.length){ el.innerHTML='<div style="font-size:.8rem;color:#9ca3af;padding:.5rem 0">등록된 장비가 없습니다.</div>'; return; }
+            el.innerHTML=_equipmentList.map(eq=>{
+                const sc=ErpEquipment.calcShotCost(eq);
+                const tipNm=eq.tip&&eq.tip.itemId?_equipItemName(eq.tip.itemId):'';
+                return `<div style="display:flex;align-items:center;gap:.5rem;padding:.45rem 0;border-bottom:1px solid #f3f4f6;font-size:.8rem">
+                    <div style="flex:1;min-width:0">
+                        <div style="font-weight:700">${_esc(eq.name||'')} <span style="font-weight:400;color:#6b7280">· ${_esc(_equipKindLabel(eq.kind))}</span>${eq.active===false?' <span style="color:#9ca3af">(미사용)</span>':''}</div>
+                        <div style="color:#4b5563">정격 ${Number(eq.totalShots||0).toLocaleString()}샷 · <b>${sc==null?'-':sc.toLocaleString()}</b> 원/샷${Number(eq.shotCostManual)>0?' (수동)':''}${tipNm?' · 팁: '+_esc(tipNm)+' ('+_esc(eq.tip.usesPerUnit)+'회/개)':''}</div>
+                    </div>
+                    <button class="btn btn-secondary" style="padding:.3rem .6rem;font-size:.75rem" onclick="_equipEdit('${_esc(eq.id)}')">수정</button>
+                </div>`;
+            }).join('');
+        }
+        function _equipResetForm(){
+            _equipEditId=null;
+            const set=(id,v)=>{ const e=document.getElementById(id); if(e) e.value=v; };
+            set('eqName',''); set('eqKind','laser'); set('eqPurchase',''); set('eqMaint',''); set('eqShots','');
+            set('eqManual',''); set('eqTipName',''); set('eqTipUses','');
+            const t=document.getElementById('equipFormTitle'); if(t) t.textContent='＋ 새 장비 등록';
+            _equipPreview();
+        }
+        function _equipEdit(id){
+            const eq=_equipmentList.find(x=>x.id===id); if(!eq) return;
+            _equipEditId=id;
+            const set=(k,v)=>{ const e=document.getElementById(k); if(e) e.value=(v==null?'':v); };
+            set('eqName',eq.name); set('eqKind',ErpEquipment.KINDS.includes(eq.kind)?eq.kind:'other');
+            set('eqPurchase',eq.purchasePrice||''); set('eqMaint',eq.maintenance||''); set('eqShots',eq.totalShots||'');
+            set('eqManual',Number(eq.shotCostManual)>0?eq.shotCostManual:'');
+            set('eqTipName',eq.tip&&eq.tip.itemId?_equipItemName(eq.tip.itemId):''); set('eqTipUses',eq.tip?eq.tip.usesPerUnit:'');
+            const t=document.getElementById('equipFormTitle'); if(t) t.textContent='✏️ 수정: '+(eq.name||'');
+            _equipPreview();
+        }
+        function _equipFormInput(){
+            const v=id=>{ const e=document.getElementById(id); return e?e.value.trim():''; };
+            const tipName=v('eqTipName'), tipUses=v('eqTipUses');
+            let tip=null, tipError='';
+            if(tipName||tipUses){
+                const it=tipName?_findInvByName(tipName):null;
+                if(tipName&&!it) tipError='팁 품목 「'+tipName+'」 을 재고에서 찾지 못했습니다';
+                tip={itemId:it?it.id:'', usesPerUnit:tipUses};
+            }
+            return { input:{ name:v('eqName'), kind:v('eqKind'), purchasePrice:v('eqPurchase'), maintenance:v('eqMaint'),
+                totalShots:v('eqShots'), shotCostManual:v('eqManual'), tip }, tipError };
+        }
+        function _equipPreview(){
+            const el=document.getElementById('eqPreview'); if(!el||!window.ErpEquipment) return;
+            const {input}=_equipFormInput();
+            const sc=ErpEquipment.calcShotCost(input);
+            el.textContent=sc==null?'샷당 원가: 정격 샷 수 또는 수동값을 넣으세요':`샷당 원가: ${sc.toLocaleString()} 원/샷${Number(input.shotCostManual)>0?' (수동 보정)':' (자동 계산)'}`;
+        }
+        async function saveEquipmentItem(){
+            if(!_isCostAdminUser()){ alert('장비 원가는 관리자 계정만 저장할 수 있어요.'); return; }
+            const {input, tipError}=_equipFormInput();
+            const prev=_equipEditId?_equipmentList.find(x=>x.id===_equipEditId):null;
+            if(prev){ input.rentalMonthly=prev.rentalMonthly; input.active=prev.active; }
+            const by=(firebase.auth().currentUser||{}).email||'';
+            const r=ErpEquipment.buildEquipmentDoc(input, by, firebase.firestore.FieldValue.serverTimestamp());
+            const errs=(tipError?[tipError]:[]).concat(r.ok?[]:r.errors);
+            if(errs.length){ alert(errs.join(' / ')); return; }
+            if(!(await _uiConfirm(`장비 「${r.data.name}」 을 저장할까요?\n샷당 원가 ${r.data.shotCost==null?'-':r.data.shotCost.toLocaleString()} 원`))) return;
+            const btn=document.getElementById('eqSaveBtn'); if(btn){ btn.disabled=true; btn.textContent='저장 중…'; }
+            try{
+                if(_equipEditId) await db.collection('erpEquipment').doc(_equipEditId).set(r.data,{merge:true});
+                else await db.collection('erpEquipment').add(r.data);
+                await _loadEquipment(true);
+                _renderEquipList();
+                _equipResetForm();
+            }catch(e){ alert('장비 저장 실패: '+(e?.message||e)); }
+            finally{ if(btn){ btn.disabled=false; btn.textContent='저장'; } }
         }
 
         function showInvHome(){
@@ -24202,6 +24352,7 @@
     <script src="inventory-products.js?v=20261216b"></script>
     <script src="treat-prep.js?v=20261217d"></script>
     <script src="treat-prep-tab.js?v=20261218a"></script>
+    <script src="equipment.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261216b"></script>

@@ -242,3 +242,14 @@
 - 통합앱(`staff.html` `_mealOcrIssues`): 총액 ≥ 100만·품목 > 총액·품목합 > 총액·warnings 이면 금액 칸 자동 채움 없이 빨간 "확인 필요"(잔액 검사와 무관).
 - 테스트: `node --test test/receipt` (CU 사고 영수증 좌표·26줄, 정상 영수증 회귀, 화면 하네스).
 - `functions/**` 변경은 main push 시 GitHub Actions `Deploy Cloud Functions` 로 배포(수동: Run workflow → only: `ocrReceipt`).
+
+## 🔧 ERP 장비 원가 (`erpEquipment`, 2026-12-19 ERP 1-4)
+
+- ⚠️ `equipment/{id}` 는 **홈페이지 장비 소개(공개 읽기)** 컬렉션이다(about.html·potenza.html 등이 읽음). 원가를 거기 넣거나 규칙을 조이면 홈페이지가 깨진다.
+  → 장비 원가는 별도 컬렉션 **`erpEquipment/{eqId}`** — 규칙 `isCostAdmin()`(읽기·쓰기 모두 관리자 계정만).
+- 스키마: `{name, kind(laser|rft|ultrasound|other), purchasePrice, maintenance, rentalMonthly, totalShots, shotCost, shotCostManual, tip{itemId, usesPerUnit}, active, updatedAt, updatedBy}`.
+- 계산은 **`equipment.js`**(`window.ErpEquipment`, 화면 없음): `calcShotCost`(수동값 우선, 아니면 (구입가+유지보수)÷정격샷, 소수 2자리) ·
+  `equipmentCost` · `tipCost`(재고 단가는 `_invUnitPrice` 와 같은 규칙) · `validateEquipment` · `buildEquipmentDoc`.
+- 화면: 재고 홈 맨 아래 **🔧 장비 원가 관리 (관리자)**(`equipToolBtn`, `_isCostAdminUser()` 일 때만) → `openEquipmentTool()` 모달(목록 + 등록/수정, 삭제 없음).
+  로더 `_loadEquipment(force)` 는 관리자 아니면 Firestore 를 읽지 않는다. 시술별 사용량(equipmentUsage)·ROI 는 Phase 4-4.
+- 테스트: `node --test test/erp`.
