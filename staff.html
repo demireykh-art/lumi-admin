@@ -19,7 +19,13 @@
     <meta name="twitter:title" content="THE CLINIC LUMI 직원앱">
     <meta name="twitter:description" content="루미클리닉 임직원 전용 앱입니다.">
     <link rel="icon" type="image/png" href="/favicon.png">
-    <link rel="apple-touch-icon" href="/favicon.png">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <!-- 📲 홈 화면 웹앱(PWA) — iOS 16.4+ 는 홈 화면에 추가한 standalone 앱에서만 웹 푸시·아이콘 배지가 된다 -->
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="루미">
+    <meta name="theme-color" content="#9a8b7a">
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore-compat.js"></script>
@@ -1433,6 +1439,7 @@
                         <button class="view-btn" onclick="CrmTab.switchView()" title="070 접수 ↔ 통합 수신함">⇄</button>
                         <button class="view-btn icon" onclick="CrmTab.reload()" title="새로고침">↻</button>
                         <button class="view-btn icon" onclick="CrmTab.openWindow()" title="새 창으로 열기">↗</button>
+                        <button class="view-btn" id="crmPushBtn" style="display:none" onclick="enableCrmInquiryPush()" title="이 기기로 새 문의 알림·아이콘 배지 받기">🔔 문의 알림 받기</button>
                     </div>
                     <div id="crmEmpty" class="empty" style="display:none">lumi-crm 배포 주소가 아직 설정되지 않았습니다. (crm-tab.js CRM_ORIGIN)</div>
                     <iframe id="crmFrame" title="lumi-crm 상담" style="display:none;width:100%;height:calc(100vh - 130px);min-height:480px;border:0;border-radius:var(--r-sm);background:#fff" referrerpolicy="strict-origin" allow="clipboard-write"></iframe>
@@ -5320,7 +5327,18 @@
             await loadClosingItems();
             subscribeClosingStatus();
             renderClosingChecklist();
-            if(isAdminHigh) _loadFcmConfig();  // 관리자 푸시(Phase 2) VAPID 로드
+            // 📲 푸시 VAPID 로드 — 관리자(마감 푸시) + 💬 CRM 권한 계정(문의 알림·아이콘 배지)
+            const _crmVisible=!!(window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm));
+            _syncCrmPushBtn(_crmVisible);
+            if(_crmVisible){
+                // 재진입 시 iframe 로드 전에 마지막 배지 숫자부터 (깜빡임 방지)
+                const _sb=CrmTab.storedBadge(); if(_sb!==null) CrmTab.applyBadge(_sb);
+            }
+            if(isAdminHigh || _crmVisible){
+                _loadFcmConfig().then(()=>_fcmSilentRefresh(_crmVisible)).catch(()=>{});
+            }
+            if(_crmVisible) refreshCrmBadge();
+            _openFromQueryOnce();   // 알림 클릭(?open=crm) → CRM 탭
             startAutoLogoutTimer();
         }
         
@@ -5390,6 +5408,8 @@
             _snsSeries=[]; _snsSel=null; _snsSeeded=false; _snsOffline=false; _snsSynced=false;
             _snsLog=[]; _snsLogLastId=null; _snsLogLastKey=''; _snsLogLastAt=0; _snsView='cal';
             _snsCalSel=null; _snsCalMonth=new Date();
+            // 📲 아이콘 배지만 지운다 (fcmTokens 문서는 다른 기기 토큰일 수 있어 삭제하지 않음)
+            try{ if(window.CrmTab) CrmTab.clearBadge(); else if(navigator.clearAppBadge) navigator.clearAppBadge().catch(()=>{}); localStorage.removeItem('lumi_app_badge_count'); }catch(_){}
             try{await auth.signOut();}catch(_){}
             localStorage.removeItem('lumi_staff_user');
             currentUser=null;
@@ -11916,6 +11936,7 @@
                 if(typeof surveyInit==='function') surveyInit();
             }else if(view==='crm'){
                 if(window.CrmTab) CrmTab.open(opts.crmView);
+                refreshCrmBadge();
             }else if(view==='stockAlerts'){
                 _initStockAlerts();
             }else if(view==='erpDashboard'){
@@ -17259,14 +17280,160 @@
                 const token=await _fcmMessaging.getToken({ vapidKey:_fcmVapidKey, serviceWorkerRegistration:activeReg||reg });
                 if(!token){ alert('토큰 발급에 실패했습니다.'); return; }
                 await db.collection('fcmTokens').doc(token).set({
-                    token, email:currentUser?.email||'', name:currentUser?.name||currentUser?.id||'', adminHigh:true, updatedAt:new Date().toISOString()
+                    token, email:currentUser?.email||'', name:currentUser?.name||currentUser?.id||'', adminHigh:true, crmInquiry:true, updatedAt:new Date().toISOString()
                 }, {merge:true});
-                try{ localStorage.setItem('lumi_fcm_admin','1'); }catch(_){}
-                // 앱이 열려 있을 때 수신 → 화면 알림
-                try{ _fcmMessaging.onMessage(p=>{ const n=(p&&p.notification)||{}; alert((n.title||'🌙 마감 미완료')+'\n\n'+(n.body||'')); }); }catch(_){}
+                try{ localStorage.setItem('lumi_fcm_admin','1'); localStorage.setItem('lumi_fcm_crm','1'); }catch(_){}
+                // 앱이 열려 있을 때 수신 → 마감 푸시는 alert, 문의 푸시는 배지 + 토스트
+                _fcmAttachOnMessage();
+                _syncCrmPushBtn();
                 alert('✅ 이 기기에서 마감 미완료 푸시를 받습니다.');
                 _renderStaffAdminBody();
             }catch(e){ alert('푸시 설정 실패: '+(e?.message||e)); }
+        }
+
+        // ── 💬 상담 CRM 새 문의 알림 · 홈 화면 아이콘 배지 (문의 배지 1/2) ──
+        //   · 토큰: fcmTokens/{token} 에 crmInquiry:true (adminHigh 계정이면 adminHigh:true 도 유지 — 마감 푸시 그대로)
+        //   · 배지 숫자 = lumi-crm 서버가 계산한 절대값(대기 070 접수 + 안 읽은 스레드). 푸시 data.badgeCount = /api/badge count
+        //   · setAppBadge 는 반드시 이 창(staff.lumiclinic.co.kr)에서 — 교차 출처 iframe 안에서는 효과 없음
+        let _fcmOnMessageAttached=false;
+        function _fcmAttachOnMessage(){
+            if(_fcmOnMessageAttached || !_fcmMessaging) return;
+            try{
+                _fcmMessaging.onMessage(p=>{
+                    const d=(p&&p.data)||{}; const n=(p&&p.notification)||{};
+                    if(d.type==='crm_inquiry'){
+                        if(window.CrmTab) CrmTab.applyBadge(d.badgeCount);
+                        _crmInquiryToast(n.title||'💬 새 문의', n.body||'');
+                        return;
+                    }
+                    alert((n.title||'🌙 마감 미완료')+'\n\n'+(n.body||''));
+                });
+                _fcmOnMessageAttached=true;
+            }catch(_){}
+        }
+        // 비차단 상단 배너 (문의가 연달아 와도 alert 가 쌓이지 않게) — 누르면 CRM 탭
+        function _crmInquiryToast(title, body){
+            try{
+                let el=document.getElementById('crmInquiryToast');
+                if(!el){
+                    el=document.createElement('div'); el.id='crmInquiryToast';
+                    el.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:99999;max-width:92vw;width:360px;background:#2c2c2c;color:#fff;border-radius:12px;padding:.7rem .9rem;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:.85rem;line-height:1.4;cursor:pointer';
+                    el.onclick=()=>{ el.style.display='none'; try{ showTop('crm'); }catch(_){} };
+                    document.body.appendChild(el);
+                }
+                el.innerHTML='';
+                const t=document.createElement('div'); t.style.fontWeight='700'; t.textContent=title;
+                const b=document.createElement('div'); b.style.opacity='.85'; b.textContent=body;
+                el.appendChild(t); if(body) el.appendChild(b);
+                el.style.display='';
+                clearTimeout(el._timer); el._timer=setTimeout(()=>{ el.style.display='none'; },6000);
+            }catch(_){}
+        }
+        function _crmPushOnHere(){ try{ return localStorage.getItem('lumi_fcm_crm')==='1'; }catch(_){ return false; } }
+        function _syncCrmPushBtn(visible){
+            const btn=document.getElementById('crmPushBtn'); if(!btn) return;
+            if(visible===undefined) visible=!!(currentUser && window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm));
+            btn.style.display=visible?'':'none';
+            btn.textContent=_crmPushOnHere()?'🔔 알림 켜짐':'🔔 문의 알림 받기';
+        }
+        const _PUSH_IOS_HINT='iOS는 홈 화면에 추가한 앱에서만 알림·배지가 됩니다.\n(Safari 공유 → 홈 화면에 추가 → 그 아이콘으로 열기)';
+        // SW 등록 → 활성화 대기(12초) → 토큰 → fcmTokens upsert
+        async function _fcmRegisterCrmToken(){
+            await _ensureMessagingSdk();
+            if(typeof firebase.messaging!=='function') throw new Error('UNSUPPORTED');
+            const reg=await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+            let activeReg=reg;
+            if(!reg.active){
+                try{
+                    activeReg=await Promise.race([
+                        navigator.serviceWorker.ready,
+                        new Promise((_,rej)=>setTimeout(()=>rej(new Error('SW 활성화 시간 초과')),12000))
+                    ]);
+                }catch(_){ activeReg=reg; }
+            }
+            _fcmMessaging=_fcmMessaging||firebase.messaging();
+            const token=await _fcmMessaging.getToken({ vapidKey:_fcmVapidKey, serviceWorkerRegistration:activeReg||reg });
+            if(!token) throw new Error('NO_TOKEN');
+            await db.collection('fcmTokens').doc(token).set({
+                token, email:currentUser?.email||'', name:currentUser?.name||currentUser?.id||'', crmInquiry:true,
+                ...(isAdminHigh?{adminHigh:true}:{}), updatedAt:new Date().toISOString()
+            }, {merge:true});
+            try{ localStorage.setItem('lumi_fcm_crm','1'); }catch(_){}
+            _fcmAttachOnMessage();
+            return token;
+        }
+        async function enableCrmInquiryPush(){
+            if(!(currentUser && window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm))){ alert('상담 CRM 권한이 없는 계정입니다.'); return; }
+            if(!('serviceWorker' in navigator) || !('Notification' in window)){ alert('이 브라우저는 알림을 지원하지 않습니다.\n\n'+_PUSH_IOS_HINT); return; }
+            // 권한 요청은 버튼 클릭(사용자 제스처) 직후 — 다른 await 뒤로 미루면 iOS 가 요청을 무시한다
+            let perm;
+            try{ perm=await Notification.requestPermission(); }catch(e){ perm=Notification.permission; }
+            if(perm!=='granted'){ alert('알림 권한이 허용되지 않았습니다.\n\n'+_PUSH_IOS_HINT+'\n이미 거부했다면 iOS 설정 > 알림 에서 이 앱을 허용해 주세요.'); return; }
+            if(!_fcmVapidKey) await _loadFcmConfig();
+            if(!_fcmVapidKey){ alert('푸시 설정(VAPID 키)이 아직 없습니다. 원장님께 ⚙ 관리자 설정에서 키 저장을 요청해 주세요.'); return; }
+            try{
+                await _fcmRegisterCrmToken();
+                _syncCrmPushBtn();
+                refreshCrmBadge();
+                alert('✅ 이 기기에서 새 문의 알림·아이콘 배지를 받습니다.');
+            }catch(e){
+                const m=e?.message||String(e);
+                if(m==='UNSUPPORTED') alert('이 환경은 웹 푸시를 지원하지 않습니다.\n\n'+_PUSH_IOS_HINT);
+                else alert('문의 알림 설정 실패: '+m+'\n\n'+_PUSH_IOS_HINT);
+            }
+        }
+        // 로그인 후 조용히 재등록 — 이미 허용된 기기면 프롬프트 없이 토큰 갱신(만료·기기 변경 대비). 실패는 warn 만
+        async function _fcmSilentRefresh(crmVisible){
+            try{
+                if(!_fcmVapidKey || !('serviceWorker' in navigator) || !('Notification' in window)) return;
+                if(Notification.permission!=='granted') return;
+                let crmOn=false, adminOn=false;
+                try{ crmOn=localStorage.getItem('lumi_fcm_crm')==='1'; adminOn=localStorage.getItem('lumi_fcm_admin')==='1'; }catch(_){}
+                if(!(crmOn||adminOn)) return;
+                if(crmVisible) await _fcmRegisterCrmToken();
+                else if(adminOn && isAdminHigh){
+                    // CRM 권한 없는 관리자: 마감 푸시 토큰만 갱신
+                    await _ensureMessagingSdk();
+                    const reg=await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+                    const activeReg=reg.active?reg:await Promise.race([navigator.serviceWorker.ready, new Promise(r=>setTimeout(()=>r(reg),12000))]);
+                    _fcmMessaging=_fcmMessaging||firebase.messaging();
+                    const token=await _fcmMessaging.getToken({ vapidKey:_fcmVapidKey, serviceWorkerRegistration:activeReg||reg });
+                    if(token) await db.collection('fcmTokens').doc(token).set({ token, email:currentUser?.email||'', name:currentUser?.name||currentUser?.id||'', adminHigh:true, updatedAt:new Date().toISOString() }, {merge:true});
+                    _fcmAttachOnMessage();
+                }
+                _syncCrmPushBtn(crmVisible);
+            }catch(e){ console.warn('푸시 토큰 갱신 실패:', e?.message||e); }
+        }
+        // 최신 배지 숫자 — lumi-crm /api/badge (2/2 배포 전엔 404·CORS 실패가 정상 → 조용히 무시)
+        let _crmBadgeInflight=false;
+        async function refreshCrmBadge(){
+            try{
+                if(_crmBadgeInflight) return;
+                if(!(currentUser && window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm))) return;
+                const o=CrmTab.origin(); if(!o) return;
+                _crmBadgeInflight=true;
+                const t=await (auth.currentUser?auth.currentUser.getIdToken().catch(()=>null):null);
+                const r=await fetch(o+'/api/badge', { headers: t?{authorization:'Bearer '+t}:{}, cache:'no-store' });
+                if(!r.ok) return;
+                const j=await r.json().catch(()=>null);
+                if(j && typeof j.count==='number') CrmTab.applyBadge(j.count);
+            }catch(_){ /* 2/2 배포 전·오프라인 — 무시 */ }
+            finally{ _crmBadgeInflight=false; }
+        }
+        window.addEventListener('focus', ()=>{ if(currentUser) refreshCrmBadge(); });
+        document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && currentUser) refreshCrmBadge(); });
+        // 알림 클릭으로 열린 ?open=crm — 로그인 후 한 번만 CRM 탭, 쿼리는 지운다 (권한 없으면 조용히 무시)
+        let _openQueryHandled=false;
+        function _openFromQueryOnce(){
+            if(_openQueryHandled) return;
+            let v='';
+            try{ v=new URLSearchParams(location.search).get('open')||''; }catch(_){}
+            if(v!=='crm') return;
+            _openQueryHandled=true;
+            try{ history.replaceState(null,'',location.pathname); }catch(_){}
+            if(currentUser && window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm)){
+                try{ showTop('crm'); }catch(_){}
+            }
         }
 
         // ─────────────────────────────
@@ -25781,7 +25948,7 @@
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
-    <script src="crm-tab.js?v=20261216b"></script>
+    <script src="crm-tab.js?v=20261221a"></script>
     <script src="version-check.js"></script>
 </body>
 </html>

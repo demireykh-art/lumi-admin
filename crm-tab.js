@@ -51,6 +51,23 @@
       && frameWindow && evt.source === frameWindow
       && evt.data && evt.data.type === 'lumi-crm:need-token');
   }
+  /** iframe 이 보낸 배지 숫자 {type:'lumi-crm:badge', count} — shouldAnswer 와 같은 잣대 + 0 이상 유한 숫자만.
+      반환 {ok:true, count(정수)} 또는 null */
+  function parseBadgeMessage(evt, origin, frameWindow) {
+    if (!(evt && origin && evt.origin === origin && frameWindow && evt.source === frameWindow)) return null;
+    var d = evt.data;
+    if (!d || d.type !== 'lumi-crm:badge') return null;
+    var c = d.count;
+    if (typeof c !== 'number' || !isFinite(c) || c < 0) return null;
+    return { ok: true, count: Math.floor(c) };
+  }
+  /** 배지 숫자 정규화 (저장값·푸시 문자열 → 0 이상 정수, 이상하면 null) */
+  function normalizeBadgeCount(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    var n = Number(raw);
+    if (!isFinite(n) || n < 0) return null;
+    return Math.floor(n);
+  }
   /** 개인계정 ∥ 관리자 ∥ ⚙ 관리자 설정에서 CRM 을 켠 계정(settings/crmAccess — 데스크·간호·피부 공용계정 등) */
   function canSee(user, isBizAdmin, isAdminHigh, canCrm) {
     if (!user) return false;
@@ -64,6 +81,8 @@
     resolveOrigin: resolveOrigin,
     frameUrl: frameUrl,
     shouldAnswer: shouldAnswer,
+    parseBadgeMessage: parseBadgeMessage,
+    normalizeBadgeCount: normalizeBadgeCount,
     canSee: canSee
   };
 
@@ -77,9 +96,35 @@
   var currentView = 'inquiries';
   var listening = false;
 
+  var BADGE_KEY = 'lumi_app_badge_count';
+  /** 홈 화면 아이콘 배지 — 반드시 부모(staff.html) 창에서. 교차 출처 iframe 안에서는 효과 없음 */
+  function applyBadge(count) {
+    var c = normalizeBadgeCount(count);
+    if (c === null) return;
+    try { root.localStorage.setItem(BADGE_KEY, String(c)); } catch (_) {}
+    var nav = root && root.navigator;
+    if (!nav || !('setAppBadge' in nav)) return;
+    try {
+      var p = c > 0 ? nav.setAppBadge(c) : (nav.clearAppBadge ? nav.clearAppBadge() : nav.setAppBadge(0));
+      if (p && p.catch) p.catch(function () {});
+    } catch (_) {}
+  }
+  /** 로그아웃 — 배지만 지운다 (fcmTokens 문서는 다른 기기 토큰일 수 있어 지우지 않음) */
+  function clearBadge() {
+    try { root.localStorage.removeItem(BADGE_KEY); } catch (_) {}
+    var nav = root && root.navigator;
+    try { if (nav && nav.clearAppBadge) { var p = nav.clearAppBadge(); if (p && p.catch) p.catch(function () {}); } } catch (_) {}
+  }
+  /** 저장된 마지막 배지 숫자 (재진입 시 iframe 로드 전 먼저 적용) */
+  function storedBadge() {
+    try { return normalizeBadgeCount(root.localStorage.getItem(BADGE_KEY)); } catch (_) { return null; }
+  }
+
   function onMessage(e) {
     var f = $('crmFrame');
     var o = origin();
+    var b = parseBadgeMessage(e, o, f && f.contentWindow);
+    if (b) { applyBadge(b.count); return; }
     if (!shouldAnswer(e, o, f && f.contentWindow)) return;
     var u = root.firebase && root.firebase.auth && root.firebase.auth().currentUser;
     if (!u) return;
@@ -127,6 +172,9 @@
   return {
     lib: lib,
     origin: origin,
+    applyBadge: applyBadge,
+    clearBadge: clearBadge,
+    storedBadge: storedBadge,
     syncButtons: syncButtons,
     open: open,
     switchView: switchView,

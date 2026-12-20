@@ -485,3 +485,12 @@
   `data.productTxs`. 시술 ROI(4-2)는 예전처럼 기간 원장(`data.txs`)만. `receiveHistory`(receiveDate 범위) · `stockCounts`(기간 시작 8일 전 ~ 시작 다음날, 실패 무시).
 - 테스트: `node --test test/erp` (`test/erp/product-roi.test.mjs` — 순수 8 + 탭 하네스 2).
 
+
+## 🔔 문의 숫자 배지 1/2 — PWA · SW setAppBadge · 문의 알림 토큰 (2026-12-21)
+
+- 통합앱은 홈 화면 웹앱: `manifest.webmanifest`(start_url·id `/staff.html`, standalone, `icons/icon-192·512.png`) + staff.html `<head>` 의 apple-mobile-web-app 메타. iOS 16.4+ 는 홈 화면에 추가한 앱에서만 웹 푸시·배지.
+- `firebase-messaging-sw.js`: `data.type === 'crm_inquiry'` 면 `data.badgeCount`(서버 절대값)로 `setAppBadge`(0 → clear). ⚠️ `payload.notification` 이 있으면 Firebase SDK 가 핸들러 전에 이미 알림을 띄우므로 **data 전용 메시지일 때만 직접 showNotification**(tag `lumi-crm-inquiry`). 그 밖의 type(closing·missedCheckout·없음)은 예전 그대로, 배지 안 건드림.
+- 토큰: CRM 탭 헤더 **🔔 문의 알림 받기**(`enableCrmInquiryPush`) → `fcmTokens/{token}` `crmInquiry:true`(+adminHigh 면 `adminHigh:true`). 관리자 `enableAdminPush` 도 `crmInquiry:true` 를 같이 merge. 허용된 기기는 로그인 때 `_fcmSilentRefresh` 가 조용히 재등록. localStorage `lumi_fcm_crm`·`lumi_fcm_admin`.
+- 포그라운드 배지: iframe `{type:'lumi-crm:badge', count}`(`CrmTab.lib.parseBadgeMessage` — 고정 출처·우리 iframe·0 이상 숫자만) + `refreshCrmBadge()` = `GET {CRM_ORIGIN}/api/badge`(로그인·focus·visible·CRM 진입; 실패 무시). 적용은 부모 창에서만 `CrmTab.applyBadge`, 저장 `lumi_app_badge_count`. 로그아웃 시 배지만 지움.
+- 알림 클릭 링크 `staff.html?open=crm` → 로그인 후 `_openFromQueryOnce()` 가 CRM 탭을 한 번 열고 쿼리 제거.
+- 서버 쪽(푸시 발송·/api/badge·postMessage)은 lumi-crm 2/2. 테스트: `node --test test/crm`.

@@ -57,3 +57,33 @@ test('노출 대상 = 상담 차팅과 같음 (개인계정 ∥ 관리자)', () 
   assert.equal(lib.canSee({ role: 'shared' }, false, false, false), false);
   assert.equal(lib.canSee(null, false, false, true), false);
 });
+
+test('배지 메시지: 출처·발신 창·타입·숫자 모두 맞아야 적용', () => {
+  const frame = {}, other = {};
+  const O = 'https://crm.lumiclinic.co.kr';
+  const ok = { origin: O, source: frame, data: { type: 'lumi-crm:badge', count: 3 } };
+  assert.deepEqual(lib.parseBadgeMessage(ok, O, frame), { ok: true, count: 3 });
+  assert.deepEqual(lib.parseBadgeMessage({ ...ok, data: { type: 'lumi-crm:badge', count: 0 } }, O, frame), { ok: true, count: 0 });
+  assert.deepEqual(lib.parseBadgeMessage({ ...ok, data: { type: 'lumi-crm:badge', count: 2.7 } }, O, frame), { ok: true, count: 2 });
+  // 다른 출처 · 다른 창 · 출처 미설정 · iframe 없음
+  assert.equal(lib.parseBadgeMessage({ ...ok, origin: 'https://evil.com' }, O, frame), null);
+  assert.equal(lib.parseBadgeMessage({ ...ok, source: other }, O, frame), null);
+  assert.equal(lib.parseBadgeMessage(ok, '', frame), null);
+  assert.equal(lib.parseBadgeMessage(ok, O, null), null);
+  // 음수 · NaN · Infinity · 문자열 · 없음
+  for (const count of [-1, NaN, Infinity, '3', null, undefined, {}]) {
+    assert.equal(lib.parseBadgeMessage({ ...ok, data: { type: 'lumi-crm:badge', count } }, O, frame), null, String(count));
+  }
+  // 타입 불일치 (토큰 요청은 배지가 아님)
+  assert.equal(lib.parseBadgeMessage({ ...ok, data: { type: 'lumi-crm:need-token', count: 3 } }, O, frame), null);
+  assert.equal(lib.parseBadgeMessage({ ...ok, data: null }, O, frame), null);
+  assert.equal(lib.parseBadgeMessage(null, O, frame), null);
+});
+
+test('배지 숫자 정규화 (저장값·푸시 문자열)', () => {
+  assert.equal(lib.normalizeBadgeCount('5'), 5);
+  assert.equal(lib.normalizeBadgeCount(0), 0);
+  assert.equal(lib.normalizeBadgeCount('0'), 0);
+  assert.equal(lib.normalizeBadgeCount(4.9), 4);
+  for (const bad of ['', null, undefined, 'abc', -2, NaN, Infinity]) assert.equal(lib.normalizeBadgeCount(bad), null, String(bad));
+});
