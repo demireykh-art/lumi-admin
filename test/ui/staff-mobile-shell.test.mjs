@@ -96,3 +96,14 @@ test('디자인 토큰 8/16/24 · 48px 터치 · 탭바/헤더 높이', () => {
   // 기존 PC 토큰 값 유지
   assert.ok(html.includes('--r:14px;--r-sm:8px;--r-pill:999px'));
 });
+
+test('2/2: 오늘 진료일정 칩 갱신 때 퀵 카드도 다시 그림 · 새 JS 캐시 버전', () => {
+  const i = html.indexOf('function _renderHomeTodayStatus(){');
+  assert.ok(i > 0);
+  assert.ok(html.slice(i, i + 400).includes('MobileUi.renderQuick()'));
+  assert.ok(html.includes('mobile-nav.js?v=20261221b') && html.includes('mobile-ui.js?v=20261221b'));
+  const ui = readFileSync(join(ROOT, 'mobile-ui.js'), 'utf8');
+  assert.ok(ui.includes("runAction(r.action, 'more')"), '더 보기 행 → origin more');
+  assert.ok(ui.includes('window._renderHomeBadges = refreshBadges'));
+  assert.ok(!/setAppBadge\(|localStorage\.setItem\('lumi_app_badge_count'/.test(ui), '배지 저장·setAppBadge 는 건드리지 않음');
+});

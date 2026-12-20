@@ -62,9 +62,14 @@
     info: 'more', more: 'more',
     staffAdmin: 'more', dailySales: 'more', sns: 'more', stockAlerts: 'more', erpDashboard: 'more'
   };
-  /** 지금 화면에서 켜 둘 탭. 그룹 탭이 이 계정에 없으면 '더 보기'(그것도 없으면 첫 탭) */
-  function activeTabFor(view, mobileTabs) {
+  /**
+   * 지금 화면에서 켜 둘 탭. 그룹 탭이 이 계정에 없으면 '더 보기'(그것도 없으면 첫 탭).
+   * origin === 'more' — '더 보기' 목록에서 연 화면이면 홈 외의 어떤 화면이든 '더 보기' 활성을 유지한다
+   * (탭바·홈으로 이동하면 호출하는 쪽이 origin 을 비운다).
+   */
+  function activeTabFor(view, mobileTabs, origin) {
     mobileTabs = mobileTabs || [];
+    if (origin === 'more' && view !== 'tophome' && has(mobileTabs, 'more')) return 'more';
     var g = VIEW_GROUP[view] || 'home';
     if (has(mobileTabs, g)) return g;
     if (g === 'fineshot' && has(mobileTabs, 'more')) return 'more';
@@ -76,7 +81,7 @@
 
   /**
    * 홈 최상단 퀵 카드.
-   * opts { crmVisible, crmOriginReady, crmCount, noticeCount, todayLabel, reqOpen,
+   * opts { crmVisible, crmOriginReady, crmCount, noticeCount, todayLabel, scheduleLabel, reqOpen,
    *        hasAttendance, attIn, attOut, canPurchase, purchaseCount }
    * → [{key, icon, title, sub, count, action}]
    */
@@ -89,8 +94,10 @@
         sub: c ? c + '건 대기' : '0건 · 새 문의 없음', action: { view: 'crm' } });
     }
     var nc = n0(opts.noticeCount);
-    cards.push({ key: 'notice', icon: '📢', title: '오늘 공지',
-      count: nc, sub: (opts.todayLabel ? opts.todayLabel + ' · ' : '') + nc + '건', action: { view: 'notice' } });
+    var sched = String(opts.scheduleLabel || '').replace(/\s+/g, ' ').trim();
+    if (sched.length > 14) sched = sched.slice(0, 13) + '…';
+    cards.push({ key: 'notice', icon: '📅', title: '오늘 일정·공지',
+      count: nc, sub: [opts.todayLabel, sched, '공지 ' + nc + '건'].filter(Boolean).join(' · '), action: { view: 'notice' } });
     var rq = n0(opts.reqOpen);
     cards.push({ key: 'request', icon: '💡', title: '수정요청', count: rq,
       sub: rq ? '미완료 ' + rq + '건' : '0건', action: { view: 'request' } });
@@ -254,6 +261,7 @@
     toggleCollapsed: toggleCollapsed,
     avatarInitial: avatarInitial,
     fabActions: fabActions,
+    collapseState: { KEY: COLLAPSE_KEY, parse: parseCollapsed, serialize: serializeCollapsed, toggle: toggleCollapsed },
     // 작업 지시서 이름 별칭 (같은 함수)
     fabItems: fabActions,
     tabForView: activeTabFor

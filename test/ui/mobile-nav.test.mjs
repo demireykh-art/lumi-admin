@@ -119,7 +119,7 @@ test('수정요청 부제는 미완료 수, 퀵 카드와 같은 숫자', () => 
 test('퀵 카드: 권한 있는 것만 · 숫자 정규화', () => {
   const base = N.quickCards({ noticeCount: 2, reqOpen: 0, todayLabel: '12/21(월)' });
   assert.deepEqual(base.map(c => c.key), ['notice', 'request']);
-  assert.equal(base[0].sub, '12/21(월) · 2건');
+  assert.equal(base[0].sub, '12/21(월) · 공지 2건');
   assert.equal(base[1].sub, '0건');
   const crm = N.quickCards({ crmVisible: true, crmOriginReady: true, crmCount: 3 });
   assert.equal(crm[0].key, 'crm');
@@ -180,4 +180,56 @@ test('지시서 이름 별칭: fabItems = fabActions · tabForView = activeTabFo
   const k2 = N.fabItems({ tabs: ['attendance', 'meal', 'info'], canPurchase: false, canPrep: false }).map(x => x.key);
   assert.deepEqual(k2, ['request', 'notice']);
   assert.equal(N.tabForView('crm', ['home', 'crm', 'more']), 'crm');
+});
+
+test("2/2: 더 보기에서 연 화면은 '더 보기' 활성 유지 (홈·탭 이동 시 origin 비움)", () => {
+  const tabs = ['home', 'attendance', 'more'];
+  for (const v of ['notice', 'request', 'handover', 'meal', 'staffAdmin', 'charting']) assert.equal(N.activeTabFor(v, tabs, 'more'), 'more', v);
+  assert.equal(N.activeTabFor('tophome', tabs, 'more'), 'home');
+  assert.equal(N.activeTabFor('notice', tabs, null), 'home');
+  assert.equal(N.activeTabFor('meal', tabs), 'attendance');
+  assert.equal(N.activeTabFor('notice', [], 'more'), null);   // 파인샷 단독(탭바 없음)
+});
+
+test('2/2: 퀵 카드 오늘 일정·공지 부제 = 날짜 · 진료일정 요약 · 공지 N건', () => {
+  const c = N.quickCards({ noticeCount: 2, todayLabel: '12/21(월)', scheduleLabel: '  🏥 정상진료\n  🏖 김OO 연차 외 2명  ' });
+  const n = c.find(x => x.key === 'notice');
+  assert.equal(n.title, '오늘 일정·공지');
+  assert.ok(n.sub.startsWith('12/21(월) · '));
+  assert.ok(n.sub.endsWith(' · 공지 2건'));
+  assert.ok(n.sub.includes('…'), '긴 일정은 줄임');
+  const e = N.quickCards({ noticeCount: 0 }).find(x => x.key === 'notice');
+  assert.equal(e.sub, '공지 0건');
+  // 3장 기본: CRM 권한 계정 = 대기 문의 · 오늘 일정·공지 · 수정요청
+  const k = N.quickCards({ crmVisible: true, crmOriginReady: true, crmCount: 0 }).map(x => x.key);
+  assert.deepEqual(k, ['crm', 'notice', 'request']);
+  // CRM 주소 미설정이면 대기 문의 카드 없음
+  assert.ok(!N.quickCards({ crmVisible: true, crmOriginReady: false }).some(x => x.key === 'crm'));
+});
+
+test('2/2: collapseState 별칭 — 첫 사용자 전부 펼침, 왕복 복원', () => {
+  const C = N.collapseState;
+  assert.equal(C.KEY, 'lumi_home_collapsed_v1');
+  assert.deepEqual(C.parse(null), {});
+  assert.deepEqual(C.parse('not json'), {});
+  const s = C.toggle(C.toggle({}, 'work'), 'admin');
+  assert.deepEqual(C.parse(C.serialize(s)), { admin: true, work: true });
+  assert.deepEqual(C.toggle(s, 'work'), { admin: true });
+});
+
+test('2/2: 6유형 누락 체크 — 예전에 닿던 탭은 전부 탭바 + 더 보기로 닿는다', () => {
+  const cases = {
+    personal: { tabs: PERSONAL },
+    adminHigh: { tabs: ALL, crmVisible: true, crmOriginReady: true },
+    bizAdmin: { tabs: ALL, crmVisible: true, crmOriginReady: true },
+    sharedStaff: { tabs: SHARED, isShared: true },
+    fineshotPlusInfo: { tabs: ['fineshot', 'info'], isFineshotOnly: true },
+    sharedCrm: { tabs: SHARED, isShared: true, crmVisible: true, crmOriginReady: true }
+  };
+  for (const [name, o] of Object.entries(cases)) {
+    const { reach } = legacyReach(o);
+    assert.deepEqual(reach, N.LEGACY_TABS.filter(t => o.tabs.includes(t)), name);
+  }
+  // 파인샷 단독: 탭바 없음 — 예전처럼 파인샷 화면 하나만
+  assert.deepEqual(N.buildMobileTabs({ tabs: ['fineshot'], isFineshotSolo: true }), []);
 });

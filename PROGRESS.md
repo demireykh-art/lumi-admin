@@ -9,6 +9,14 @@ main 0215679 기준 · 백업 `backups/mobile-ui-20261221-0721/`·`-0800/`(gitig
 - [x] 헤드리스 Chrome 390/430/1280 렌더 확인(로그인 상태는 currentUser 주입으로 흉내)
 - [ ] 원장님 아이폰(홈 화면 PWA) 실기기 확인
 
+## 2/2 마무리 (2026-12-21)
+- [x] 1/2 선행 확인(649802e, origin 반영·배포 200) · 백업 `backups/mobile-ui-20261221-*`
+- [x] 더 보기에서 연 화면 → 탭바 '더 보기' 활성 유지(origin) · 퀵 카드 '오늘 일정·공지'(진료일정 칩 요약) · `_renderHomeTodayStatus` 훅
+- [x] 별칭 collapseState·_renderHomeBadges · 캐시 버전 b
+- [x] 테스트 test/ui 28건(+5) · 회귀 8묶음 374/374 · 전체 381 중 실패 7 = test/rules(에뮬레이터 없음, 기준선)
+- [x] 헤드리스 Chrome 390×844: 로그인 화면까지 콘솔 Uncaught 없음(로그인 후 화면은 인증 필요해 미확인)
+- [x] push → Vercel 배포 검증
+
 ---
 
 # PROGRESS — 식사 영수증 OCR 승인번호 오인식 수정 (2026-12-18)

@@ -56,7 +56,7 @@
     return false;
   }
 
-  var state = { tabs: [], mobileTabs: [], view: 'tophome' };
+  var state = { tabs: [], mobileTabs: [], view: 'tophome', origin: null };   // origin 'more' = 더 보기 목록에서 연 화면
 
   function user() { return L('currentUser'); }
   function isShared() { var u = user(); return !!(u && u.role === 'shared'); }
@@ -111,6 +111,7 @@
   }
   function goTab(key) {
     closeSheet();
+    state.origin = null;
     if (key === 'home') call('showTopHome');
     else if (key === 'crm') call('showTop', ['crm']);
     else if (key === 'inventory') openInventory();
@@ -124,7 +125,8 @@
   function syncActive(view) {
     if (view) state.view = view;
     document.body.setAttribute('data-mui-view', state.view || '');
-    var key = Nav.activeTabFor(state.view, state.mobileTabs);
+    if (state.view === 'tophome' || state.view === 'more') state.origin = null;
+    var key = Nav.activeTabFor(state.view, state.mobileTabs, state.origin);
     var btns = document.querySelectorAll('#mainBottomNav .mui-tab');
     for (var i = 0; i < btns.length; i++) {
       var on = btns[i].getAttribute('data-mui-tab') === key;
@@ -160,9 +162,11 @@
       pc = Math.max(0, open - (dup && typeof dup.size === 'number' ? dup.size : 0));
     } catch (_) {}
     var ci = $('todayCheckIn'), co = $('todayCheckOut');
+    var ts = $('topHomeTodayStatus');   // _renderHomeTodayStatus() 가 그린 오늘 진료일정·연차 칩 — 같은 내용을 요약
+    var sched = ts ? (ts.textContent || '').trim() : '';
     var cards = Nav.quickCards({
       crmVisible: crmVisible(), crmOriginReady: crmOriginReady(), crmCount: crmCount(),
-      noticeCount: notices, todayLabel: todayLabel(), reqOpen: req,
+      noticeCount: notices, todayLabel: todayLabel(), scheduleLabel: sched, reqOpen: req,
       hasAttendance: !isShared() && state.tabs.indexOf('attendance') >= 0,
       attIn: ci ? ci.textContent.trim() : '', attOut: co ? co.textContent.trim() : '',
       canPurchase: hasInv(), purchaseCount: pc
@@ -176,14 +180,15 @@
     }).join('');
     var btns = box.querySelectorAll('.mui-qcard');
     for (var i = 0; i < btns.length; i++) {
-      (function (c) { btns[i].addEventListener('click', function () { runAction(c.action); }); })(cards[i]);
+      (function (c) { btns[i].addEventListener('click', function () { runAction(c.action, null); }); })(cards[i]);
     }
   }
 
   // ── 행동 실행 ({view}|{tab}|{fn}|{href}) ──────────────────────────
-  function runAction(a) {
+  function runAction(a, origin) {
     if (!a) return;
     closeSheet();
+    if (origin !== undefined) state.origin = origin;
     if (a.href) { window.open(a.href, '_blank', 'noopener'); return; }
     if (a.view) {
       var p = call('showTop', [a.view]);
@@ -264,7 +269,7 @@
     }).join('');
     var btns = box.querySelectorAll('.mui-more-row');
     for (var i = 0; i < btns.length; i++) {
-      (function (r) { btns[i].addEventListener('click', function () { runAction(r.action); }); })(flat[i]);
+      (function (r) { btns[i].addEventListener('click', function () { runAction(r.action, 'more'); }); })(flat[i]);
     }
   }
 
@@ -377,7 +382,7 @@
     // 모바일 개인계정 첫 화면 = 홈 (공용계정은 원래 홈, 파인샷 계정은 파인샷 유지). PC 는 예전 첫 탭 그대로.
     if (isMobile() && u && !isShared() && !fsOnly() && !fsSolo() && state.mobileTabs.length) call('showTopHome');
   }
-  function onHome() { syncActive('tophome'); renderQuick(); applyCollapsed(); }
+  function onHome() { state.origin = null; syncActive('tophome'); renderQuick(); applyCollapsed(); }
 
   // CrmTab.applyBadge/clearBadge 를 감싸 새 탭 배지·퀵카드도 같이 그린다 (원래 함수 계약·반환은 그대로)
   function wrapCrm() {
@@ -423,10 +428,15 @@
     openFab: openFab,
     closeSheet: closeSheet,
     goTab: goTab,
+    // 순수 함수 (mobile-nav.js 와 같은 것)
+    quickCards: Nav.quickCards,
+    moreSections: Nav.moreSections,
+    collapseState: Nav.collapseState,
     _state: state
   };
   // 작업 지시서 이름 별칭: 활성 표시 한 곳 · 모바일 배지 표시(setAppBadge·localStorage 는 건드리지 않음)
   window._syncBottomNavActive = syncActive;
   window._renderMobileBadges = refreshBadges;
+  window._renderHomeBadges = refreshBadges;   // 퀵카드 '대기 문의' + 탭 '상담' 배지를 한 번에
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

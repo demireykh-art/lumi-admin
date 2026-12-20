@@ -513,4 +513,10 @@
 - 배지: 상담 탭 배지·퀵 카드 '대기 문의' = `CrmTab.storedBadge()`. `mobile-ui.js` 가 `CrmTab.applyBadge/clearBadge` 를 감싸고(계약 그대로) iframe `lumi-crm:badge` 메시지도 따로 듣는다(crm-tab.js 내부 호출은 감싼 함수를 안 거침).
   퀵 카드 숫자는 `_reqOpenCount()`·`_todayNotices()`·구매 배지와 같은 계산(`_openPurchaseCount − _dupOpenReqIds`)이고 `_renderRequestViews`·`_renderHomeNoticeInline`·`_updatePurchaseReqBadge`·`renderAttendance` 끝에서 다시 그린다.
 - CRM iframe: 모바일에서 `calc(100dvh - 헤더 - 탭바 - 간격 - safe-area - 24px - 60px(view-head))`(min-height 480px 인라인 유지). + 버튼은 모달·시트·CRM·파인샷·더 보기·채팅 스레드·차팅 편집 화면에서 숨김.
+- 2/2 마무리(12/21): **더 보기에서 연 화면은 탭바 '더 보기' 활성 유지** — 더 보기 행은 `runAction(action,'more')` 로 `state.origin='more'` 를 남기고
+  `MobileNav.activeTabFor(view, tabs, origin)` 가 홈 외 모든 화면을 '더 보기'로 표시. 탭바 탭·홈(`onHome`)·`tophome`/`more` 진입 때 origin 을 비운다(퀵 카드는 origin 없음).
+  퀵 카드 두 번째는 **📅 오늘 일정·공지** — 부제 = 날짜 · `#topHomeTodayStatus` 칩 글자 요약(14자) · 공지 N건. `_renderHomeTodayStatus()` 끝에서도 `renderQuick()`.
+  별칭: `MobileNav.collapseState{KEY,parse,serialize,toggle}`, `MobileUi.quickCards/moreSections/collapseState`, 전역 `_renderHomeBadges`(= 퀵카드·상담 배지 한 번에).
+  문의 배지 경로(`refreshCrmBadge`·`_fcmSilentRefresh`·포그라운드 푸시 `data.badgeCount`·로그인 `storedBadge`)는 모두 `CrmTab.applyBadge` 를 부르고, 그 함수를 감싸 두었으므로 따로 훅이 없다.
+  스크립트 캐시 버전 `mobile-nav.js?v=20261221b`·`mobile-ui.js?v=20261221b` — JS 를 고치면 같이 올린다.
 - 테스트: `node --test test/ui` (`mobile-nav.test.mjs` 계정 유형별 탭·11개 탭 도달·권한 · `staff-mobile-shell.test.mjs` 기존 id·PWA 마커·훅·인라인 스크립트 `node --check`).

@@ -14379,6 +14379,7 @@
             _renderAttNotice(); // 개인계정 출퇴근 탭 상단 공지 상태도 동기화
             if(!box) return;
             box.innerHTML=_dayStatusChipsHtml(_todayYmd());
+            if(window.MobileUi) MobileUi.renderQuick();   // 🎨 퀵 카드 '오늘 일정·공지' 부제 = 이 칩 내용 요약
         }
         // ── 날짜 클릭 → 상세(진료일정·연차·공지 작성) ──
         function openNoticeDay(dateStr){
@@ -26112,8 +26113,8 @@
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261221a"></script>
-    <script src="mobile-nav.js?v=20261221a"></script>
-    <script src="mobile-ui.js?v=20261221a"></script>
+    <script src="mobile-nav.js?v=20261221b"></script>
+    <script src="mobile-ui.js?v=20261221b"></script>
     <script src="version-check.js"></script>
 </body>
 </html>
