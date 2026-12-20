@@ -697,6 +697,134 @@
             .sns-log-main{order:1;min-width:0}
         }
 
+        /* ══ 🎨 모바일 UI (2026-12-21 · Slack iOS 벤치마킹) ══════════════════════
+           폭 < 768px 에서만 켜진다. 768px 이상은 아래 기본값(숨김)만 적용 → PC 화면 그대로.
+           JS: mobile-nav.js(순수 계산) + mobile-ui.js(화면). 탭바 항목 .mui-tab 은 #mainBottomNav 안에 그린다. */
+        :root{/* 디자인 토큰 (주니 팀장 ui-ref-1221): 여백 8/16/24 · 터치 48px · 버튼 간격 8px. 기존 변수 값은 그대로 */
+            --sp-1:8px;--sp-2:16px;--sp-3:24px;--tap-min:48px;--tap-gap:8px;
+            --app-header-h:56px;--app-tabbar-h:60px;--app-tabbar-gap:10px;--fab-size:54px;
+            --mui-tab-h:var(--app-tabbar-h);--mui-tab-gap:var(--app-tabbar-gap)}
+        .mui-logo-m,.mui-title-m,.mui-avatar,.mui-quick,.mui-fab,.mui-tab,.mui-acc-toggle,.mui-acc-caret{display:none}
+        button.home-sec-title{display:block;width:100%;text-align:left;background:none;border:0;color:inherit;font-family:inherit;cursor:default}
+        .home-sec{position:relative}
+        #tab-more .mui-more-head{display:flex;align-items:center;gap:var(--sp-1);padding:0 0 var(--sp-2)}
+        .mui-more-close{width:var(--tap-min);height:var(--tap-min);border-radius:50%;border:1px solid var(--border);background:var(--bg-card);font-size:1rem;cursor:pointer;color:var(--text);font-family:inherit}
+        .mui-more-title-h{flex:1;text-align:center;font-size:1.05rem;font-weight:700;letter-spacing:-.3px;margin-right:var(--tap-min)}
+        .mui-more-sec{margin:0 0 var(--sp-3)}
+        .mui-more-label{font-size:.8rem;font-weight:700;color:var(--text-secondary);letter-spacing:-.2px;padding:0 var(--sp-2) var(--sp-1)}
+        .mui-more-list{background:var(--bg-card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+        .mui-more-row,.mui-sheet-row{display:flex;align-items:center;gap:var(--sp-2);width:100%;min-height:56px;padding:var(--sp-1) var(--sp-2);
+            background:none;border:0;border-bottom:1px solid #f1efec;text-align:left;cursor:pointer;font-family:inherit;color:var(--text);-webkit-tap-highlight-color:transparent}
+        .mui-more-row:last-child,.mui-sheet-row:last-child{border-bottom:0}
+        .mui-more-row:active,.mui-sheet-row:active{background:#f6f4f1}
+        .mui-more-row.danger .mui-more-title,.mui-sheet-row.danger .mui-more-title{color:var(--red)}
+        .mui-more-icon{flex:0 0 1.9rem;width:1.9rem;text-align:center;font-size:1.35rem;line-height:1.2}
+        .mui-more-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:.15rem}
+        .mui-more-title{font-weight:600;font-size:1rem;letter-spacing:-.3px}
+        .mui-more-sub{font-size:.74rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .mui-more-arrow{flex:0 0 auto;color:#c3bdb5;font-size:1.15rem}
+        .mui-sheet-wrap[hidden]{display:none}
+        .mui-sheet-wrap{position:fixed;inset:0;z-index:1100}
+        .mui-sheet-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.35)}
+        .mui-sheet{position:absolute;left:0;right:0;bottom:0;max-height:80dvh;overflow-y:auto;background:var(--bg-card);
+            border-radius:20px 20px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.15);padding:var(--sp-1) 0 calc(var(--sp-2) + env(safe-area-inset-bottom));
+            animation:muiUp .18s ease-out;max-width:560px;margin:0 auto}
+        @keyframes muiUp{from{transform:translateY(30px);opacity:.4}to{transform:none;opacity:1}}
+        .mui-sheet-grab{width:38px;height:5px;border-radius:3px;background:#ddd6ce;margin:.2rem auto .3rem}
+        .mui-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-1);padding:0 var(--sp-1) var(--sp-1) var(--sp-2)}
+        .mui-sheet-head h3{font-size:1.02rem;font-weight:700;letter-spacing:-.3px}
+        .mui-sheet-close{width:var(--tap-min);height:var(--tap-min);border-radius:50%;border:0;background:#f1efec;font-size:.95rem;cursor:pointer;color:var(--text);font-family:inherit}
+        .mui-profile-card{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-1) var(--sp-2) var(--sp-2);border-bottom:1px solid #f1efec}
+        .mui-avatar-lg{flex:0 0 44px;width:44px;height:44px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1.1rem}
+        .mui-tab:focus-visible,.mui-qcard:focus-visible,.mui-fab:focus-visible,.mui-more-row:focus-visible,.mui-sheet-row:focus-visible,
+        .mui-acc-toggle:focus-visible,button.home-sec-title:focus-visible,.mui-avatar:focus-visible{outline:2px solid var(--primary-dark);outline-offset:2px}
+
+        @media (max-width:767.98px){
+            /* ① 헤더: 원형 로고 + 루미의원 · 오른쪽 프로필 알약 */
+            .header{padding:calc(var(--sp-1) + env(safe-area-inset-top)) var(--sp-2) var(--sp-1);min-height:var(--app-header-h);
+                background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
+            .header-logo{display:flex;align-items:center;gap:var(--sp-1);font-family:'Noto Sans KR',sans-serif;min-height:var(--tap-min)}
+            .header-logo-sub,.header-logo-text{display:none}
+            .mui-logo-m{display:block;width:38px;height:38px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1px var(--border)}
+            .mui-title-m{display:block;font-weight:800;font-size:1.12rem;letter-spacing:-.4px;color:var(--text)}
+            .header-user{gap:0;padding:0 2px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--bg-card);box-shadow:var(--shadow)}
+            .header-user .user-name,.header-user .logout-btn{display:none}
+            #btnAdminSettings{border:0!important;border-radius:50%!important;width:var(--tap-min);height:var(--tap-min);padding:0!important}
+            .mui-avatar{display:flex;align-items:center;justify-content:center;width:var(--tap-min);height:var(--tap-min);border-radius:50%;border:0;
+                background:none;padding:0;cursor:pointer;font-family:inherit}
+            #muiAvatarText{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;
+                background:var(--primary);color:#fff;font-weight:700;font-size:.95rem}
+
+            /* ② 퀵 카드 (가로 스크롤 · 390px 에서 3장) */
+            .mui-quick{display:flex;gap:var(--sp-1);overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;
+                margin:0 calc(-1 * var(--pad)) var(--pad);padding:.1rem var(--pad) .2rem;scroll-padding-inline:var(--pad);scrollbar-width:none}
+            .mui-quick::-webkit-scrollbar{display:none}
+            .mui-quick:empty{display:none}
+            .mui-qcard{flex:0 0 calc((100% - 2 * var(--sp-1)) / 3);min-width:108px;max-width:132px;min-height:92px;scroll-snap-align:start;
+                display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:var(--sp-2) var(--sp-1);text-align:left;
+                background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r);cursor:pointer;font-family:inherit;color:var(--text);
+                -webkit-tap-highlight-color:transparent;transition:transform .1s}
+            .mui-qcard:active{transform:scale(.97);background:#f8f6f3}
+            .mui-qcard-icon{font-size:1.3rem;line-height:1.2}
+            .mui-qcard-title{font-weight:700;font-size:.9rem;letter-spacing:-.3px}
+            .mui-qcard-sub{font-size:.74rem;color:var(--text-muted);line-height:1.3}
+            .mui-qcard.has-count .mui-qcard-sub{color:var(--primary-dark);font-weight:600}
+
+            /* ③ 아코디언 섹션 · 리스트 */
+            button.home-sec-title{display:flex;align-items:center;justify-content:space-between;min-height:var(--tap-min);cursor:pointer;padding:.85rem var(--card-pad) .35rem}
+            .mui-acc-caret{display:inline-block;color:var(--text-muted);font-size:.95rem;transition:transform .15s}
+            .home-sec.mui-collapsed .mui-acc-caret{transform:rotate(180deg)}
+            .home-sec.mui-collapsed .home-sec-list{display:none}
+            .home-sec.mui-collapsed button.home-sec-title{padding-bottom:.85rem}
+            .mui-acc-toggle{display:flex;align-items:center;justify-content:center;position:absolute;top:0;right:0;width:52px;height:52px;
+                background:none;border:0;cursor:pointer;color:inherit;font-family:inherit;z-index:1}
+            .home-sec-notice .home-notice-head .home-row-arrow,.home-sec-request .home-notice-head .home-row-arrow{margin-right:36px}
+            .home-sec.mui-collapsed .home-notice-status,.home-sec.mui-collapsed .home-notice-body{display:none}
+            .home-sec.mui-collapsed .home-notice-head{border-bottom:0}
+            .home-row{min-height:56px}
+
+            /* ⑤ 떠 있는 글래스 알약 탭바 */
+            body.mui-on #mainBottomNav{display:flex!important;left:12px;right:12px;bottom:calc(var(--mui-tab-gap) + env(safe-area-inset-bottom));
+                height:var(--mui-tab-h);padding:4px;gap:2px;border-radius:var(--r-pill);border:1px solid rgba(255,255,255,.6);border-top:1px solid rgba(255,255,255,.6);
+                background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);
+                box-shadow:0 8px 30px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.06)}
+            body.mui-on #mainBottomNav .nav-item{display:none!important}
+            body.mui-on .mui-tab{display:flex;flex:1 1 0;min-width:0;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+                border:0;background:none;border-radius:var(--r-pill);color:#8a847c;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;min-height:var(--tap-min)}
+            .mui-tab-pill{position:relative;display:flex;align-items:center;justify-content:center;width:46px;height:28px;border-radius:var(--r-pill);transition:background .15s}
+            .mui-tab-icon{font-size:1.15rem;line-height:1;filter:grayscale(.6);opacity:.8}
+            .mui-tab-label{font-size:.64rem;font-weight:600;letter-spacing:-.2px;white-space:nowrap}
+            .mui-tab.active{color:var(--text)}
+            .mui-tab.active .mui-tab-pill{background:rgba(154,139,122,.18)}
+            .mui-tab.active .mui-tab-icon{filter:none;opacity:1}
+            .mui-tab:active .mui-tab-pill{transform:scale(.94)}
+            .mui-tab-badge{position:absolute;top:-4px;right:-2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);
+                color:#fff;font-size:.62rem;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px #fff}
+            .mui-tab-badge[hidden]{display:none}
+            body.mui-on .content,body.mui-on.nav-hidden .content{padding-bottom:calc(var(--mui-tab-h) + var(--mui-tab-gap) + 44px + env(safe-area-inset-bottom))}
+            body.mui-on .inv-submit-bar{bottom:calc(var(--mui-tab-h) + var(--mui-tab-gap) + 6px + env(safe-area-inset-bottom))}
+
+            /* ④ + 플로팅 버튼 (홈·서브 뷰 · 모달/시트/CRM·파인샷 화면에서는 숨김) */
+            body.mui-on .mui-fab{display:flex;position:fixed;right:var(--sp-2);bottom:calc(var(--mui-tab-h) + var(--mui-tab-gap) + 12px + env(safe-area-inset-bottom));
+                z-index:101;width:var(--fab-size);height:var(--fab-size);border-radius:50%;border:0;align-items:center;justify-content:center;
+                background:var(--text);color:#fff;font-size:1.6rem;line-height:1;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.22);font-family:inherit}
+            body.mui-on .mui-fab:active{transform:scale(.96)}
+            body.mui-sheet-open .mui-fab,body:has(.modal.active) .mui-fab,
+            body[data-mui-view="crm"] .mui-fab,body[data-mui-view="fineshot"] .mui-fab,body[data-mui-view="more"] .mui-fab,
+            body[data-mui-view="chatThread"] .mui-fab,body[data-mui-view="chartingEdit"] .mui-fab{display:none}
+
+            /* 💬 CRM iframe — 새 헤더·알약 탭바·safe-area 를 뺀 높이 (min-height 480px 는 인라인 그대로) */
+            body.mui-on #crmFrame{height:calc(100dvh - var(--app-header-h) - var(--app-tabbar-h) - var(--app-tabbar-gap) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 24px - 60px)!important}  /* 60px = CRM .view-head 줄 */
+            #tab-crm .view-head{flex-wrap:wrap;row-gap:.35rem}
+            #tab-crm #crmPushBtn{font-size:.72rem;white-space:nowrap}
+        }
+        @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+            @media (max-width:767.98px){
+                .header{background:var(--bg-card)}
+                body.mui-on #mainBottomNav{background:var(--bg-card)}
+            }
+        }
+
     </style>
 </head>
 <body>
@@ -745,7 +873,9 @@
     <div class="app-container" id="appContainer">
         <header class="header">
             <div class="header-content">
-                <div class="header-logo" onclick="showTopHome()" style="cursor:pointer" title="홈으로">
+                <div class="header-logo" onclick="showTopHome()" style="cursor:pointer" title="홈으로" role="button" aria-label="루미의원 홈으로">
+                    <img class="mui-logo-m" src="/icons/icon-192.png" alt="" aria-hidden="true" width="38" height="38">
+                    <span class="mui-title-m">루미의원</span>
                     <div class="header-logo-sub">THE CLINIC</div>
                     <div class="header-logo-text">LUMI</div>
                 </div>
@@ -754,6 +884,8 @@
                     <button id="btnAdminSettings" onclick="openAdminSettings()" title="관리자 설정"
                         style="display:none;padding:.35rem .55rem;border:1px solid var(--border);background:transparent;font-size:1rem;cursor:pointer;border-radius:var(--r-sm)">⚙</button>
                     <button class="logout-btn" onclick="logout()">LOGOUT</button>
+                    <!-- 🎨 모바일 프로필 알약 (PC 에서는 숨김 · 이름/LOGOUT 는 PC 그대로) -->
+                    <button type="button" class="mui-avatar" id="muiAvatarBtn" aria-label="내 계정 메뉴" onclick="window.MobileUi&&MobileUi.openProfile()"><span id="muiAvatarText">-</span></button>
                 </div>
             </div>
         </header>
@@ -969,8 +1101,11 @@
                  가로 폭을 화면에 꽉 채우는 섹션형 메뉴. .content 의 좌우 패딩은
                  #tab-tophome 의 음수 마진으로 상쇄하고, 섹션 카드가 직접 여백을 갖는다. -->
             <div class="tab-content" id="tab-tophome">
+                <!-- 🎨 모바일 퀵 카드 (mobile-ui.js 가 그림 · PC 에서는 숨김) -->
+                <div id="muiQuick" class="mui-quick" role="list" aria-label="빠른 보기"></div>
                 <!-- 공지: 헤더 클릭 → 공지 뷰 · 아래는 오늘 진료일정·연차 + 오늘 공지 인라인 -->
                 <section class="home-sec home-sec-notice">
+                    <button type="button" class="mui-acc-toggle" data-mui-acc="notice" aria-expanded="true" aria-label="공지 접기/펼치기"><span class="mui-acc-caret" aria-hidden="true">⌃</span></button>
                     <button type="button" class="home-notice-head" id="topHomeNoticeHeader" onclick="showTop('notice')">
                         <span class="home-row-icon">📢</span>
                         <span class="home-notice-title">공지 <span id="topHomeNoticeToday" class="home-notice-date"></span></span>
@@ -982,6 +1117,7 @@
 
                 <!-- 요청사항: 헤더 클릭 → 요청사항 뷰 · 아래는 미완료 요청 인라인 -->
                 <section class="home-sec home-sec-request">
+                    <button type="button" class="mui-acc-toggle" data-mui-acc="request" aria-expanded="true" aria-label="수정요청사항 접기/펼치기"><span class="mui-acc-caret" aria-hidden="true">⌃</span></button>
                     <button type="button" class="home-notice-head" id="topHomeRequestHeader" onclick="showTop('request')">
                         <span class="home-row-icon">💡</span>
                         <span class="home-notice-title">수정요청사항 <span id="topHomeRequestCount" class="home-request-count"></span></span>
@@ -991,7 +1127,7 @@
                 </section>
 
                 <section class="home-sec">
-                    <div class="home-sec-title">업무</div>
+                    <button type="button" class="home-sec-title" data-mui-acc="work" aria-expanded="true"><span>업무</span><span class="mui-acc-caret" aria-hidden="true">⌃</span></button>
                     <div class="home-sec-list">
                         <button type="button" class="home-row" onclick="openInventoryFromTop()">
                             <span class="home-row-icon">📦</span>
@@ -1054,7 +1190,7 @@
                 </section>
 
                 <section class="home-sec">
-                    <div class="home-sec-title">자료 · 소통</div>
+                    <button type="button" class="home-sec-title" data-mui-acc="comm" aria-expanded="true"><span>자료 · 소통</span><span class="mui-acc-caret" aria-hidden="true">⌃</span></button>
                     <div class="home-sec-list">
                         <button type="button" class="home-row" onclick="showTop('handover')">
                             <span class="home-row-icon">📚</span>
@@ -1085,7 +1221,7 @@
                 </section>
 
                 <section class="home-sec">
-                    <div class="home-sec-title">바로가기</div>
+                    <button type="button" class="home-sec-title" data-mui-acc="links" aria-expanded="true"><span>바로가기</span><span class="mui-acc-caret" aria-hidden="true">⌃</span></button>
                     <div class="home-sec-list">
                         <a class="home-row" href="https://www.lumiclinic.co.kr" target="_blank" rel="noopener">
                             <span class="home-row-icon">🌐</span>
@@ -1107,7 +1243,7 @@
                 </section>
 
                 <section class="home-sec">
-                    <div class="home-sec-title">관리</div>
+                    <button type="button" class="home-sec-title" data-mui-acc="admin" aria-expanded="true"><span>관리</span><span class="mui-acc-caret" aria-hidden="true">⌃</span></button>
                     <div class="home-sec-list">
                         <button type="button" class="home-row" id="topHomeStaffAdminBtn" style="display:none" onclick="showTop('staffAdmin')">
                             <span class="home-row-icon">👥</span>
@@ -1153,6 +1289,15 @@
                         </button>
                     </div>
                 </section>
+            </div>
+
+            <!-- === 🎨 더 보기 (모바일 탭바 '더 보기' · showTop('more') · 내용은 mobile-ui.js renderMore) === -->
+            <div class="tab-content" id="tab-more">
+                <div class="mui-more-head">
+                    <button type="button" class="mui-more-close" onclick="showTopHome()" aria-label="닫고 홈으로">✕</button>
+                    <h2 class="mui-more-title-h">더 보기</h2>
+                </div>
+                <div id="muiMoreBody"></div>
             </div>
 
             <!-- === 시술 수가표 (localStorage 편집, seed 기반) === -->
@@ -2149,7 +2294,10 @@
             <div class="nav-item" data-tab="wishlist"><div class="nav-icon">🛍️</div>비품요청</div>
             <div class="nav-item" data-tab="fineshot"><div class="nav-icon">✨</div>파인샷</div>
             <div class="nav-item" data-tab="info"><div class="nav-icon">👤</div>내정보</div>
+            <!-- 🎨 모바일 알약 탭(.mui-tab)은 mobile-ui.js 가 여기 그린다. 위 .nav-item 11개는 PC 탭바 그대로 -->
         </nav>
+        <!-- 🎨 모바일 + 빠른 등록 버튼 -->
+        <button type="button" class="mui-fab" id="muiFab" aria-label="빠른 등록" onclick="window.MobileUi&&MobileUi.openFab()"><span aria-hidden="true">＋</span></button>
     </div>
     
     <!-- 점심 OT 모달 v2.0 -->
@@ -5319,6 +5467,8 @@
                 if(nav) nav.style.display='';
                 document.body.classList.remove('nav-hidden');
             }
+            // 🎨 모바일: 알약 탭바·아바타 갱신 + 개인계정 첫 화면 = 홈 (PC 는 예전 첫 탭 그대로)
+            if(window.MobileUi) MobileUi.afterLogin();
             checkLocation();
             await loadAttendanceSettings(); // v2.0
             await loadAllData();
@@ -5374,6 +5524,8 @@
             if(defTab)defTab.classList.add('active');
             // 파인샷 전용 계정처럼 첫 탭이 파인샷이면 클릭 없이 바로 구성한다
             if(defaultTab==='fineshot'&&typeof initFineshotTab==='function') initFineshotTab();
+            // 🎨 모바일 알약 탭바 구성 (PC 에서는 화면 변화 없음)
+            if(window.MobileUi) MobileUi.setTabs(visibleList);
         }
         
         async function logout(){
@@ -5937,6 +6089,7 @@
                 document.getElementById('todayCheckOut').textContent='-';
                 document.getElementById('todayStatus').textContent='-';
             }
+            if(window.MobileUi) MobileUi.renderQuick();   // 🎨 퀵 카드 '출퇴근' 상태
             
             // 버튼 상태 (항상 표시, 활성/비활성만 전환)
             inBtn.className='att-v2-btn';
@@ -9716,6 +9869,7 @@
             document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
             const nav=document.querySelector('.nav-item[data-tab="fineshot"]');
             if(nav) nav.classList.add('active');
+            if(window.MobileUi) MobileUi.syncActive('fineshot');
             if(typeof initFineshotTab==='function') initFineshotTab();
         }
         // ===== 최상위 홈 (로고 클릭) =====
@@ -9730,13 +9884,14 @@
             });
             const top=document.getElementById('tab-tophome');
             if(top){ top.style.display=''; top.classList.add('active'); }
-            // 하단 nav 항목 활성 표시 리셋
+            // 하단 nav 항목 활성 표시 리셋 (PC 탭바) · 모바일 알약 탭바는 '홈' 활성
             document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
             // 오늘 진료일정·연차 + 오늘 공지 인라인 갱신
             if(typeof _renderHomeNoticeInline==='function') _renderHomeNoticeInline();
             if(typeof _renderHomeTodayStatus==='function') _renderHomeTodayStatus();
             if(typeof _renderRequestViews==='function') _renderRequestViews();
             _homeSyncSections();
+            if(window.MobileUi) MobileUi.onHome();   // 🎨 퀵 카드·아코디언·탭 활성
         }
         // 권한에 따라 행이 전부 숨겨진 섹션은 빈 카드만 남으므로 카드째 숨긴다.
         function _homeSyncSections(){
@@ -9760,6 +9915,7 @@
             document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
             const navInv=document.querySelector('.nav-item[data-tab="inventory"]');
             if(navInv) navInv.classList.add('active');
+            if(window.MobileUi) MobileUi.syncActive('inventory');
         }
 
         // ==================================================================
@@ -11879,7 +12035,10 @@
             const el=document.getElementById('tab-'+view);
             if(el){ el.style.display=''; el.classList.add('active'); }
             document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
-            if(view==='feeschedule'){
+            if(window.MobileUi) MobileUi.syncActive(view);   // 🎨 모바일 탭바 활성 (CRM → 상담 · 관리 뷰 → 더 보기 · 그 외 → 홈)
+            if(view==='more'){
+                if(window.MobileUi) MobileUi.renderMore();
+            }else if(view==='feeschedule'){
                 _feeOrigin=opts.from||null;
                 await ensureFeeData();
                 _ensureInvItems().catch(()=>{}); // 소모품(재고) 목록 미리 로드
@@ -13761,6 +13920,7 @@
             const dateSpan=document.getElementById('topHomeNoticeToday');
             if(dateSpan) dateSpan.textContent='('+_todayYmd()+')';
             _renderAttNotice(); // 개인계정 출퇴근 탭 상단 공지도 동기화
+            if(window.MobileUi) MobileUi.renderQuick();   // 🎨 퀵 카드 '오늘 공지 N건' = _todayNotices()
             if(!box) return;
             if(!today.length){
                 box.innerHTML='<div style="padding:.6rem;text-align:center;color:#9ca3af;font-size:.8rem">오늘 공지 없음</div>';
@@ -13939,6 +14099,7 @@
         }
         function _renderRequestViews(){
             _renderRequestHomeInline();
+            if(window.MobileUi) MobileUi.renderQuick();   // 🎨 퀵 카드 '수정요청 N건' = _reqOpenCount() (#topHomeRequestCount 와 같은 값)
             if(document.getElementById('reqList')) renderRequestList();
         }
 
@@ -22845,6 +23006,7 @@
         function _updatePurchaseReqBadge(){
             const n=Math.max(0, _openPurchaseCount()-_dupOpenReqIds().size);  // 중복 숨김분 제외 → 배지와 목록 일치
             document.querySelectorAll('[data-purchase-badge]').forEach(el=>{ el.textContent=n; el.style.display=n>0?'flex':'none'; });
+            if(window.MobileUi) MobileUi.renderQuick();   // 🎨 퀵 카드 '구매 요청함 N건' (같은 계산)
         }
         // 낙관적 반영: 서버 쓰기 성공 후 로컬 캐시를 즉시 갱신 → 화면 바로 반응 (실시간 리스너와 별개 안전장치)
         function _applyReqLocal(id, patch){
@@ -25899,6 +26061,7 @@
                 document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
                 document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));
                 this.classList.add('active');
+                if(window.MobileUi) MobileUi.syncActive(this.dataset.tab);   // 🎨 모바일 탭바 활성
                 const _tc=document.getElementById('tab-'+this.dataset.tab);
                 // 홈(showTopHome/showTop)이 걸어둔 인라인 display:none 을 풀어야 다시 보인다
                 if(_tc){ _tc.style.display=''; _tc.classList.add('active'); }
@@ -25949,6 +26112,8 @@
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261221a"></script>
+    <script src="mobile-nav.js?v=20261221a"></script>
+    <script src="mobile-ui.js?v=20261221a"></script>
     <script src="version-check.js"></script>
 </body>
 </html>

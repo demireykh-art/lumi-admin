@@ -494,3 +494,23 @@
 - 포그라운드 배지: iframe `{type:'lumi-crm:badge', count}`(`CrmTab.lib.parseBadgeMessage` — 고정 출처·우리 iframe·0 이상 숫자만) + `refreshCrmBadge()` = `GET {CRM_ORIGIN}/api/badge`(로그인·focus·visible·CRM 진입; 실패 무시). 적용은 부모 창에서만 `CrmTab.applyBadge`, 저장 `lumi_app_badge_count`. 로그아웃 시 배지만 지움.
 - 알림 클릭 링크 `staff.html?open=crm` → 로그인 후 `_openFromQueryOnce()` 가 CRM 탭을 한 번 열고 쿼리 제거.
 - 서버 쪽(푸시 발송·/api/badge·postMessage)은 lumi-crm 2/2. 테스트: `node --test test/crm`.
+
+## 🎨 통합앱 모바일 UI (2026-12-21 · Slack iOS 벤치마킹)
+
+- **폭 < 768px 에서만** 켜진다(`@media (max-width:767.98px)` + `body.mui-on`). 768px 이상은 예전 헤더(THE CLINIC/LUMI·이름·⚙·LOGOUT) + 꽉 찬 하단 탭바 11개 그대로.
+- 디자인 토큰(주니 팀장 ui-ref-1221): `--sp-1/2/3`=8/16/24px(묶음 안 8 · 묶음 사이 24) · `--tap-min:48px` · `--tap-gap:8px` · `--app-header-h:56px` · `--app-tabbar-h:60px` · `--app-tabbar-gap:10px` · `--fab-size:54px`. 새 모바일 UI 는 이 값만 쓴다.
+- 코드: **`mobile-nav.js`**(`window.MobileNav`, 순수 — `buildMobileTabs`·`activeTabFor`·`quickCards`·`moreSections`·`fabActions`(=`fabItems`)·`activeTabFor`(=`tabForView`)·`reachableLegacyTabs`·접힘 상태 직렬화) +
+  **`mobile-ui.js`**(`window.MobileUi`, 화면 연결). staff.html 은 스타일 한 덩어리(`🎨 모바일 UI` 주석) · 마운트 지점(`#muiQuick`·`#tab-more`/`#muiMoreBody`·`#muiFab`·`#muiAvatarBtn`) · 훅 몇 줄만.
+- 구성: ① 헤더 = 원형 로고(`/icons/icon-192.png`) + "루미의원" · 오른쪽 프로필 알약(⚙ `#btnAdminSettings` 재사용 + 아바타 → 내 계정 시트: 내정보·관리자 설정·더 보기·로그아웃).
+  ② 홈 맨 위 퀵 카드(대기 문의 · 오늘 공지 · 수정요청 · 출퇴근 · 구매 요청함 — 권한 있는 것만, 가로 스크롤). ③ 홈 섹션 6개 아코디언(`data-mui-acc` · `aria-expanded` · `localStorage.lumi_home_collapsed_v1`).
+  ④ + 버튼(빠른 등록 시트: 수정요청·공지·비품요청·구매요청함·시술준비·파인샷). ⑤ `#mainBottomNav` 안 `.mui-tab` 알약 탭바(예전 `.nav-item` 은 모바일에서만 숨김). ⑥ `#tab-more`(`showTop('more')`) 환경설정형 리스트.
+- 탭: 홈 · 상담(CRM 권한 + `CrmTab.origin()`) · 재고(visibleTabs 에 inventory 또는 공용계정) · 근태(개인계정 + attendance) · 더 보기(항상 마지막). 공용계정 = 홈·재고·더 보기(+상담: crmAccess 켠 계정).
+  파인샷 단독(탭 1개) = 탭바 숨김(예전과 같음), 파인샷+내정보 = 파인샷·더 보기. 모바일 개인계정 첫 화면은 홈(`MobileUi.afterLogin`), PC 는 예전 첫 탭.
+- 권한은 새로 만들지 않는다: 더 보기 행은 **홈 행의 실제 노출 여부**(`topHomeChartingBtn`·`topHomeSurveyBtn`·`topHomeChatBtn`·id 없는 행은 onclick 으로) + 기존 전역(`isBizAdmin`·`isAdminHigh`·`canDailySales`·`_isStockAdminUser()`)을 그대로 읽는다.
+  홈에서 늘 숨겨 둔 시술시간·상담·제품 평점은 더 보기에도 안 나온다. 공용계정 더 보기엔 근태·내정보가 없다(displayTabs 결과 기준).
+- 활성 탭: `MobileUi.syncActive(view)`(= 전역 `_syncBottomNavActive`) 한 곳 — showTop·showTopHome(`onHome`)·displayTabs(`setTabs`)·openInventoryFromTop·openFineshotTab·예전 `.nav-item` 클릭이 모두 부른다.
+  매핑 `MobileNav.VIEW_GROUP`(CRM → 상담, 공지·요청·차팅 등 → 홈, 입고·발주·비품 → 재고, 식사·OT·연차 → 근태, 관리 뷰·내정보 → 더 보기). 근태 탭·더 보기의 예전 탭 행은 숨은 `.nav-item` 을 `.click()` 해서 원래 진입 로직을 그대로 탄다.
+- 배지: 상담 탭 배지·퀵 카드 '대기 문의' = `CrmTab.storedBadge()`. `mobile-ui.js` 가 `CrmTab.applyBadge/clearBadge` 를 감싸고(계약 그대로) iframe `lumi-crm:badge` 메시지도 따로 듣는다(crm-tab.js 내부 호출은 감싼 함수를 안 거침).
+  퀵 카드 숫자는 `_reqOpenCount()`·`_todayNotices()`·구매 배지와 같은 계산(`_openPurchaseCount − _dupOpenReqIds`)이고 `_renderRequestViews`·`_renderHomeNoticeInline`·`_updatePurchaseReqBadge`·`renderAttendance` 끝에서 다시 그린다.
+- CRM iframe: 모바일에서 `calc(100dvh - 헤더 - 탭바 - 간격 - safe-area - 24px - 60px(view-head))`(min-height 480px 인라인 유지). + 버튼은 모달·시트·CRM·파인샷·더 보기·채팅 스레드·차팅 편집 화면에서 숨김.
+- 테스트: `node --test test/ui` (`mobile-nav.test.mjs` 계정 유형별 탭·11개 탭 도달·권한 · `staff-mobile-shell.test.mjs` 기존 id·PWA 마커·훅·인라인 스크립트 `node --check`).

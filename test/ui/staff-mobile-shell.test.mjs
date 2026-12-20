@@ -1,0 +1,98 @@
+/**
+ * staff.html 구조 회귀 테스트 — 모바일 UI 리뉴얼(2026-12-21)이 기존 id·탭·PWA 마커를 지웠는지 확인
+ *   실행: node --test test/ui
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const html = readFileSync(join(ROOT, 'staff.html'), 'utf8');
+
+test('예전 하단 탭 11개(data-tab)와 tab-* 화면이 그대로 있다', () => {
+  for (const t of ['attendance', 'meal', 'ot', 'leave', 'incentive', 'inventory', 'receiving', 'order', 'wishlist', 'fineshot', 'info']) {
+    assert.ok(html.includes(`class="nav-item${t === 'attendance' ? ' active' : ''}" data-tab="${t}"`), 'nav ' + t);
+    assert.ok(html.includes(`id="tab-${t}"`), 'tab-' + t);
+  }
+  for (const v of ['tophome', 'crm', 'notice', 'request', 'handover', 'survey', 'charting', 'more', 'staffAdmin', 'erpDashboard', 'stockAlerts', 'dailySales']) {
+    assert.ok(html.includes(`id="tab-${v}"`), 'tab-' + v);
+  }
+});
+
+test('JS 가 직접 만지는 id 와 PWA/배지 마커 유지', () => {
+  for (const id of ['crmPushBtn', 'crmFrame', 'crmEmpty', 'crmTitle', 'topHomeCrmBtn', 'topHomeRequestHeader', 'topHomeNoticeHeader',
+    'topHomeNoticeInline', 'topHomeRequestInline', 'topHomeTodayStatus', 'topHomeRequestCount', 'topHomeNoticeToday', 'mainBottomNav',
+    'btnAdminSettings', 'userName', 'attNoticeSection', 'muiQuick', 'muiMoreBody', 'muiFab', 'muiAvatarBtn']) {
+    assert.ok(html.includes(`id="${id}"`), id);
+  }
+  assert.ok(html.includes('<link rel="manifest" href="/manifest.webmanifest">'));
+  assert.ok(html.includes('apple-mobile-web-app-capable'));
+  assert.ok(html.includes('<meta name="apple-mobile-web-app-status-bar-style" content="default">'));
+  assert.ok(html.includes('<meta name="theme-color" content="#9a8b7a">'));
+  assert.ok(html.includes('viewport-fit=cover'));
+  assert.ok(html.includes('class="logout-btn" onclick="logout()">LOGOUT</button>'), 'PC LOGOUT 버튼 유지');
+});
+
+test("라우터에 showTop('more') 케이스 · 활성 동기화 훅", () => {
+  assert.ok(/if\(view==='more'\)\{\s*if\(window\.MobileUi\) MobileUi\.renderMore\(\);/.test(html));
+  assert.ok(html.includes('MobileUi.setTabs(visibleList)'));
+  assert.ok(html.includes('MobileUi.afterLogin()'));
+  assert.ok(html.includes('MobileUi.onHome()'));
+  assert.ok(html.includes("MobileUi.syncActive('inventory')"));
+  assert.ok(html.includes("MobileUi.syncActive('fineshot')"));
+  assert.ok(html.includes('MobileUi.syncActive(this.dataset.tab)'));
+  assert.ok(html.includes('MobileUi.syncActive(view)'));
+});
+
+test('스크립트 순서: crm-tab.js → mobile-nav.js → mobile-ui.js', () => {
+  const a = html.indexOf('src="crm-tab.js'), b = html.indexOf('src="mobile-nav.js'), c = html.indexOf('src="mobile-ui.js');
+  assert.ok(a > 0 && b > a && c > b);
+});
+
+test('모바일 스타일은 미디어 쿼리 안에 격리 · safe-area 반영', () => {
+  const start = html.indexOf('🎨 모바일 UI (2026-12-21');
+  assert.ok(start > 0);
+  const block = html.slice(start, html.indexOf('</style>', start));
+  assert.ok(block.includes('@media (max-width:767.98px)'));
+  assert.ok(block.includes('env(safe-area-inset-top)'));
+  assert.ok(block.includes('env(safe-area-inset-bottom)'));
+  assert.ok(block.includes('@supports not'));
+  // 중괄호 짝
+  const open = (block.match(/\{/g) || []).length, close = (block.match(/\}/g) || []).length;
+  assert.equal(open, close);
+  // 기본(PC)에서 새 요소 숨김
+  assert.ok(/\.mui-logo-m,\.mui-title-m,\.mui-avatar,\.mui-quick,\.mui-fab,\.mui-tab,[^{]*\{display:none\}/.test(block));
+});
+
+test('홈 아코디언 헤더 6개 (aria-expanded)', () => {
+  for (const k of ['notice', 'request', 'work', 'comm', 'links', 'admin']) {
+    assert.ok(new RegExp(`data-mui-acc="${k}" aria-expanded="true"`).test(html), k);
+  }
+  // _homeSyncSections 가 쓰는 .home-sec-list 구조 유지
+  assert.equal((html.match(/<div class="home-sec-list">/g) || []).length, 4);
+});
+
+test('인라인 <script> 와 새 JS 문법 (node --check)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'staff-js-'));
+  const re = /<script>([\s\S]*?)<\/script>/g;
+  let m, i = 0;
+  while ((m = re.exec(html))) {
+    const f = join(dir, `inline-${i++}.js`);
+    writeFileSync(f, m[1]);
+    execFileSync(process.execPath, ['--check', f]);
+  }
+  assert.ok(i >= 2);
+  for (const f of ['mobile-nav.js', 'mobile-ui.js']) execFileSync(process.execPath, ['--check', join(ROOT, f)]);
+});
+
+test('디자인 토큰 8/16/24 · 48px 터치 · 탭바/헤더 높이', () => {
+  for (const t of ['--sp-1:8px', '--sp-2:16px', '--sp-3:24px', '--tap-min:48px', '--tap-gap:8px', '--app-header-h:56px', '--app-tabbar-h:60px', '--app-tabbar-gap:10px', '--fab-size:54px']) {
+    assert.ok(html.includes(t), t);
+  }
+  // 기존 PC 토큰 값 유지
+  assert.ok(html.includes('--r:14px;--r-sm:8px;--r-pill:999px'));
+});

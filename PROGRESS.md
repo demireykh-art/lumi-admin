@@ -1,3 +1,16 @@
+# PROGRESS — 통합앱 모바일 UI 리뉴얼 · Slack 벤치마킹 (2026-12-21)
+
+main 0215679 기준 · 백업 `backups/mobile-ui-20261221-0721/`·`-0800/`(gitignore). 07:31 타임아웃 시도의 미커밋 작업을 살려 1/2 로 커밋.
+
+- [x] mobile-nav.js(순수) + mobile-ui.js(화면) · staff.html 스타일·마운트·훅
+- [x] 헤더 · 퀵 카드 · 아코디언 홈 · 알약 탭바 · + 버튼 · 더 보기
+- [x] 디자인 토큰(--sp-1/2/3 8·16·24 · --tap-min 48 · --app-header-h/--app-tabbar-h/--fab-size) · 버튼 48px
+- [x] test/ui 23건 · 전체 376 중 369 통과(실패 7 = test/rules/* 에뮬레이터 미실행 기준선)
+- [x] 헤드리스 Chrome 390/430/1280 렌더 확인(로그인 상태는 currentUser 주입으로 흉내)
+- [ ] 원장님 아이폰(홈 화면 PWA) 실기기 확인
+
+---
+
 # PROGRESS — 식사 영수증 OCR 승인번호 오인식 수정 (2026-12-18)
 
 브랜치: `claude/receipt-ocr-fix` (main 44a0475 기준). push·배포 안 함.
