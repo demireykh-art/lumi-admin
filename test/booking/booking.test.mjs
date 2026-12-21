@@ -234,3 +234,14 @@ test('normalizeConfig: 부분 설정 병합 · 입력 불변 · 기본값 불변
   // 문서 없음
   assert.deepEqual(B.normalizeConfig(undefined).hours.care[4], [['09:00', '11:30'], ['14:00', '17:00']]);
 });
+
+test('Firestore 저장 형식: 구간 문자열 · {start,end} 수용, encodeConfigForFirestore 왕복, 배열 중첩 없음', () => {
+  const enc = B.encodeConfigForFirestore(null);
+  assert.deepEqual(enc.hours.yoo[1], ['09:00-11:30', '14:00-17:30']);
+  assert.deepEqual(enc.specialTemplates.saturday, ['09:00-11:30', '14:00-17:30']);
+  const nested = (v) => Array.isArray(v) ? v.some(x => Array.isArray(x) || nested(x)) : (v && typeof v === 'object' ? Object.values(v).some(nested) : false);
+  assert.equal(nested(enc), false);
+  assert.deepEqual(B.normalizeConfig(enc), B.normalizeConfig(null));
+  const r = B.slotsForDay({ config: enc, date: TUE, trackId: 'yoo', rawSched: { hours: ['10:00~11:00', { start: '14:00', end: '14:30' }] } });
+  assert.deepEqual(r.slots.map(s => s.start), ['10:00', '10:30', '11:00', '14:00', '14:30']);
+});

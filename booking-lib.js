@@ -14,6 +14,7 @@
 
    ⚠️ 예약 단일 원천 = appointments. 옛 bookings 컬렉션은 쓰지 않는다.
    ⚠️ 주민번호 저장 금지 · phone 은 숫자만 + phoneMasked 별도.
+   ⚠️ 운영시간 구간은 코드에선 ['09:00','11:30'] 쌍, Firestore 문서에선 '09:00-11:30' 문자열(배열 중첩 불가).
    =========================================================== */
 (function (root, factory) {
   'use strict';
@@ -149,12 +150,36 @@
     });
     return out.sort(function (x, y) { return minutesOf(x) - minutesOf(y); });
   }
+  /**
+   * 구간 하나 → ['HH:MM','HH:MM'] | null.
+   *   ['09:00','11:30'] · '09:00-11:30'(또는 '~') · {start,end} 모두 받는다.
+   *   ⚠️ Firestore 는 배열 안의 배열을 저장하지 못한다 → 저장 문서(settings/bookingConfig·clinicSchedule.hours)는
+   *      문자열 '09:00-11:30' 형식을 쓰고(encodeRanges), 코드 안에서는 쌍 배열로 다룬다.
+   */
+  function rangeOf(r) {
+    var a, b;
+    if (Array.isArray(r)) { a = r[0]; b = r[1]; }
+    else if (typeof r === 'string') { var m = /^\s*(\d{1,2}:\d{2})\s*[-~]\s*(\d{1,2}:\d{2})\s*$/.exec(r); if (!m) return null; a = m[1]; b = m[2]; }
+    else if (isPlainObj(r)) { a = r.start; b = r.end; }
+    else return null;
+    if (!isFinite(minutesOf(a)) || !isFinite(minutesOf(b)) || minutesOf(b) < minutesOf(a)) return null;
+    return [hhmmOf(minutesOf(a)), hhmmOf(minutesOf(b))];
+  }
   function validRanges(v) {
     if (!Array.isArray(v) || !v.length) return null;
-    var ok = v.every(function (r) {
-      return Array.isArray(r) && r.length >= 2 && isFinite(minutesOf(r[0])) && isFinite(minutesOf(r[1])) && minutesOf(r[1]) >= minutesOf(r[0]);
+    var out = v.map(rangeOf);
+    return out.every(Boolean) ? out : null;
+  }
+  /** 쌍 배열 → Firestore 저장용 문자열 배열 ['09:00-11:30', …] */
+  function encodeRanges(v) { return (validRanges(v) || []).map(function (r) { return r[0] + '-' + r[1]; }); }
+  /** 설정 전체를 Firestore 에 쓸 수 있는 형태로(hours·specialTemplates 구간을 문자열로). 입력 불변 */
+  function encodeConfigForFirestore(cfg) {
+    var c = normalizeConfig(cfg), out = clone(c);
+    Object.keys(out.hours).forEach(function (t) {
+      Object.keys(out.hours[t]).forEach(function (d) { out.hours[t][d] = encodeRanges(c.hours[t][d]); });
     });
-    return ok ? v.map(function (r) { return [r[0], r[1]]; }) : null;
+    out.specialTemplates = { weekday: encodeRanges(c.specialTemplates.weekday), saturday: encodeRanges(c.specialTemplates.saturday) };
+    return out;
   }
   /** now: 'YYYY-MM-DD' | Date | ISO 문자열 → { date, min } (로컬 시간) */
   function nowParts(now) {
@@ -430,7 +455,8 @@
     DEFAULT_CONFIG: DEFAULT_CONFIG,
     STATUS_LABELS: STATUS_LABELS, STATUS_ORDER: STATUS_ORDER,
     CHANNEL_LABELS: CHANNEL_LABELS, CHANNEL_BADGES: CHANNEL_BADGES, CHANNELS: CHANNELS, TRACK_IDS: TRACK_IDS,
-    normalizeConfig: normalizeConfig, tracksSorted: tracksSorted, doctorNameForTrack: doctorNameForTrack,
+    normalizeConfig: normalizeConfig, encodeConfigForFirestore: encodeConfigForFirestore, encodeRanges: encodeRanges,
+    tracksSorted: tracksSorted, doctorNameForTrack: doctorNameForTrack,
     ymd: ymd, parseYmd: parseYmd, addDays: addDays, dowOf: dowOf, minutesOf: minutesOf, hhmmOf: hhmmOf,
     fmtDateKo: fmtDateKo, expandRange: expandRange, timeRangeOf: timeRangeOf,
     resolveDayHours: resolveDayHours, slotsForDay: slotsForDay, isSlotAvailable: isSlotAvailable,
