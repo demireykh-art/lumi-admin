@@ -8,7 +8,9 @@ main f3c8816 기준. 단계마다 커밋.
 - [x] ③ consult-chart-lib.js `appointmentId`·`applyAppointmentPrefill`·`appointmentNoteLine`·`inferCategoryLocal` / consult-chart-tab.js `open(opts)` 프리필 · 신규 저장 후 `appointments.visitId`(실패 무시) ·
       loadPatientData 환자 바뀜 가드(라우터 open() 과 open(opts) 가 겹칠 때 예전 환자 결과 버림)
 - [x] ④ 테스트 +7(test/ui 5 · test/consult 2) · 회귀 10묶음 428/428 · 전체 437 중 실패 9 = test/rules(에뮬레이터 없음, 기준선) · node --check 6파일 + 인라인 스크립트 통과
-- 배포 검증: 아래 결과 절
+- [x] ⑤ push a710119·0032ca6 → Vercel: 운영 staff.html·booking-lib.js·booking-board-tab.js·mobile-nav.js·mobile-ui.js·consult-chart-lib/tab.js HTTP 200,
+      HTML 마커 tab-booking·topHomeBookingBtn·booking-board-tab.js?v=20261221a·mobile-nav.js?v=20261221d 확인 · Actions Deploy Firestore & Storage Rules(9e00e5b, 1/3 규칙) success
+- [x] ⑥ 헤드리스 Chrome 390×844·1280×900: 로그인 화면까지 콘솔 오류 0건(경고만: autocomplete·apple-mobile-web-app-capable 기존). 로그인 뒤 예약판·프리필은 실기기 확인 필요
 
 ---
 
