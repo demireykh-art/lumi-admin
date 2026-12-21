@@ -87,3 +87,9 @@ test('배지 숫자 정규화 (저장값·푸시 문자열)', () => {
   assert.equal(lib.normalizeBadgeCount(4.9), 4);
   for (const bad of ['', null, undefined, 'abc', -2, NaN, Infinity]) assert.equal(lib.normalizeBadgeCount(bad), null, String(bad));
 });
+
+test('CrmTab.reset 노출 (로그아웃·계정 전환 시 iframe 세션 초기화)', () => {
+  const mod = require('../../crm-tab.js');
+  assert.equal(typeof mod.reset, 'function');
+  assert.equal(typeof mod.open, 'function');
+});

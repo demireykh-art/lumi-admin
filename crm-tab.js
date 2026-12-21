@@ -169,6 +169,14 @@
   }
   function reload() { var f = $('crmFrame'); if (f && f.getAttribute('src')) f.setAttribute('src', f.getAttribute('src')); }
 
+  /** 로그아웃·계정 진입 시 — 이전 계정 토큰을 물고 있는 iframe 을 비운다.
+   *  다음 open() 때 src 가 달라 새로 로드되고, iframe 이 lumi-crm:need-token 으로 새 토큰을 다시 요청한다. */
+  function reset() {
+    var f = $('crmFrame');
+    if (f) f.setAttribute('src', 'about:blank');
+    currentView = 'inquiries';
+  }
+
   return {
     lib: lib,
     origin: origin,
@@ -179,6 +187,7 @@
     open: open,
     switchView: switchView,
     openWindow: openWindow,
-    reload: reload
+    reload: reload,
+    reset: reset
   };
 });

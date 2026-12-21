@@ -830,6 +830,22 @@
             }
         }
 
+        /* 💬 상담 CRM 몰입(풀블리드) 모드 — body.crm-focus 일 때만 (CRM 탭 활성 중). 다른 탭은 원래 규칙 그대로 */
+        body.crm-focus .header{display:none}
+        body.crm-focus #mainBottomNav{display:none!important}
+        body.crm-focus .mui-fab,body.crm-focus #muiFab{display:none!important}
+        body.crm-focus .content{padding:0!important;padding-bottom:0!important;overflow:hidden;display:flex;flex-direction:column}
+        body.crm-focus #tab-crm.active{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+        body.crm-focus #tab-crm .card{padding:0!important;margin:0!important;border-radius:0;box-shadow:none;border:0;background:var(--bg-card);flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+        body.crm-focus #tab-crm .view-head{margin:0;padding:.25rem .5rem;min-height:34px;flex:0 0 auto;border-bottom:1px solid var(--border);flex-wrap:nowrap;gap:.35rem}
+        body.crm-focus #tab-crm .view-head .view-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        body.crm-focus #tab-crm .view-head .view-btn{flex:0 0 auto}
+        body.crm-focus #crmFrame{flex:1 1 auto;height:auto!important;min-height:0!important;border-radius:0!important;display:block;width:100%}
+        body.crm-focus.mui-on #crmFrame{height:auto!important;min-height:0!important}
+        @media (max-width:767.98px){
+            body.crm-focus #tab-crm .view-head{flex-wrap:wrap}
+            body.crm-focus #tab-crm .view-head .view-btn{min-height:36px}
+        }
     </style>
 </head>
 <body>
@@ -1619,6 +1635,7 @@
                         <button class="view-btn icon" onclick="CrmTab.reload()" title="새로고침">↻</button>
                         <button class="view-btn icon" onclick="CrmTab.openWindow()" title="새 창으로 열기">↗</button>
                         <button class="view-btn" id="crmPushBtn" style="display:none" onclick="enableCrmInquiryPush()" title="이 기기로 새 문의 알림·아이콘 배지 받기">🔔 문의 알림 받기</button>
+                        <button class="view-btn icon crm-home-btn" onclick="showTopHome()" title="홈으로" aria-label="홈으로">⌂</button>
                     </div>
                     <div id="crmEmpty" class="empty" style="display:none">lumi-crm 배포 주소가 아직 설정되지 않았습니다. (crm-tab.js CRM_ORIGIN)</div>
                     <iframe id="crmFrame" title="lumi-crm 상담" style="display:none;width:100%;height:calc(100vh - 130px);min-height:480px;border:0;border-radius:var(--r-sm);background:#fff" referrerpolicy="strict-origin" allow="clipboard-write"></iframe>
@@ -5464,6 +5481,9 @@
             _interactiveLogin=false;  // 로그인 완료 — 플래그 소비
             _setLoginBusy(false);
             _adminReauthNoticed=false;  // 다음 재인증 때 🔒 안내를 다시 1회 보여 줄 수 있게
+            // 💬 계정이 바뀌어도 이전 계정 CRM iframe 이 남지 않게 (다음 CRM 진입 때 새로 로드 → 새 토큰 요청)
+            try{ if(window.CrmTab) CrmTab.reset(); }catch(_){}
+            _crmFocus(false);
             // ⚠️ loginScreen 숨김·appContainer 표시는 아래 첫 화면(탭·홈) 세팅 뒤(_revealApp)로 미룬다 —
             //   첫 페인트가 '재고' 같은 중간 화면이 아니라 바로 홈이 되게.
             document.getElementById('userName').textContent=currentUser.name||currentUser.id;
@@ -5610,6 +5630,7 @@
             // 3) 첫 번째 탭 활성화
             document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
             document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));
+            if(typeof _crmFocus==='function') _crmFocus(false);
             const defaultTab=visibleList[0]||'attendance';
             const defNav=document.querySelector(`.nav-item[data-tab="${defaultTab}"]`);
             const defTab=document.getElementById('tab-'+defaultTab);
@@ -5654,6 +5675,8 @@
             _snsLog=[]; _snsLogLastId=null; _snsLogLastKey=''; _snsLogLastAt=0; _snsView='cal';
             _snsCalSel=null; _snsCalMonth=new Date();
             // 📲 아이콘 배지만 지운다 (fcmTokens 문서는 다른 기기 토큰일 수 있어 삭제하지 않음)
+            try{ if(window.CrmTab){ CrmTab.reset(); } }catch(_){}   // 💬 이전 계정 CRM iframe 세션(토큰) 초기화
+            _crmFocus(false);
             try{ if(window.CrmTab) CrmTab.clearBadge(); else if(navigator.clearAppBadge) navigator.clearAppBadge().catch(()=>{}); localStorage.removeItem('lumi_app_badge_count'); }catch(_){}
             try{await auth.signOut();}catch(_){}
             localStorage.removeItem('lumi_staff_user');
@@ -10001,6 +10024,7 @@
         }
         // 파인샷 탭으로 이동 (홈 대체 진입점)
         function openFineshotTab(){
+            _crmFocus(false);
             document.querySelectorAll('.tab-content').forEach(t=>{
                 t.classList.remove('active');
                 t.style.display='none';
@@ -10014,7 +10038,10 @@
             if(typeof initFineshotTab==='function') initFineshotTab();
         }
         // ===== 최상위 홈 (로고 클릭) =====
+        // 💬 상담 CRM 몰입(풀블리드) 모드 — CRM 탭이 활성일 때만 body.crm-focus (헤더·탭바·카드 여백 숨김)
+        function _crmFocus(on){ try{ document.body.classList.toggle('crm-focus', !!on); }catch(_){} }
         function showTopHome(){
+            _crmFocus(false);
             // 파인샷 전용 계정은 공용 홈 대신 파인샷 화면으로
             if(isFineshotOnlyAccount()){ openFineshotTab(); return; }
             if(typeof fineshotFlush==='function') fineshotFlush();   // 파인샷 입력값 저장 후 이동
@@ -10044,6 +10071,7 @@
             });
         }
         function openInventoryFromTop(){
+            _crmFocus(false);
             document.querySelectorAll('.tab-content').forEach(t=>{
                 t.classList.remove('active');
                 t.style.display='none';
@@ -12169,6 +12197,7 @@
             // 📊 경영 대시보드 — 권한 없는 계정은 탭이 열려도 데이터를 읽지 않고 안내만 그린다(ErpDashTab.init 이 판정 · alert 없음)
             if(view!=='erpDashboard' && window.ErpDashTab) ErpDashTab.closeDetail();
             if(typeof fineshotFlush==='function') fineshotFlush();   // 파인샷 입력값 저장 후 이동
+            _crmFocus(view==='crm');
             document.querySelectorAll('.tab-content').forEach(t=>{
                 t.classList.remove('active');
                 t.style.display='none';
@@ -26208,6 +26237,7 @@
             item.addEventListener('click',function(){
                 document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
                 document.querySelectorAll('.tab-content').forEach(t=>t.classList.remove('active'));
+                _crmFocus(false);
                 this.classList.add('active');
                 if(window.MobileUi) MobileUi.syncActive(this.dataset.tab);   // 🎨 모바일 탭바 활성
                 const _tc=document.getElementById('tab-'+this.dataset.tab);
@@ -26258,7 +26288,7 @@
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
-    <script src="crm-tab.js?v=20261221a"></script>
+    <script src="crm-tab.js?v=20261222a"></script>
     <script src="mobile-nav.js?v=20261221d"></script>
     <script src="mobile-ui.js?v=20261221d"></script>
     <script src="consult-chart-lib.js?v=20261221b"></script>
