@@ -7,7 +7,8 @@ main e8d0be3 기준. 단계마다 커밋.
 - [x] 3. consult-chart-tab.js (window.ConsultChartTab)
 - [x] 4. staff.html 연동 + mobile-nav.js·mobile-ui.js + test/ui
 - [x] 5a. CLAUDE.md 메모 · 헤드리스 Chrome 하네스(가짜 Firestore)로 검색→차트→오더→저장·수납·주의/메모·복사 흐름 확인, 1280/390 렌더 확인
-- [ ] 5b. push → Vercel·규칙 워크플로 확인
+- [x] 5b. push(e4509ef) → Vercel 배포 확인(운영 `staff.html`·`consult-chart-lib.js`·`consult-chart-tab.js`·`mobile-nav.js`·`mobile-ui.js` = origin/main 바이트 동일 · HTTP 200 · 마커 `tab-consultChart`/`topHomeConsultChartBtn`/`consult-chart-tab.js` 존재) · Deploy Firestore & Storage Rules 성공(run 50704852227)
+- [x] 검증(2026-12-21 마무리, 10:03 타임아웃이 결과요약 전에 끊긴 몫): `test/consult` 13/13 · 회귀 9묶음 391/391 · 전체 391/399(실패 8 = `test/rules` 8파일, 에뮬레이터 없음 기준선 7 + 신규 consult 1) · 문법검사 통과
 - [ ] 로그인 뒤 실기기(아이폰) 확인
 
 ---
