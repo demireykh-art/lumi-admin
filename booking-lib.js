@@ -1,0 +1,443 @@
+/* ===========================================================
+   booking-lib.js — 통합앱 「📅 자체 예약판」 순수 로직 (2026-12-21 · Phase 1-A 1/3)
+   -----------------------------------------------------------
+   화면·Firestore 없음 (Node 테스트 대상: test/booking/).
+   화면은 booking-board-tab.js (2/3), 탭 연결은 staff.html (3/3).
+
+   · 설정(DEFAULT_CONFIG · normalizeConfig) — settings/bookingConfig 가 없거나 일부만 있어도 동작
+   · 날짜·시간 헬퍼(ymd·parseYmd·addDays·dowOf·minutesOf·hhmmOf·fmtDateKo·expandRange·timeRangeOf)
+   · 슬롯 계산(resolveDayHours · slotsForDay · isSlotAvailable)
+   · 슬롯 잠금 ID(slotLockId · slotLockIds) — slotLocks/{track}_{YYYYMMDD}_{HHMM}_{n}
+   · 상태(STATUS_* · isBlockingStatus · statusActions · revertTarget · historyEntry)
+   · 예약금(requiresDeposit · depositInfo) · 전화(normalizePhone · maskPhone)
+   · 문서 payload(newAppointment) · 요약(summaryCounts) · 트랙(tracksSorted · doctorNameForTrack) · inferCategory
+
+   ⚠️ 예약 단일 원천 = appointments. 옛 bookings 컬렉션은 쓰지 않는다.
+   ⚠️ 주민번호 저장 금지 · phone 은 숫자만 + phoneMasked 별도.
+   =========================================================== */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;   // Node 테스트
+  if (root) root.BookingLib = api;                                          // 브라우저
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : null), function () {
+  'use strict';
+
+  // ── 상수 ────────────────────────────────────────────────────
+  var STD_HOURS = {
+    1: [['09:00', '11:30'], ['14:00', '17:30']],
+    2: [['09:00', '11:30'], ['14:00', '17:30']],
+    4: [['09:00', '11:30'], ['14:00', '17:00']],
+    5: [['09:00', '11:30'], ['14:00', '17:30']],
+    6: [['09:00', '14:00']]
+  };
+  function cloneHours(h) {
+    var out = {};
+    Object.keys(h || {}).forEach(function (k) {
+      out[k] = (h[k] || []).map(function (r) { return [r[0], r[1]]; });
+    });
+    return out;
+  }
+  function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+
+  var DEFAULT_CONFIG = deepFreeze({
+    slotMin: 30,
+    tracks: [
+      { id: 'yoo',  name: '유경훈',    kind: 'doctor', naverItemId: '4466706', capacity: 1, sort: 1 },
+      { id: 'kim',  name: '김민정',    kind: 'doctor', naverItemId: '7381072', capacity: 1, sort: 2 },
+      { id: 'care', name: '관리·수액', kind: 'care',   naverItemId: '7033917', capacity: 1, sort: 3 }
+    ],
+    hours: { yoo: cloneHours(STD_HOURS), kim: cloneHours(STD_HOURS), care: cloneHours(STD_HOURS) },
+    specialTemplates: {
+      weekday:  [['09:00', '11:30'], ['14:00', '17:00']],
+      saturday: [['09:00', '11:30'], ['14:00', '17:30']]
+    },
+    deposit: { requiredTreatments: ['파인샷', '위너확장구멍', '피지선증식증', '포다이스반'], amount: 110000 },
+    blockingStatuses: ['deposit_waiting', 'confirmed', 'arrived']
+  });
+
+  var STATUS_LABELS = { requested: '예약대기', deposit_waiting: '예약금대기', confirmed: '확정', arrived: '내원', done: '완료', cancelled: '취소', noshow: '노쇼' };
+  var STATUS_ORDER = ['requested', 'deposit_waiting', 'confirmed', 'arrived', 'done', 'cancelled', 'noshow'];
+  var CHANNEL_LABELS = { naver: '네이버', phone070: '070 AI', talktalk: '톡톡', kakao: '카톡', line: 'LINE', desk: '데스크', walkin: '방문' };
+  var CHANNEL_BADGES = { naver: 'N', phone070: 'P', talktalk: 'T', kakao: 'K', line: 'L', desk: 'D', walkin: 'W' };
+  var CHANNELS = Object.keys(CHANNEL_LABELS);
+  var TRACK_IDS = ['yoo', 'kim', 'care'];
+  var WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  var STATUS_ACTIONS = {
+    requested: [{ to: 'confirmed', label: '예약 확정' }, { to: 'deposit_waiting', label: '예약금대기로' }, { to: 'cancelled', label: '취소' }],
+    deposit_waiting: [{ to: 'confirmed', label: '예약 확정' }, { to: 'cancelled', label: '취소' }],
+    confirmed: [{ to: 'arrived', label: '내원' }, { to: 'noshow', label: '노쇼' }, { to: 'cancelled', label: '취소' }],
+    arrived: [{ to: 'done', label: '완료' }],
+    done: [], cancelled: [], noshow: []
+  };
+
+  function deepFreeze(o) {
+    if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+      Object.freeze(o);
+      Object.keys(o).forEach(function (k) { deepFreeze(o[k]); });
+    }
+    return o;
+  }
+
+  // ── 기본 헬퍼 ───────────────────────────────────────────────
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function isPlainObj(v) { return v != null && typeof v === 'object' && !Array.isArray(v); }
+  function normText(s) { return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase(); }
+
+  // ── 날짜·시간 ───────────────────────────────────────────────
+  /** Date → 'YYYY-MM-DD'(로컬 시간). 잘못된 값은 '' */
+  function ymd(d) {
+    d = d instanceof Date ? d : new Date(d);
+    if (isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  /** 'YYYY-MM-DD' → 로컬 자정 Date. 형식 오류 null */
+  function parseYmd(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '').slice(0, 10));
+    if (!m) return null;
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function addDays(dateStr, n) {
+    var d = parseYmd(dateStr);
+    if (!d) return '';
+    d.setDate(d.getDate() + (Number(n) || 0));
+    return ymd(d);
+  }
+  function dowOf(dateStr) { var d = parseYmd(dateStr); return d ? d.getDay() : -1; }
+  function minutesOf(hhmm) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+    if (!m) return NaN;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+  function hhmmOf(min) {
+    min = Math.round(Number(min));
+    if (!isFinite(min) || min < 0) return '';
+    return pad2(Math.floor(min / 60)) + ':' + pad2(min % 60);
+  }
+  /** '2026-12-22' → '2026-12-22(화)' */
+  function fmtDateKo(dateStr) {
+    var s = String(dateStr || '').slice(0, 10);
+    var d = parseYmd(s);
+    return d ? s + '(' + WEEKDAYS[d.getDay()] + ')' : s;
+  }
+  /**
+   * 구간 → 시작 슬롯 목록. 마지막 시각(end)도 시작 슬롯으로 포함(네이버 공개창 실측).
+   *   09:00~11:30 → 6개, 14:00~17:30 → 8개. end 가 경계가 아니면 end 이하까지만.
+   */
+  function expandRange(start, end, slotMin) {
+    slotMin = Number(slotMin) > 0 ? Number(slotMin) : 30;
+    var a = minutesOf(start), b = minutesOf(end);
+    if (!isFinite(a) || !isFinite(b) || b < a) return [];
+    var out = [];
+    for (var t = a; t <= b; t += slotMin) out.push(hhmmOf(t));
+    return out;
+  }
+  function timeRangeOf(start, slotMin) {
+    slotMin = Number(slotMin) > 0 ? Number(slotMin) : 30;
+    var a = minutesOf(start);
+    return isFinite(a) ? hhmmOf(a + slotMin) : '';
+  }
+  /** 구간 배열 여러 개를 펼쳐 정렬·중복 제거 */
+  function expandHours(hours, slotMin) {
+    var seen = {}, out = [];
+    (hours || []).forEach(function (r) {
+      expandRange(r && r[0], r && r[1], slotMin).forEach(function (s) {
+        if (!seen[s]) { seen[s] = true; out.push(s); }
+      });
+    });
+    return out.sort(function (x, y) { return minutesOf(x) - minutesOf(y); });
+  }
+  function validRanges(v) {
+    if (!Array.isArray(v) || !v.length) return null;
+    var ok = v.every(function (r) {
+      return Array.isArray(r) && r.length >= 2 && isFinite(minutesOf(r[0])) && isFinite(minutesOf(r[1])) && minutesOf(r[1]) >= minutesOf(r[0]);
+    });
+    return ok ? v.map(function (r) { return [r[0], r[1]]; }) : null;
+  }
+  /** now: 'YYYY-MM-DD' | Date | ISO 문자열 → { date, min } (로컬 시간) */
+  function nowParts(now) {
+    if (now == null || now === '') return null;
+    if (typeof now === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(now)) return { date: now, min: -1 };
+    var d = now instanceof Date ? now : new Date(now);
+    if (isNaN(d.getTime())) return null;
+    return { date: ymd(d), min: d.getHours() * 60 + d.getMinutes() };
+  }
+  function nowIsoOf(now) {
+    if (now == null || now === '') return new Date().toISOString();
+    if (now instanceof Date) return now.toISOString();
+    return String(now);
+  }
+
+  // ── 설정 ────────────────────────────────────────────────────
+  /** settings/bookingConfig 와 DEFAULT_CONFIG 병합. 입력 불변. */
+  function normalizeConfig(cfg) {
+    cfg = isPlainObj(cfg) ? cfg : {};
+    var base = clone(DEFAULT_CONFIG);
+    var out = { slotMin: Number(cfg.slotMin) > 0 ? Number(cfg.slotMin) : base.slotMin };
+
+    // tracks: id 기준 병합 → sort 정렬
+    var byId = {}, order = [];
+    base.tracks.forEach(function (t) { byId[t.id] = t; order.push(t.id); });
+    (Array.isArray(cfg.tracks) ? cfg.tracks : []).forEach(function (t) {
+      if (!isPlainObj(t) || !t.id) return;
+      var id = String(t.id);
+      if (!byId[id]) { byId[id] = { id: id, name: id, kind: 'care', naverItemId: '', capacity: 1, sort: 99 }; order.push(id); }
+      var m = Object.assign({}, byId[id], clone(t), { id: id });
+      m.capacity = Math.max(1, Math.floor(Number(m.capacity) || 1));
+      m.sort = isFinite(Number(m.sort)) ? Number(m.sort) : 99;
+      byId[id] = m;
+    });
+    out.tracks = order.map(function (id) { return byId[id]; }).sort(function (a, b) { return a.sort - b.sort; });
+
+    // hours: 트랙별 · 요일별 보완(설정에 있는 요일만 덮어쓰기, 빈 배열 [] 은 그 요일 닫힘)
+    out.hours = {};
+    out.tracks.forEach(function (t) {
+      var h = cloneHours(base.hours[t.id] || {});
+      var src = isPlainObj(cfg.hours) && isPlainObj(cfg.hours[t.id]) ? cfg.hours[t.id] : null;
+      if (src) Object.keys(src).forEach(function (dow) {
+        if (Array.isArray(src[dow]) && !src[dow].length) { h[dow] = []; return; }   // 빈 배열 = 그 요일 닫힘(멱등 유지)
+        var r = validRanges(src[dow]);
+        if (r) h[dow] = r;
+      });
+      out.hours[t.id] = h;
+    });
+
+    var st = isPlainObj(cfg.specialTemplates) ? cfg.specialTemplates : {};
+    out.specialTemplates = {
+      weekday: validRanges(st.weekday) || base.specialTemplates.weekday,
+      saturday: validRanges(st.saturday) || base.specialTemplates.saturday
+    };
+
+    var dp = isPlainObj(cfg.deposit) ? cfg.deposit : {};
+    var req = Array.isArray(dp.requiredTreatments) ? dp.requiredTreatments.map(String).filter(Boolean) : null;
+    out.deposit = {
+      requiredTreatments: req && req.length ? req : base.deposit.requiredTreatments,
+      amount: Number(dp.amount) > 0 ? Math.round(Number(dp.amount)) : base.deposit.amount
+    };
+
+    var bs = Array.isArray(cfg.blockingStatuses) ? cfg.blockingStatuses.filter(function (s) { return STATUS_ORDER.indexOf(s) >= 0; }) : null;
+    out.blockingStatuses = bs && bs.length ? bs : base.blockingStatuses;
+    return out;
+  }
+  function cfgOf(config) { return normalizeConfig(config); }   // 멱등 — 정규화된 설정을 다시 넣어도 같다
+  function trackOf(trackId, config) {
+    var c = cfgOf(config);
+    for (var i = 0; i < c.tracks.length; i++) if (c.tracks[i].id === trackId) return c.tracks[i];
+    return null;
+  }
+  function tracksSorted(config) { return cfgOf(config).tracks.slice(); }
+  function doctorNameForTrack(trackId, config) {
+    var t = trackOf(trackId, config);
+    return t && t.kind === 'doctor' ? t.name : '';
+  }
+
+  // ── 슬롯 계산 ───────────────────────────────────────────────
+  /**
+   * 그날 트랙의 운영 구간
+   *   ① sched.type holiday/closed → 닫힘(label)
+   *   ② rawSched.trackOff 에 trackId → 그 트랙만 닫힘(offReason 'trackOff')
+   *   ③ rawSched.hours 가 유효한 구간 배열 → 그 구간(모든 트랙 공통)
+   *   ④ sched.type open/work 인데 요일 기본이 닫힌 날(수·일) 또는 토요일 → specialTemplates
+   *      (토요일 → saturday, 그 외 → weekday)
+   *   ⑤ 요일 기본 config.hours[trackId][dow] · 없으면 닫힘
+   */
+  function resolveDayHours(o) {
+    o = o || {};
+    var c = cfgOf(o.config);
+    var sched = o.sched || null, raw = o.rawSched || null;
+    var label = sched && sched.label ? String(sched.label) : '';
+    var dow = dowOf(o.date);
+    var closed = function (reason) { return { open: false, hours: [], label: label, offReason: reason }; };
+    if (dow < 0) return closed('invalidDate');
+    if (!trackOf(o.trackId, c)) return closed('unknownTrack');
+    if (sched && (sched.type === 'holiday' || sched.type === 'closed')) return closed(sched.type);
+    if (raw && Array.isArray(raw.trackOff) && raw.trackOff.indexOf(o.trackId) >= 0) return closed('trackOff');
+    var custom = raw ? validRanges(raw.hours) : null;
+    if (custom) return { open: true, hours: custom, label: label, offReason: '' };
+    var def = (c.hours[o.trackId] || {})[dow];
+    var hasDef = Array.isArray(def) && def.length > 0;
+    var special = sched && (sched.type === 'open' || sched.type === 'work');
+    if (special && (!hasDef || dow === 6)) {
+      var tpl = dow === 6 ? c.specialTemplates.saturday : c.specialTemplates.weekday;
+      return { open: true, hours: tpl.map(function (r) { return [r[0], r[1]]; }), label: label, offReason: '' };
+    }
+    if (hasDef) return { open: true, hours: def.map(function (r) { return [r[0], r[1]]; }), label: label, offReason: '' };
+    return closed('weekly');
+  }
+
+  function isBlockingStatus(status, config) { return cfgOf(config).blockingStatuses.indexOf(status) >= 0; }
+
+  function sortAppts(list) {
+    return list.slice().sort(function (a, b) {
+      var sa = STATUS_ORDER.indexOf(a.status), sb = STATUS_ORDER.indexOf(b.status);
+      if (sa !== sb) return sa - sb;
+      return String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.id || '').localeCompare(String(b.id || ''));
+    });
+  }
+
+  /** 그날 트랙의 슬롯 목록 + 각 슬롯의 예약·점유 수 */
+  function slotsForDay(o) {
+    o = o || {};
+    var c = cfgOf(o.config);
+    var day = resolveDayHours(Object.assign({}, o, { config: c }));
+    var t = trackOf(o.trackId, c);
+    var cap = t ? t.capacity : 1;
+    var np = nowParts(o.now);
+    var appts = (o.appointments || []).filter(function (a) { return a && a.date === o.date && a.track === o.trackId; });
+    var starts = day.open ? expandHours(day.hours, c.slotMin) : [];
+    var slots = starts.map(function (s) {
+      var here = sortAppts(appts.filter(function (a) { return a.start === s; }));
+      var blocking = here.filter(function (a) { return isBlockingStatus(a.status, c); }).length;
+      var past = false;
+      if (np) {
+        if (o.date < np.date) past = true;
+        else if (o.date === np.date && np.min >= 0) past = minutesOf(s) < np.min;
+      }
+      return { start: s, end: timeRangeOf(s, c.slotMin), past: past, full: blocking >= cap, blockingCount: blocking, appointments: here };
+    });
+    return { open: day.open, hours: day.hours, label: day.label, offReason: day.offReason, slots: slots };
+  }
+
+  /** 신규 등록 가능 여부 → { ok, reason: ''|'closed'|'noSlot'|'past'|'full' } */
+  function isSlotAvailable(o) {
+    o = o || {};
+    var r = slotsForDay(o);
+    if (!r.open) return { ok: false, reason: 'closed' };
+    var s = null;
+    for (var i = 0; i < r.slots.length; i++) if (r.slots[i].start === o.start) { s = r.slots[i]; break; }
+    if (!s) return { ok: false, reason: 'noSlot' };
+    if (s.past) return { ok: false, reason: 'past' };
+    if (s.full) return { ok: false, reason: 'full' };
+    return { ok: true, reason: '' };
+  }
+
+  // ── 슬롯 잠금 ───────────────────────────────────────────────
+  function slotLockId(trackId, date, start, n) {
+    return String(trackId) + '_' + String(date || '').replace(/-/g, '') + '_' + String(start || '').replace(':', '') + '_' + (Number(n) || 1);
+  }
+  function slotLockIds(trackId, date, start, capacity) {
+    var cap = Math.max(1, Math.floor(Number(capacity) || 1)), out = [];
+    for (var n = 1; n <= cap; n++) out.push(slotLockId(trackId, date, start, n));
+    return out;
+  }
+
+  // ── 상태 ────────────────────────────────────────────────────
+  function statusActions(status) {
+    return (STATUS_ACTIONS[status] || []).map(function (a) { return { to: a.to, label: a.label }; });
+  }
+  function revertTarget(history) {
+    if (!Array.isArray(history) || !history.length) return null;
+    var last = history[history.length - 1];
+    return last && last.from ? last.from : null;
+  }
+  function historyEntry(e, ctx) {
+    e = e || {}; ctx = ctx || {};
+    return { at: nowIsoOf(ctx.now), by: ctx.name || '', email: ctx.email || '', from: e.from || '', to: e.to || '', note: e.note || '' };
+  }
+
+  // ── 예약금 ──────────────────────────────────────────────────
+  function requiresDeposit(treatment, config) {
+    var t = normText(treatment);
+    if (!t) return false;
+    return cfgOf(config).deposit.requiredTreatments.some(function (n) { var k = normText(n); return k && t.indexOf(k) >= 0; });
+  }
+  function depositInfo(treatment, config) {
+    var req = requiresDeposit(treatment, config);
+    return { required: req, amount: req ? cfgOf(config).deposit.amount : 0 };
+  }
+
+  // ── 전화 ────────────────────────────────────────────────────
+  function normalizePhone(v) { return String(v == null ? '' : v).replace(/\D/g, ''); }
+  function maskPhone(v) {
+    var d = normalizePhone(v);
+    if (!d) return '';
+    if (d.length === 11) return d.slice(0, 3) + '-****-' + d.slice(7);
+    if (d.length === 10) return d.slice(0, d.startsWith('02') ? 2 : 3) + '-***' + (d.startsWith('02') ? '*' : '') + '-' + d.slice(6);
+    if (d.length <= 4) return '****';
+    return '****-' + d.slice(-4);
+  }
+
+  // ── 상담 차트 분류 추정 ─────────────────────────────────────
+  function inferCategory(treatment, trackId) {
+    var t = normText(treatment);
+    if (/검사/.test(t)) return '검사';
+    if (/수액|항노화|백옥|신데렐라|마늘주사|비타민주사|태반/.test(t)) return '수액';
+    if (/주사|보톡스|보톨|필러|스킨부스터|리쥬란|쥬베룩|엑소좀|윤곽주사/.test(t)) return '주사';
+    if (!t && trackId === 'care') return '수액';
+    return '시술';
+  }
+
+  // ── 문서 payload ────────────────────────────────────────────
+  function newAppointment(input, ctx) {
+    input = input || {}; ctx = ctx || {};
+    var c = cfgOf(input.config || ctx.config);
+    var at = nowIsoOf(ctx.now);
+    var start = input.start || '';
+    var dep = depositInfo(input.treatment, c);
+    var depositRequired = typeof input.depositRequired === 'boolean' ? input.depositRequired : dep.required;
+    var depositAmount = input.depositAmount != null && input.depositAmount !== ''
+      ? Math.max(0, Math.round(Number(input.depositAmount) || 0))
+      : (depositRequired ? c.deposit.amount : 0);
+    var status = STATUS_ORDER.indexOf(input.status) >= 0 ? input.status
+      : (start ? (depositRequired ? 'deposit_waiting' : 'confirmed') : 'requested');
+    var phone = normalizePhone(input.phone);
+    var by = { name: ctx.name || '', email: ctx.email || '' };
+    var sr = isPlainObj(input.sourceRef) ? input.sourceRef : {};
+    return {
+      date: input.date || '',
+      start: start,
+      end: input.end || (start ? timeRangeOf(start, c.slotMin) : ''),
+      track: input.track || '',
+      status: status,
+      name: String(input.name || '').trim(),
+      phone: phone,
+      phoneMasked: maskPhone(phone),
+      chartNo: String(input.chartNo || '').trim(),
+      treatment: String(input.treatment || '').trim(),
+      procId: input.procId || '', procName: input.procName || '',
+      depositRequired: depositRequired,
+      depositAmount: depositAmount,
+      deposit: { matched: false, depositId: '', matchedAt: null, matchedBy: '' },
+      note: String(input.note || ''),
+      channel: CHANNELS.indexOf(input.channel) >= 0 ? input.channel : 'desk',
+      sourceRef: {
+        inquiryId: sr.inquiryId || '', crmThreadId: sr.crmThreadId || '',
+        naverReservationId: sr.naverReservationId || '', depositId: sr.depositId || ''
+      },
+      visitId: '',
+      conflict: false,
+      lockId: input.lockId || '',
+      history: [historyEntry({ from: '', to: status }, { now: at, name: by.name, email: by.email })],
+      createdBy: by, createdAt: at,
+      updatedBy: { name: by.name, email: by.email }, updatedAt: at
+    };
+  }
+
+  function summaryCounts(appointments) {
+    var out = { total: 0 };
+    STATUS_ORDER.forEach(function (s) { out[s] = 0; });
+    (appointments || []).forEach(function (a) {
+      if (!a) return;
+      out.total++;
+      if (out[a.status] != null && a.status !== 'total') out[a.status]++;
+    });
+    return out;
+  }
+
+  return {
+    DEFAULT_CONFIG: DEFAULT_CONFIG,
+    STATUS_LABELS: STATUS_LABELS, STATUS_ORDER: STATUS_ORDER,
+    CHANNEL_LABELS: CHANNEL_LABELS, CHANNEL_BADGES: CHANNEL_BADGES, CHANNELS: CHANNELS, TRACK_IDS: TRACK_IDS,
+    normalizeConfig: normalizeConfig, tracksSorted: tracksSorted, doctorNameForTrack: doctorNameForTrack,
+    ymd: ymd, parseYmd: parseYmd, addDays: addDays, dowOf: dowOf, minutesOf: minutesOf, hhmmOf: hhmmOf,
+    fmtDateKo: fmtDateKo, expandRange: expandRange, timeRangeOf: timeRangeOf,
+    resolveDayHours: resolveDayHours, slotsForDay: slotsForDay, isSlotAvailable: isSlotAvailable,
+    slotLockId: slotLockId, slotLockIds: slotLockIds,
+    isBlockingStatus: isBlockingStatus, statusActions: statusActions, revertTarget: revertTarget, historyEntry: historyEntry,
+    requiresDeposit: requiresDeposit, depositInfo: depositInfo,
+    normalizePhone: normalizePhone, maskPhone: maskPhone, inferCategory: inferCategory,
+    newAppointment: newAppointment, summaryCounts: summaryCounts
+  };
+});
