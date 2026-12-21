@@ -1,3 +1,13 @@
+# PROGRESS — 📅 자체 예약판 Phase 1-A 2/3 · booking-board-tab.js (2026-12-21)
+
+main a2a54da 기준. 단계마다 커밋.
+
+- [x] ① 뼈대·그리드: 스타일(bbStyle)·마운트·설정 읽기·appointments 1일 구독·데스크 그리드·모바일 리스트·요약·예약대기 목록
+- [ ] ② 드로어·새 예약 폼·[예약 잡기]·시간 변경·상태 전이 트랜잭션(slotLocks)·이력
+- [ ] ③ test/booking/booking-board.test.mjs · 회귀 · push · 운영 HTTP 200
+
+---
+
 # PROGRESS — 📅 자체 예약판 Phase 1-A 1/3 (2026-12-21)
 
 main d2963ed 기준. 단계마다 커밋.
