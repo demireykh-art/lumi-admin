@@ -6,7 +6,9 @@ main e8d0be3 기준. 단계마다 커밋.
 - [x] 2. firestore.rules consultClients + test/rules/consult.rules.test.mjs (에뮬레이터·Java 없음 → 미실행)
 - [x] 3. consult-chart-tab.js (window.ConsultChartTab)
 - [x] 4. staff.html 연동 + mobile-nav.js·mobile-ui.js + test/ui
-- [ ] 5. CLAUDE.md 메모 → 검증 → push → 배포 확인
+- [x] 5a. CLAUDE.md 메모 · 헤드리스 Chrome 하네스(가짜 Firestore)로 검색→차트→오더→저장·수납·주의/메모·복사 흐름 확인, 1280/390 렌더 확인
+- [ ] 5b. push → Vercel·규칙 워크플로 확인
+- [ ] 로그인 뒤 실기기(아이폰) 확인
 
 ---
 

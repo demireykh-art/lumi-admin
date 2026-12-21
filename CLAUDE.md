@@ -520,3 +520,15 @@
   문의 배지 경로(`refreshCrmBadge`·`_fcmSilentRefresh`·포그라운드 푸시 `data.badgeCount`·로그인 `storedBadge`)는 모두 `CrmTab.applyBadge` 를 부르고, 그 함수를 감싸 두었으므로 따로 훅이 없다.
   스크립트 캐시 버전 `mobile-nav.js?v=20261221b`·`mobile-ui.js?v=20261221b` — JS 를 고치면 같이 올린다.
 - 테스트: `node --test test/ui` (`mobile-nav.test.mjs` 계정 유형별 탭·11개 탭 도달·권한 · `staff-mobile-shell.test.mjs` 기존 id·PWA 마커·훅·인라인 스크립트 `node --check`).
+
+## 🩺 상담 차트 Phase 1 (`consultChart`, 2026-12-21 · 베가스 병행형)
+
+- 위치: 홈 `업무` → **🩺 상담 차트**(`topHomeConsultChartBtn`, 📋 상담 차팅 행 바로 위, `_chartVisible` 과 같은 대상) → `#tab-consultChart`(`showTop('consultChart')`) · 더 보기 업무 섹션에도 같은 행(`show.consultChart`). 하단 탭바는 '홈' 활성(`VIEW_GROUP.consultChart='home'`).
+- 코드: **`consult-chart-lib.js`**(`window.ConsultChartLib`, 순수 — 오더 검색·금액·베가스 복사·타임라인 필터·consultClients 병합·저장 payload) + **`consult-chart-tab.js`**(`window.ConsultChartTab`, 화면). staff.html 은 홈 행·탭 마운트(`#consultChartBody`)·라우터·스크립트 태그만. 스타일은 `#ccStyle`(cc- 접두사, 모바일은 767.98px 미디어쿼리 안 — 1열 + 세그먼트 오늘 입력/기록/컨텍스트).
+- 화면: 검색(최근 visits 60건 환자별 묶음 · 전체 기록에서 차트번호/이름으로 열기 · + 신규 환자) → 3열(좌 ⚠️ 주의·주소증·공유 메모·🎫 바우처 표시만·사진 수·최근 경과 / 중 Progress Note 카드·월·초진/재진·본문 검색 / 우 오늘 입력).
+- 저장: 같은 visits 문서를 예전 📋 상담 차팅과 같이 쓴다 — 기존 필드 그대로 + 추가 `chiefComplaint, visitType, category, doctorName, consultantName, doctorId, consultantId, payment{subtotal, vat, discount, deposit, amountDue, paid, paidAt, method, status}`.
+  `confirmedOrders[]` 추가 필드 `code, qty, unitPrice, vatIncluded, depositApplied` — **price 는 총액(=unitPrice×qty)**, erp-roi 가 그대로 매출로 읽는다. status 는 `_chartComputeStatus` 5값 그대로, 수납은 `payment.status`(waiting|paid, 수납완료 = 베가스 수납 확인 · method 'vegas' · 자체 결제 없음).
+  저장 전 `_reconcilePrepCards` 필수 · 섹션별 편집 제한은 `_chartingSaveVisit` 과 같다(헤더 추가 필드는 원장·상담 권한이 있을 때만).
+- `consultClients/{chartNo}`(차트번호 없으면 `name:이름`): `{chartNo, name, cautions[{id,text,active,updatedBy,updatedAt}], memos[{id,text,author,role,at,pinned,color}], updatedAt, updatedBy}` — 트랜잭션 read→merge set. 주의 삭제는 `active:false`. 규칙 `signedIn()`.
+- Phase 1 에서 뺀 것: 바우처 차감·세트(consultSets, Phase 2)·현황판(Phase 3)·KCD 사전(진단은 자유 태그, `kcd:''` 자리만)·CRM 예약금 자동매칭. 예전 `tab-consult`/`settings/consultTree` 는 폐기 예정이지만 그대로 둔다.
+- 테스트: `node --test test/consult` · `test/ui`(마커·더 보기 행) · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/consult.rules.test.mjs"`(9케이스).

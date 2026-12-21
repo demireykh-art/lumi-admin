@@ -174,6 +174,7 @@
       +   T + '.cc-in,' + T + '.cc-filter select,' + T + '.cc-filter input{min-height:var(--tap-min);font-size:16px}'
       +   T + '.cc-qty button{width:var(--tap-min);height:var(--tap-min)}'
       +   T + '.cc-unit,' + T + '.cc-pay .ln input{min-height:var(--tap-min);font-size:16px}'
+      +   T + '.cc-unit{width:96px}'
       +   T + '.cc-bar,' + T + '.cc-row,' + T + '.cc-actions,' + T + '.cc-filter{gap:var(--sp-1)}'
       +   T + '.cc-x{min-width:var(--tap-min);min-height:var(--tap-min)}'
       + '}';
