@@ -547,3 +547,16 @@
 - 규칙: `isBookingEditor()` = isLeaveAdmin ∪ crmAccess. appointments 읽기 직원·create/update 편집자·delete 금지 / slotLocks create·delete 편집자·update 금지 /
   bookingSyncLogs·bookingSync 읽기만 / `settings/bookingConfig` 쓰기 isLeaveAdmin.
 - 시드 `scripts/seed-booking-config.mjs`(기본 dry-run, `--service-account=... --apply` 일 때만 쓰기). 테스트 `node --test test/booking` · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/appointments.rules.test.mjs"`(19케이스).
+
+## 📅 자체 예약판 Phase 1-A 2/3·3/3 — 화면 · 통합앱 연결 · 상담 차트 프리필 (2026-12-21)
+
+- 화면 **`booking-board-tab.js`**(`window.BookingBoardTab`, `open()`) — 데스크 3트랙×30분 그리드 · 모바일 리스트 · 드로어 · 새 예약 폼 · 상태 전이(slotLocks 트랜잭션). 순수 로직은 `booking-lib.js`.
+- 진입: 홈 `업무` → **📅 예약판**(`topHomeBookingBtn`, 🩺 상담 차트 행 바로 위) → `#tab-booking`(마운트 `#bookingBoardBody`, `showTop('booking')`).
+  홈 행은 **로그인한 모든 직원**(공용계정 포함)에게 보인다 — 읽기는 `signedIn()`, 등록·수정은 탭 안 권한 + 규칙 `isBookingEditor()`.
+  모바일: `VIEW_GROUP.booking='home'`, 더 보기 업무 섹션 `s.booking`(= `shown('topHomeBookingBtn')`). 하단 탭은 추가하지 않는다.
+- 스크립트 순서: `consult-chart-lib.js` → `consult-chart-tab.js` → **`booking-lib.js` → `booking-board-tab.js`** → `version-check.js`.
+- 상담 차트 연동: 드로어 [상담 차트] → `showTop('consultChart')` 후 **`ConsultChartTab.open({chartNo, name, appointmentId})`**. 인자가 없으면 예전과 같다.
+  새 방문 초안일 때만 예약 문서를 1회 읽어 `ConsultChartLib.applyAppointmentPrefill` — 재진 · 주소증 비움 · 분류(`BookingLib.inferCategory`, 없으면 `inferCategoryLocal`) ·
+  담당의(yoo 유경훈 / kim 김민정 / care 빈칸) · 예약금(입금 매칭된 경우만 depositAmount) · consultNote `[예약] 날짜 시작 트랙 · 시술 · 메모: …`.
+  저장: visits 에 `appointmentId`(있을 때만 — 없는 방문엔 필드 안 생김) + 신규 저장 직후 `appointments/{id}.visitId` update — 규칙에 막혀도(상담 권한만 있는 직원) `console.warn` 만 하고 방문 저장은 성공.
+- 테스트: `node --test test/booking test/consult test/ui`.

@@ -1,3 +1,17 @@
+# PROGRESS — 📅 자체 예약판 Phase 1-A 3/3 · 통합앱 연결 · 상담 차트 프리필 (2026-12-21)
+
+main f3c8816 기준. 단계마다 커밋.
+
+- [x] 선행 확인: booking-lib.js·booking-board-tab.js(window.BookingBoardTab) 있음 · staff.html 에 tab-booking 없음 · 1/3(67895a2·3eb1028·3bf34bb·9e00e5b)·2/3(bb6d14e·95f3f1a) 커밋 확인
+- [x] ① staff.html: 홈 행 `topHomeBookingBtn` · 노출(전 직원) · `#tab-booking`/`#bookingBoardBody` · 라우터 `booking` · 스크립트 태그 (a710119)
+- [x] ② mobile-nav.js(VIEW_GROUP·더 보기 업무 행) · mobile-ui.js(show.booking) · 캐시 버전 mobile-* d / consult-chart-* b
+- [x] ③ consult-chart-lib.js `appointmentId`·`applyAppointmentPrefill`·`appointmentNoteLine`·`inferCategoryLocal` / consult-chart-tab.js `open(opts)` 프리필 · 신규 저장 후 `appointments.visitId`(실패 무시) ·
+      loadPatientData 환자 바뀜 가드(라우터 open() 과 open(opts) 가 겹칠 때 예전 환자 결과 버림)
+- [x] ④ 테스트 +7(test/ui 5 · test/consult 2) · 회귀 10묶음 428/428 · 전체 437 중 실패 9 = test/rules(에뮬레이터 없음, 기준선) · node --check 6파일 + 인라인 스크립트 통과
+- 배포 검증: 아래 결과 절
+
+---
+
 # PROGRESS — 📅 자체 예약판 Phase 1-A 2/3 · booking-board-tab.js (2026-12-21)
 
 main a2a54da 기준. 단계마다 커밋.
