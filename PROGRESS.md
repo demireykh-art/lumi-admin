@@ -14,6 +14,8 @@ main 79822a8 기준. 원장님 지시(12/22 08:06 "멘션기능넣어줘.").
 - 검증: `node --test test/ui test/crm` 72/72(신규 `test/ui/staff-notice-mention.test.mjs` 9건) · test/rules 제외 전체 450/450 · 인라인 스크립트·notice-mention-lib.js `node --check` 통과.
   헤드리스(Chrome 390×844, 목 데이터): 로그인 화면 콘솔 오류 0 · 칩 6개 한 줄 2~3개·높이 36px·문서 폭 390(넘침 없음) · 자동완성 `@김`→2명 → 선택 시 `@김리윤 ` · 수정 모달 12~378px·기존 @이름 칩 선택 · `<img` 이스케이프.
   (Firebase 로그인 포함 실제 흐름은 미실시)
+- 배포 확인(b04a439): staff.html HTTP 200 · 라이브 md5 = main(0d46d3ab…) · 마커(배지 id 2·필터 칩·mentions 저장) 있음 · notice-mention-lib.js?v=20261222a HTTP 200 ·
+  운영 로그인 화면 헤드리스(390×844) 콘솔 오류 0 · window.NoticeLib 로드됨.
 - 남은 것: 수지 — 로그인해서 12/22 캐러셀 검토 공지에 @김민정 · @김리윤 멘션 걸기(실제 칩 표시·저장 확인). 기존 공지 mentions 백필 안 함(본문 @이름으로는 잡힘).
 
 # PROGRESS — 💬 상담 CRM 탭 몰입 모드 · CRM 세션 초기화 (2026-12-22, 상담 CRM 작업창 1/2)
