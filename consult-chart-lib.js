@@ -1,0 +1,423 @@
+/* ===========================================================
+   consult-chart-lib.js — 통합앱 「🩺 상담 차트」 순수 로직 (2026-12-21 · Phase 1)
+   -----------------------------------------------------------
+   화면·Firestore 없음 (Node 테스트 대상: test/consult/).
+   화면은 consult-chart-tab.js (window.ConsultChartTab).
+
+   · 오더 검색(searchProcs) · 오더 생성/수량(orderFromProc·setOrderQty)
+   · 금액 계산(computePayment — 합계·할인·예약금·잔금·부가세 참고값)
+   · 베가스 복사 텍스트(buildVegasCopy)
+   · 타임라인 필터·정렬(filterTimeline·sortVisits·monthsOf) · 환자 목록 묶기(groupPatients)
+   · consultClients 문서 병합(addCaution·deactivateCaution·addMemo·toggleMemoPin·removeMemo·sortMemos)
+   · 저장 payload 조립(buildVisitPayload) · 수납 상태(applyPaymentStatus)
+
+   ⚠️ visits 의 기존 필드 이름·형식은 바꾸지 않는다(추가만).
+      confirmedOrders[].price 는 그 오더의 총액(원) — erp-roi.js orderRevenue 가 그대로 매출로 읽는다.
+   =========================================================== */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;   // Node 테스트
+  if (root) root.ConsultChartLib = api;                                     // 브라우저
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : null), function () {
+  'use strict';
+
+  var CATEGORIES = ['시술', '수액', '주사', '검사', '보험', '상담'];
+  var VISIT_TYPES = { first: '초진', revisit: '재진' };
+  var WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  // ── 기본 헬퍼 ───────────────────────────────────────────────
+  function toInt(v) {
+    var n = Math.round(Number(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')));
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+  function won(n) {
+    n = Math.round(Number(n) || 0);
+    return n.toLocaleString('en-US');
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function norm(s) {
+    return String(s == null ? '' : s).toLowerCase().replace(/[\s()·\-_/\[\],.]+/g, '');
+  }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function ymd(d) {
+    d = d instanceof Date ? d : new Date(d);
+    if (isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function hm(d) {
+    d = d instanceof Date ? d : new Date(d);
+    if (isNaN(d.getTime())) return '';
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  /** 'YYYY-MM-DD' → 'YYYY-MM-DD(요일)'. 형식이 다르면 그대로 */
+  function dateWithDay(s) {
+    s = String(s || '').slice(0, 10);
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return s;
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return s + '(' + WEEKDAYS[d.getDay()] + ')';
+  }
+  /** Firestore 가 받지 않는 undefined 를 재귀로 뺀다 (입력 불변) */
+  function stripUndefined(v) {
+    if (Array.isArray(v)) return v.map(stripUndefined);
+    if (v && typeof v === 'object' && !(v instanceof Date) && Object.getPrototypeOf(v) === Object.prototype) {
+      var out = {};
+      Object.keys(v).forEach(function (k) { if (v[k] !== undefined) out[k] = stripUndefined(v[k]); });
+      return out;
+    }
+    return v;
+  }
+
+  // ── 오더 ──────────────────────────────────────────────────
+  function defaultDisplayName(p) {
+    if (!p) return '';
+    return (p.name && p.treatmentName && p.name !== p.treatmentName) ? (p.treatmentName + ' · ' + p.name) : (p.name || p.treatmentName || '');
+  }
+  /**
+   * _procCache(active!==false) 에서 표시명·분류·시술명·코드·태그를 훑는다 (공백·괄호 무시).
+   * 여러 단어면 모두 포함된 것만. 표시명 앞부분 일치가 위로.
+   */
+  function searchProcs(procs, query, displayName, limit) {
+    displayName = displayName || defaultDisplayName;
+    limit = limit || 30;
+    var words = String(query || '').trim().split(/\s+/).map(norm).filter(Boolean);
+    if (!words.length) return [];
+    var scored = [];
+    (procs || []).forEach(function (p) {
+      if (!p || p.active === false) return;
+      var name = displayName(p);
+      var hay = norm([name, p.category, p.treatmentName, p.code, (p.tags || []).join(' ')].join(' '));
+      for (var i = 0; i < words.length; i++) if (hay.indexOf(words[i]) < 0) return;
+      var n = norm(name);
+      var score = n.indexOf(words[0]) === 0 ? 0 : (n.indexOf(words[0]) > 0 ? 1 : 2);
+      scored.push({ p: p, score: score, name: name });
+    });
+    scored.sort(function (a, b) { return a.score - b.score || a.name.localeCompare(b.name, 'ko'); });
+    return scored.slice(0, limit).map(function (x) { return x.p; });
+  }
+  /** feeSchedule 파생 proc → confirmedOrders 항목 (기존 필드 이름 그대로 + code·qty·unitPrice·vatIncluded·depositApplied) */
+  function orderFromProc(proc, orderId, displayName) {
+    displayName = displayName || defaultDisplayName;
+    var price = Math.round(Number(proc && proc.price) || 0);
+    return {
+      orderId: orderId, procId: (proc && proc.procId) || null, procName: displayName(proc), code: (proc && proc.code) || '',
+      orderType: 'single', qty: 1, unitPrice: price, price: price, vatIncluded: !proc || proc.vatIncluded !== false,
+      voucherRef: '', paymentStatus: 'pending', depositApplied: 0, vegasPaymentRef: '', note: ''
+    };
+  }
+  function orderQty(o) { var q = toInt(o && o.qty); return q >= 1 ? q : 1; }
+  /** 단가: unitPrice 가 있으면 그 값, 없으면(예전 오더) price ÷ qty */
+  function orderUnitPrice(o) {
+    if (!o) return 0;
+    if (o.unitPrice != null && o.unitPrice !== '' && isFinite(Number(o.unitPrice))) return Math.round(Number(o.unitPrice));
+    return Math.round((Number(o.price) || 0) / orderQty(o));
+  }
+  /** 수량 변경 → price = unitPrice × qty (입력 불변) */
+  function setOrderQty(o, qty) {
+    var q = Math.max(1, Math.floor(Number(qty) || 1));
+    var unit = orderUnitPrice(o);
+    var out = Object.assign({}, o, { qty: q, unitPrice: unit, price: unit * q });
+    return out;
+  }
+  function setOrderUnitPrice(o, unitPrice) {
+    var unit = toInt(unitPrice);
+    return Object.assign({}, o, { qty: orderQty(o), unitPrice: unit, price: unit * orderQty(o) });
+  }
+
+  // ── 금액 ──────────────────────────────────────────────────
+  /**
+   * 합계 = 오더 price 합 · 잔금 = max(0, 합계 − 할인 − 예약금).
+   * vat 참고값 = 부가세 포함(과세) 오더마다 (금액 − round(금액/1.1)) 합.
+   */
+  function computePayment(orders, opts) {
+    opts = opts || {};
+    var subtotal = 0, taxable = 0, nonTaxable = 0, vat = 0;
+    (orders || []).forEach(function (o) {
+      if (!o) return;
+      var p = Math.max(0, Math.round(Number(o.price) || 0));
+      subtotal += p;
+      if (o.vatIncluded === false) nonTaxable += p;
+      else { taxable += p; vat += p - Math.round(p / 1.1); }
+    });
+    var discount = toInt(opts.discount);
+    var deposit = toInt(opts.deposit);
+    var amountDue = Math.max(0, subtotal - discount - deposit);
+    return { subtotal: subtotal, taxable: taxable, nonTaxable: nonTaxable, vat: vat, discount: discount, deposit: deposit, amountDue: amountDue };
+  }
+  /**
+   * 저장용 payment 객체. status: 'waiting' | 'paid' | ''(미수납).
+   * paid 는 잔금 전액(베가스 수납 확인) · method 'vegas'. waiting/'' 로 바꾸면 paid 0.
+   */
+  function applyPaymentStatus(prev, calc, status, nowIso) {
+    prev = prev || {};
+    var out = {
+      subtotal: calc.subtotal, vat: calc.vat, discount: calc.discount, deposit: calc.deposit, amountDue: calc.amountDue,
+      paid: 0, paidAt: '', method: '', status: ''
+    };
+    var st = status === undefined ? (prev.status || '') : status;
+    if (st === 'paid') {
+      out.status = 'paid';
+      out.paid = status === 'paid' ? calc.amountDue : (toInt(prev.paid) || calc.amountDue);
+      out.paidAt = status === 'paid' ? (nowIso || '') : (prev.paidAt || nowIso || '');
+      out.method = 'vegas';
+    } else if (st === 'waiting') {
+      out.status = 'waiting';
+    }
+    return out;
+  }
+  /** 타임라인 카드 금액 줄: payment 가 있으면 그 값, 없으면 오더 합계로 계산 */
+  function visitMoney(v) {
+    var orders = (v && v.consultSection && v.consultSection.confirmedOrders) || [];
+    var p = v && v.payment;
+    var calc = computePayment(orders, p ? { discount: p.discount, deposit: p.deposit } : {});
+    var subtotal = p && p.subtotal != null ? toInt(p.subtotal) : calc.subtotal;
+    var discount = calc.discount, deposit = calc.deposit;
+    var amountDue = p && p.amountDue != null ? toInt(p.amountDue) : calc.amountDue;
+    var paid = p && p.status === 'paid' ? toInt(p.paid) : 0;
+    return { subtotal: subtotal, discount: discount, deposit: deposit, amountDue: amountDue, paid: paid,
+      unpaid: Math.max(0, amountDue - paid), status: (p && p.status) || '' };
+  }
+
+  // ── 방문 읽기 헬퍼 ─────────────────────────────────────────
+  function visitNote(v) {
+    var c = (v && v.consultSection) || {}, d = (v && v.doctorSection) || {};
+    return String(c.consultNote || d.progressNote || d.freeNote || '');
+  }
+  function visitDoctor(v) {
+    return String((v && (v.doctorName || v.consultantName || v.createdBy)) || '');
+  }
+  function visitTypeOf(v) {
+    var t = (v && (v.visitType || (v.doctorSection && v.doctorSection.visitType))) || '';
+    return t === 'first' || t === 'revisit' ? t : '';
+  }
+  function visitTags(v) {
+    return ((v && v.doctorSection && v.doctorSection.diagnosis) || []).map(function (x) { return x && x.tag; }).filter(Boolean);
+  }
+  function sortVisits(visits) {
+    return (visits || []).slice().sort(function (a, b) {
+      return String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+  }
+  function monthsOf(visits) {
+    var seen = {};
+    (visits || []).forEach(function (v) { var m = String(v.date || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(m)) seen[m] = 1; });
+    return Object.keys(seen).sort().reverse();
+  }
+  /** filter: {month:'YYYY-MM'|'' , type:'all'|'first'|'revisit', q:''} → date 내림차순 */
+  function filterTimeline(visits, filter) {
+    filter = filter || {};
+    var q = norm(filter.q);
+    return sortVisits((visits || []).filter(function (v) {
+      if (filter.month && String(v.date || '').slice(0, 7) !== filter.month) return false;
+      if (filter.type && filter.type !== 'all' && visitTypeOf(v) !== filter.type) return false;
+      if (q) {
+        var orders = ((v.consultSection && v.consultSection.confirmedOrders) || []).map(function (o) { return o.procName; }).join(' ');
+        var hay = norm([visitNote(v), visitTags(v).join(' '), orders, v.chiefComplaint, visitDoctor(v)].join(' '));
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    }));
+  }
+  /** 최근 방문 목록 → 환자(chartNo|patientName)별 묶음 (최근 방문일 내림차순) + 검색 */
+  function groupPatients(visits, query) {
+    var map = {}, order = [];
+    sortVisits(visits).forEach(function (v) {
+      var key = (v.chartNo || '') + '|' + (v.patientName || '');
+      if (key === '|') return;
+      if (!map[key]) {
+        map[key] = { key: key, chartNo: v.chartNo || '', patientName: v.patientName || '', lastDate: v.date || '', count: 0, lastTags: visitTags(v) };
+        order.push(key);
+      }
+      map[key].count++;
+    });
+    var q = norm(query);
+    return order.map(function (k) { return map[k]; }).filter(function (p) {
+      return !q || norm(p.chartNo).indexOf(q) >= 0 || norm(p.patientName).indexOf(q) >= 0;
+    });
+  }
+
+  // ── 베가스 복사 ────────────────────────────────────────────
+  /**
+   * [YYYY-MM-DD 담당의]
+   * 노트 원문
+   * • 상병: 태그1, 태그2
+   * - 오더명 (금액원, 부가세 포함|비과세)
+   * 합계 … · 할인 … · 예약금 … · 잔금 …
+   */
+  function buildVegasCopy(v) {
+    v = v || {};
+    var lines = [];
+    var who = v.doctorName || v.consultantName || '';
+    var date = String(v.date || '').slice(0, 10);
+    var head = [date, who].filter(Boolean).join(' ');
+    if (head) lines.push('[' + head + ']');
+    var note = visitNote(v).replace(/\s+$/, '');
+    if (note) lines.push(note);
+    var tags = visitTags(v);
+    if (tags.length) lines.push('• 상병: ' + tags.join(', '));
+    var orders = ((v.consultSection && v.consultSection.confirmedOrders) || []).filter(function (o) { return o && (o.procName || o.price); });
+    orders.forEach(function (o) {
+      var q = orderQty(o);
+      lines.push('- ' + (o.procName || '') + (q > 1 ? ' ×' + q : '') + ' (' + won(o.price) + '원, ' + (o.vatIncluded === false ? '비과세' : '부가세 포함') + ')');
+    });
+    if (orders.length || v.payment) {
+      var m = visitMoney(v);
+      lines.push('합계 ' + won(m.subtotal) + ' · 할인 ' + won(m.discount) + ' · 예약금 ' + won(m.deposit) + ' · 잔금 ' + won(m.amountDue));
+    }
+    return lines.join('\n');
+  }
+
+  // ── consultClients (환자 단위: 주의·공유 메모) ───────────────
+  /** 문서 id = chartNo (없으면 'name:'+이름). '/' 는 id 에 못 쓰므로 '_' 로 */
+  function clientDocId(chartNo, name) {
+    var cn = String(chartNo || '').trim();
+    var id = cn ? cn : (String(name || '').trim() ? 'name:' + String(name).trim() : '');
+    return id.replace(/\//g, '_');
+  }
+  function baseClient(doc, chartNo, name) {
+    doc = doc || {};
+    return {
+      chartNo: doc.chartNo || String(chartNo || '').trim(),
+      name: doc.name || String(name || '').trim(),
+      cautions: Array.isArray(doc.cautions) ? doc.cautions.slice() : [],
+      memos: Array.isArray(doc.memos) ? doc.memos.slice() : []
+    };
+  }
+  function activeCautions(doc) {
+    return ((doc && doc.cautions) || []).filter(function (c) { return c && c.active !== false && String(c.text || '').trim(); });
+  }
+  /** 주의 추가 → 새 문서 (같은 문구가 이미 active 면 그대로) */
+  function addCaution(doc, ctx) {
+    var out = baseClient(doc, ctx.chartNo, ctx.name);
+    var text = String(ctx.text || '').trim().slice(0, 300);
+    if (!text) return out;
+    if (activeCautions(out).some(function (c) { return c.text === text; })) return out;
+    out.cautions.push({ id: ctx.id, text: text, active: true, updatedBy: ctx.by || '', updatedAt: ctx.now || '' });
+    out.updatedAt = ctx.now || ''; out.updatedBy = ctx.by || '';
+    return out;
+  }
+  /** 주의 삭제 = active:false (이력 보존) */
+  function deactivateCaution(doc, id, ctx) {
+    ctx = ctx || {};
+    var out = baseClient(doc);
+    out.cautions = out.cautions.map(function (c) {
+      return c && c.id === id ? Object.assign({}, c, { active: false, updatedBy: ctx.by || '', updatedAt: ctx.now || '' }) : c;
+    });
+    out.updatedAt = ctx.now || ''; out.updatedBy = ctx.by || '';
+    return out;
+  }
+  function addMemo(doc, ctx) {
+    var out = baseClient(doc, ctx.chartNo, ctx.name);
+    var text = String(ctx.text || '').trim().slice(0, 1000);
+    if (!text) return out;
+    out.memos.push({ id: ctx.id, text: text, author: ctx.by || '', role: ctx.role || '', at: ctx.now || '', pinned: false, color: ctx.color || '' });
+    out.updatedAt = ctx.now || ''; out.updatedBy = ctx.by || '';
+    return out;
+  }
+  function toggleMemoPin(doc, id, ctx) {
+    ctx = ctx || {};
+    var out = baseClient(doc);
+    out.memos = out.memos.map(function (m) { return m && m.id === id ? Object.assign({}, m, { pinned: !m.pinned }) : m; });
+    out.updatedAt = ctx.now || ''; out.updatedBy = ctx.by || '';
+    return out;
+  }
+  function removeMemo(doc, id, ctx) {
+    ctx = ctx || {};
+    var out = baseClient(doc);
+    out.memos = out.memos.filter(function (m) { return !(m && m.id === id); });
+    out.updatedAt = ctx.now || ''; out.updatedBy = ctx.by || '';
+    return out;
+  }
+  /** 핀 먼저 → 최신순 */
+  function sortMemos(memos) {
+    return (memos || []).filter(Boolean).slice().sort(function (a, b) {
+      if (!!b.pinned !== !!a.pinned) return b.pinned ? 1 : -1;
+      return String(b.at || '').localeCompare(String(a.at || ''));
+    });
+  }
+
+  // ── 저장 payload ───────────────────────────────────────────
+  /**
+   * draft(화면 상태) → visits 문서에 쓸 payload. _chartingSaveVisit 과 같은 섹션별 편집 제한.
+   * opts: {isNew, canDoctor, canConsult, canStaff, status, now, by, paymentStatus(undefined=유지)}
+   *  · 신규: 3섹션 전체 + createdAt/By
+   *  · 기존: 헤더 + 편집 가능한 섹션만, 스탭 섹션 권한이 없으면 'staffSection.prepCards' 만
+   *  · 헤더 추가 필드(chiefComplaint·visitType·category·doctorName·consultantName·doctorId·consultantId·payment)는
+   *    편집 가능한 섹션(원장·상담)이 하나라도 있을 때만
+   */
+  function buildVisitPayload(draft, opts) {
+    var d = draft || {};
+    var now = opts.now, by = opts.by;
+    var orders = ((d.consultSection && d.consultSection.confirmedOrders) || []).map(function (o) {
+      var q = orderQty(o), unit = orderUnitPrice(o);
+      return Object.assign({}, o, { qty: q, unitPrice: unit, price: unit * q, vatIncluded: o.vatIncluded !== false,
+        depositApplied: toInt(o.depositApplied) });
+    });
+    var consultSection = Object.assign({}, d.consultSection || {}, { confirmedOrders: orders, updatedBy: by, updatedAt: now });
+    var doctorSection = Object.assign({}, d.doctorSection || {}, { updatedBy: by, updatedAt: now });
+    if (d.visitType === 'first' || d.visitType === 'revisit') doctorSection.visitType = d.visitType;
+    doctorSection.diagnosis = (doctorSection.diagnosis || []).map(function (x) {
+      return Object.assign({ tag: '', detail: '', kcd: '' }, x);
+    });
+    var staffSection = Object.assign({}, d.staffSection || {}, { updatedBy: by, updatedAt: now });
+    var calc = computePayment(orders, { discount: d.payment && d.payment.discount, deposit: d.payment && d.payment.deposit });
+    var payment = applyPaymentStatus(d.payment, calc, opts.paymentStatus, now);
+    var header = {
+      chiefComplaint: String(d.chiefComplaint || ''), visitType: d.visitType === 'revisit' ? 'revisit' : (d.visitType === 'first' ? 'first' : ''),
+      category: CATEGORIES.indexOf(d.category) >= 0 ? d.category : '',
+      doctorName: String(d.doctorName || ''), consultantName: String(d.consultantName || ''),
+      doctorId: String(d.doctorId || ''), consultantId: String(d.consultantId || ''), payment: payment
+    };
+    var base = { chartNo: String(d.chartNo || '').trim(), patientName: String(d.patientName || '').trim(), date: d.date, status: opts.status, updatedAt: now, updatedBy: by };
+    var p;
+    if (opts.isNew) {
+      p = Object.assign(base, header, { doctorSection: doctorSection, consultSection: consultSection, staffSection: staffSection, createdAt: now, createdBy: by });
+    } else {
+      p = base;
+      if (opts.canDoctor || opts.canConsult) Object.assign(p, header);
+      if (opts.canDoctor) p.doctorSection = doctorSection;
+      if (opts.canConsult) p.consultSection = consultSection;
+      if (opts.canStaff) p.staffSection = staffSection;
+      else p['staffSection.prepCards'] = (d.staffSection && d.staffSection.prepCards) || [];
+    }
+    return stripUndefined(p);
+  }
+  /** 빈 오늘 입력 draft */
+  function newDraft(ctx) {
+    ctx = ctx || {};
+    return {
+      chartNo: String(ctx.chartNo || '').trim(), patientName: String(ctx.patientName || '').trim(), date: ctx.date || '',
+      status: 'draft', visitType: ctx.visitType || 'revisit', category: '시술', chiefComplaint: '',
+      doctorName: ctx.doctorName || '', consultantName: '', doctorId: ctx.doctorId || '', consultantId: '',
+      doctorSection: { visitType: ctx.visitType || 'revisit', diagnosis: [], treatmentPlan: [], todayProcedures: [], progressNote: '', freeNote: '' },
+      consultSection: { consultNote: '', confirmedOrders: [], extraMemo: '' },
+      staffSection: { photos: [], prepCards: [], generalMemo: '' },
+      payment: { discount: 0, deposit: 0, status: '' }
+    };
+  }
+  /** 진단 태그 추가 (중복 무시) → 새 배열 */
+  function addDiagTag(list, tag) {
+    var t = String(tag || '').trim().slice(0, 60);
+    list = (list || []).slice();
+    if (!t || list.some(function (x) { return x && x.tag === t; })) return list;
+    list.push({ tag: t, detail: '', kcd: '' });
+    return list;
+  }
+
+  return {
+    CATEGORIES: CATEGORIES, VISIT_TYPES: VISIT_TYPES,
+    toInt: toInt, won: won, esc: esc, norm: norm, ymd: ymd, hm: hm, dateWithDay: dateWithDay, stripUndefined: stripUndefined,
+    searchProcs: searchProcs, orderFromProc: orderFromProc, orderQty: orderQty, orderUnitPrice: orderUnitPrice,
+    setOrderQty: setOrderQty, setOrderUnitPrice: setOrderUnitPrice,
+    computePayment: computePayment, applyPaymentStatus: applyPaymentStatus, visitMoney: visitMoney,
+    visitNote: visitNote, visitDoctor: visitDoctor, visitTypeOf: visitTypeOf, visitTags: visitTags,
+    sortVisits: sortVisits, monthsOf: monthsOf, filterTimeline: filterTimeline, groupPatients: groupPatients,
+    buildVegasCopy: buildVegasCopy,
+    clientDocId: clientDocId, activeCautions: activeCautions, addCaution: addCaution, deactivateCaution: deactivateCaution,
+    addMemo: addMemo, toggleMemoPin: toggleMemoPin, removeMemo: removeMemo, sortMemos: sortMemos,
+    buildVisitPayload: buildVisitPayload, newDraft: newDraft, addDiagTag: addDiagTag
+  };
+});

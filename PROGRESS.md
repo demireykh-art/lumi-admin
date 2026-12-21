@@ -1,3 +1,15 @@
+# PROGRESS — 🩺 상담 차트 Phase 1 (2026-12-21)
+
+main e8d0be3 기준. 단계마다 커밋.
+
+- [x] 1. consult-chart-lib.js + test/consult (13건)
+- [ ] 2. firestore.rules consultClients + test/rules/consult.rules.test.mjs
+- [ ] 3. consult-chart-tab.js (window.ConsultChartTab)
+- [ ] 4. staff.html 연동 + mobile-nav.js·mobile-ui.js + test/ui
+- [ ] 5. CLAUDE.md 메모 → 검증 → push → 배포 확인
+
+---
+
 # PROGRESS — 통합앱 모바일 UI 리뉴얼 · Slack 벤치마킹 (2026-12-21)
 
 main 0215679 기준 · 백업 `backups/mobile-ui-20261221-0721/`·`-0800/`(gitignore). 07:31 타임아웃 시도의 미커밋 작업을 살려 1/2 로 커밋.
