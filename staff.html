@@ -14036,11 +14036,9 @@
             let note=r.note||'';
             // 원장·실장이 완료로 바꿀 때만 처리 메모를 받는다 (취소하면 체크도 취소)
             if(newDone&&_reqIsAdmin()){
-                const p=_uiPrompt('처리 메모 (선택)', '');
-                // _uiDialog 입력칸은 숫자 키패드(inputmode=decimal)라 글자 입력용으로 바꾼다
-                const ovs=document.body.querySelectorAll(':scope > div[style*="z-index:100000"] input');
-                if(ovs.length) ovs[ovs.length-1].setAttribute('inputmode','text');
-                const v=await p;
+                // 글자 입력칸(inputmode=text). 예전엔 창을 띄운 뒤 style 셀렉터로 바꿨는데
+                // 브라우저가 cssText 를 'z-index: 100000' 으로 정규화해 매칭이 안 돼 숫자 키패드가 떴다(12/21)
+                const v=await _uiPrompt('처리 메모 (선택)', '', 'text');
                 if(v==null){ _renderRequestViews(); return; }
                 note=String(v).trim();
             }
@@ -22441,13 +22439,17 @@
         //  iOS Safari 에서 '이 페이지의 추가 대화상자 차단'을 한 번 누르면 confirm()/prompt() 가
         //  창 없이 바로 false/null 을 돌려줘 저장이 조용히 멈추고(폼 안 닫힘) 단가 보정 버튼이 무반응이 된다.
         //  → 중요한 확인은 브라우저 대화상자 대신 화면 안 창으로.
-        function _uiDialog(msg, withInput, defVal){
+        //  inputMode: 입력칸 키보드 종류. 기본 'decimal'(단가 등 숫자). 글자 입력은 'text'.
+        //  허용 목록 밖의 값은 기본값으로 바꾼다(HTML 에 그대로 넣으므로).
+        const _UI_INPUT_MODES=['decimal','numeric','text','tel','email','url','search','none'];
+        function _uiDialog(msg, withInput, defVal, inputMode='decimal'){
+            const im=_UI_INPUT_MODES.includes(inputMode)?inputMode:'decimal';
             return new Promise(resolve=>{
                 const ov=document.createElement('div');
                 ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:1rem';
                 ov.innerHTML=`<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:1rem;box-shadow:0 10px 30px rgba(0,0,0,.25)">
                     <div data-a="msg" style="white-space:pre-wrap;font-size:.88rem;color:#111827;line-height:1.5;margin-bottom:.75rem"></div>
-                    ${withInput?'<input type="text" inputmode="decimal" style="width:100%;padding:.6rem;border:1px solid #d1d5db;border-radius:8px;font-size:1rem;margin-bottom:.75rem">':''}
+                    ${withInput?`<input type="text" inputmode="${im}" style="width:100%;padding:.6rem;border:1px solid #d1d5db;border-radius:8px;font-size:1rem;margin-bottom:.75rem">`:''}
                     <div style="display:flex;gap:.5rem"><button type="button" data-a="no" style="flex:1;padding:.65rem;border:1px solid #d1d5db;background:#fff;border-radius:8px;font-weight:600">취소</button><button type="button" data-a="ok" style="flex:2;padding:.65rem;border:none;background:#4f46e5;color:#fff;border-radius:8px;font-weight:700">확인</button></div></div>`;
                 ov.querySelector('[data-a="msg"]').textContent=msg;   // ⚠️ 'div>div' 는 바깥 카드(ov 의 자식)를 잡아 버튼까지 지웠다(12/17)
                 const inp=ov.querySelector('input'); if(inp) inp.value=defVal==null?'':String(defVal);
@@ -22459,7 +22461,7 @@
             });
         }
         function _uiConfirm(msg){ return _uiDialog(msg,false); }
-        function _uiPrompt(msg,defVal){ return _uiDialog(msg,true,defVal); }
+        function _uiPrompt(msg,defVal,inputMode='decimal'){ return _uiDialog(msg,true,defVal,inputMode); }
 
         async function fixUnitPrice(id){
             if(!id){ alert('품목을 먼저 선택하세요.'); return; }
