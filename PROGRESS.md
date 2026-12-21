@@ -17,6 +17,9 @@ main f744d49 기준. 원장님 아이폰 Face ID 자동완성 로그인 때 전�
 - [x] 테스트 test/ui/staff-login-transition.test.mjs 7건 · 전체 437+7 중 실패 9 = test/rules(에뮬레이터 없음, 기준선) · 인라인 스크립트 node --check 통과
 - [x] 목(mock) Firebase 헤드리스 Chrome 390×844 실측: 관리자 세션 복원(캐시 없음) → 1RTT 뒤 ID 채움+🔒 → 자동완성·이중 제출 signIn 1회 → 첫 앱 프레임 tophome(재고 프레임 0) ·
       관리자 캐시 → Firestore 조회 0회로 즉시 재인증 화면 · 같은 탭 새로고침/직원 복원 → 바로 홈 · 직원 탭바 홈|상담|재고|근태|더 보기 · 콘솔 오류 0
+- [x] push 81b4fed → Vercel: 운영 staff.html HTTP 200 · md5 = main(0454a79c…) · 마커 data-auth="checking"·세션 확인 중·lumi_last_login·loginBtn 확인 ·
+      mobile-nav.js·mobile-ui.js(?v=20261221d, 변경 없음) HTTP 200 · 헤드리스 Chrome 390px(checking → ready)·1280px(ready) 로그인 화면까지 콘솔 오류 0건
+- 남은 것: 실제 아이폰 Face ID·자동완성 확인(원장님)
 
 ---
 
