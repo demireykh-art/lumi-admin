@@ -1,3 +1,21 @@
+# PROGRESS — 📢 공지 직원 @멘션(태그) (2026-12-22)
+
+main 79822a8 기준. 원장님 지시(12/22 08:06 "멘션기능넣어줘.").
+
+- [x] 순수 로직 **`notice-mention-lib.js`**(`window.NoticeLib`) — 디렉터리(employees 재직자·테스트 제외 + bizAdmins/adminHigh 이메일 → employees 에서 이름 보완) · 토큰화(`@` 앞이 시작/공백/문장부호일 때만, 아는 이름 최장 일치) ·
+      `bodyHtml`(조각마다 `_esc`) · `computeMentions`(본문 기준 재계산·중복 제거) · `isMentionedTo`/`countMyOpenMentions` · 칩 삽입/제거 · 자동완성 질의/후보/치환.
+- [x] staff.html: `notices.mentions[]`(소문자 이메일, 없으면 employees 문서 id) — addNotice·수정 저장 때 본문 기준으로 다시 계산. 기존 필드·문서 그대로(없으면 []).
+      작성란 아래 직원 태그 칩(`#noticeMentionChips`, 선택 = 본문에 @이름 있음) + @ 자동완성(`#noticeMentionAc`, 최대 8명, ↑↓·Enter/Tab·Esc, mousedown preventDefault).
+      editNotice → 화면 안 수정 모달(`#noticeEditModal`: 날짜·본문·칩·자동완성) → update({text,date,mentions,updatedAt}).
+      본문 하이라이트 `_noticeBodyHtml`(미리보기·펼침 모두, 잘린 `@김리…` 는 일반 텍스트) · 홈/출퇴근 탭 헤더 `@내 멘션 N`(`topHomeNoticeMentionBadge`·`attHomeNoticeMentionBadge`, 미완료만) ·
+      목록 `전체 / @내 멘션` 칩(완료 포함, 검색·select 와 AND, 공용계정은 숨김) · logout·showApp 에서 필터 초기화.
+- 내 멘션 = mentions 에 내 이메일(소문자)·id, 또는 본문에 `@내이름`. 공용계정은 항상 아님. `@` 없는 "김민정 원장님" 표기는 멘션 아님.
+- firestore.rules 변경 없음(notices `signedIn()` 그대로). mobile-ui.js 손대지 않음.
+- 검증: `node --test test/ui test/crm` 72/72(신규 `test/ui/staff-notice-mention.test.mjs` 9건) · test/rules 제외 전체 450/450 · 인라인 스크립트·notice-mention-lib.js `node --check` 통과.
+  헤드리스(Chrome 390×844, 목 데이터): 로그인 화면 콘솔 오류 0 · 칩 6개 한 줄 2~3개·높이 36px·문서 폭 390(넘침 없음) · 자동완성 `@김`→2명 → 선택 시 `@김리윤 ` · 수정 모달 12~378px·기존 @이름 칩 선택 · `<img` 이스케이프.
+  (Firebase 로그인 포함 실제 흐름은 미실시)
+- 남은 것: 수지 — 로그인해서 12/22 캐러셀 검토 공지에 @김민정 · @김리윤 멘션 걸기(실제 칩 표시·저장 확인). 기존 공지 mentions 백필 안 함(본문 @이름으로는 잡힘).
+
 # PROGRESS — 💬 상담 CRM 탭 몰입 모드 · CRM 세션 초기화 (2026-12-22, 상담 CRM 작업창 1/2)
 
 main 60cd6a7 기준 → b2d7249 배포. 원장님 요청(12/22 01:13 "상담crm창 작업하는 창이 작아").

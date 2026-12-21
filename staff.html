@@ -846,6 +846,25 @@
             body.crm-focus #tab-crm .view-head{flex-wrap:wrap}
             body.crm-focus #tab-crm .view-head .view-btn{min-height:36px}
         }
+        /* 📢 공지 @멘션 (2026-12-22) */
+        .notice-mention{background:#e0e7ff;color:#3730a3;font-weight:700;border-radius:999px;padding:0 .3em;border:1px solid #c7d2fe;white-space:nowrap;text-decoration:none}
+        .notice-mention.is-done{opacity:.55;text-decoration:line-through}
+        .notice-mention-badge{display:inline-block;margin-left:.25rem;padding:.05rem .45rem;font-size:.7rem;font-weight:800;background:#ede9fe;color:#5b21b6;border:1px solid #ddd6fe;border-radius:999px;vertical-align:middle;white-space:nowrap}
+        .nm-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem;max-height:136px;overflow-y:auto;max-width:100%;box-sizing:border-box}
+        .nm-chip{min-height:36px;padding:.3rem .7rem;font-size:.8rem;font-weight:700;background:#fff;color:#374151;border:1px solid #d1d5db;border-radius:999px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+        .nm-chip small{margin-left:.25rem;font-weight:500;color:#9ca3af;font-size:.68rem}
+        .nm-chip.on{background:#e0e7ff;color:#3730a3;border-color:#a5b4fc}
+        .nm-chip.on small{color:#6366f1}
+        .nm-ac{margin-top:.3rem;display:flex;flex-direction:column;border:1px solid #c7d2fe;border-radius:var(--r-sm,8px);background:#fff;box-shadow:0 4px 14px rgba(55,48,163,.12);overflow:hidden;max-width:100%;box-sizing:border-box}
+        .nm-ac-item{min-height:40px;padding:.4rem .7rem;text-align:left;font-size:.85rem;font-weight:700;color:#1f2937;background:#fff;border:none;border-bottom:1px solid #eef2ff;cursor:pointer}
+        .nm-ac-item:last-child{border-bottom:none}
+        .nm-ac-item small{font-weight:500;color:#9ca3af;font-size:.72rem}
+        .nm-ac-item.on,.nm-ac-item:hover{background:#eef2ff}
+        .nf-chips{display:flex;gap:.35rem;margin-top:.45rem}
+        .nf-chip{min-height:36px;padding:.3rem .85rem;font-size:.8rem;font-weight:700;background:#fff;color:#4b5563;border:1px solid #d1d5db;border-radius:999px;cursor:pointer}
+        .nf-chip.on{background:#ede9fe;color:#5b21b6;border-color:#c4b5fd}
+        .nm-modal{position:fixed;inset:0;z-index:99000;background:rgba(17,24,39,.45);align-items:flex-start;justify-content:center;padding:max(5vh,env(safe-area-inset-top)) .75rem 1rem;box-sizing:border-box;overflow-y:auto}
+        .nm-modal-card{width:100%;max-width:520px;background:#fff;border-radius:14px;padding:1rem;box-sizing:border-box;box-shadow:0 12px 32px rgba(0,0,0,.2)}
     </style>
 </head>
 <body>
@@ -931,7 +950,7 @@
                 <section class="home-sec home-sec-notice" id="attNoticeSection" style="display:none;margin-bottom:.75rem">
                     <button type="button" class="home-notice-head" onclick="showTop('notice')">
                         <span class="home-row-icon">📢</span>
-                        <span class="home-notice-title">공지 <span id="attHomeNoticeToday" class="home-notice-date"></span></span>
+                        <span class="home-notice-title">공지 <span id="attHomeNoticeToday" class="home-notice-date"></span> <span id="attHomeNoticeMentionBadge" class="notice-mention-badge" style="display:none"></span></span>
                         <span class="home-row-arrow">→</span>
                     </button>
                     <div id="attHomeTodayStatus" class="home-notice-status"></div>
@@ -1142,7 +1161,7 @@
                     <button type="button" class="mui-acc-toggle" data-mui-acc="notice" aria-expanded="true" aria-label="공지 접기/펼치기"><span class="mui-acc-caret" aria-hidden="true">⌃</span></button>
                     <button type="button" class="home-notice-head" id="topHomeNoticeHeader" onclick="showTop('notice')">
                         <span class="home-row-icon">📢</span>
-                        <span class="home-notice-title">공지 <span id="topHomeNoticeToday" class="home-notice-date"></span></span>
+                        <span class="home-notice-title">공지 <span id="topHomeNoticeToday" class="home-notice-date"></span> <span id="topHomeNoticeMentionBadge" class="notice-mention-badge" style="display:none"></span></span>
                         <span class="home-row-arrow">→</span>
                     </button>
                     <div id="topHomeTodayStatus" class="home-notice-status"></div>
@@ -1468,9 +1487,13 @@
                             <div id="noticeDayList"></div>
                             <input type="hidden" id="noticeDateInput">
                             <textarea id="noticeTextInput" placeholder="이 날짜에 공지·할일 작성 (여러 줄 입력 시 Shift+Enter)" rows="2"
-                                oninput="this.style.height='auto';this.style.height=(this.scrollHeight)+'px'"
-                                onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();addNotice();}"
+                                oninput="this.style.height='auto';this.style.height=(this.scrollHeight)+'px';_nmOnInput('add')"
+                                onclick="_nmOnInput('add')" onblur="_nmAcClose('add')"
+                                onkeydown="if(_nmAcKey(event,'add'))return;if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();addNotice();}"
                                 style="display:block;width:100%;margin-top:.4rem;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);background:#fff;box-sizing:border-box;resize:vertical;min-height:44px;font-family:inherit;line-height:1.4"></textarea>
+                            <!-- 📢 @멘션: 자동완성 팝오버(입력란 바로 아래) + 직원 태그 칩 -->
+                            <div id="noticeMentionAc" class="nm-ac" role="listbox" style="display:none"></div>
+                            <div id="noticeMentionChips" class="nm-chips" aria-label="직원 태그" style="display:none"></div>
                             <div style="text-align:right;margin-top:.4rem">
                                 <button type="button" onclick="addNotice()" style="display:inline-block;padding:.45rem 1.1rem;font-size:.85rem;font-weight:700;background:#4338ca;color:#fff;border:none;border-radius:var(--r-sm);cursor:pointer">이 날짜에 추가</button>
                             </div>
@@ -1481,6 +1504,10 @@
                 <!-- 전체 공지 목록 -->
                 <div class="card" style="margin-bottom:0">
                     <div class="card-title" style="font-size:.9rem">📋 전체 공지 · 할일</div>
+                    <div id="noticeMentionFilter" class="nf-chips" role="group" aria-label="멘션 필터">
+                        <button type="button" class="nf-chip on" data-nf="all" onclick="setNoticeMentionFilter('all')">전체</button>
+                        <button type="button" class="nf-chip" data-nf="mine" id="noticeFilterMineBtn" onclick="setNoticeMentionFilter('mine')">@내 멘션 <span id="noticeFilterMineCount"></span></button>
+                    </div>
                     <div style="margin-top:.5rem;display:flex;gap:.4rem;flex-wrap:wrap">
                         <input type="text" id="noticeSearch" placeholder="🔍 검색" oninput="renderNoticeList()" style="flex:1;min-width:120px;padding:.4rem .55rem;font-size:.85rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
                         <select id="noticeFilter" onchange="renderNoticeList()" style="padding:.4rem .5rem;font-size:.85rem;border:1px solid #d1d5db;border-radius:var(--r-sm)">
@@ -4083,6 +4110,7 @@
                     ? dsDoc.data().emails.map(x=>String(x).toLowerCase()) : [];
                 const snsList=(snsDoc.exists&&Array.isArray(snsDoc.data().emails))
                     ? snsDoc.data().emails.map(x=>String(x).toLowerCase()) : [];
+                window._noticeAdminEmails=Array.from(new Set(bizList.concat(highList)));   // 📢 @멘션 칩 — 원장님 계정 이름 보완
                 isBizAdmin=!!e && bizList.includes(e);
                 isAdminHigh=!!e && highList.includes(e);
                 canDailySales=!!e && dsList.includes(e);
@@ -5479,6 +5507,7 @@
 
         async function showApp(){
             _interactiveLogin=false;  // 로그인 완료 — 플래그 소비
+            _noticeMentionFilter='all';   // 📢 계정 전환 시 멘션 필터 초기화
             _setLoginBusy(false);
             _adminReauthNoticed=false;  // 다음 재인증 때 🔒 안내를 다시 1회 보여 줄 수 있게
             // 💬 계정이 바뀌어도 이전 계정 CRM iframe 이 남지 않게 (다음 CRM 진입 때 새로 로드 → 새 토큰 요청)
@@ -5644,6 +5673,7 @@
         
         async function logout(){
             clearAutoLogoutTimer();
+            _noticeMentionFilter='all'; _noticeDir=null;   // 📢 멘션 필터·직원 목록 초기화
             if(_noticeUnsub){ try{_noticeUnsub();}catch(_){}
                 _noticeUnsub=null; }
             if(_handoverUnsub){ try{_handoverUnsub();}catch(_){}
@@ -13916,6 +13946,7 @@
         function _loadNotices(){ return _notices; }
         function _initNoticesRealtime(){
             if(_noticeUnsub) return; // 이미 구독 중
+            _noticeDirLoad().catch(()=>{});   // 📢 @멘션 직원 목록 (실패해도 공지는 그대로)
             try{
                 _noticeUnsub=db.collection('notices').onSnapshot(snap=>{
                     _notices=snap.docs.map(d=>({id:d.id, ...d.data()}));
@@ -13951,11 +13982,13 @@
             try{
                 await db.collection('notices').add({
                     date, text, done:false,
+                    mentions:_noticeMentionsFor(text),   // 📢 본문에 남은 @이름 → 소문자 이메일(없으면 employees id)
                     createdAt:new Date().toISOString(),
                     createdBy:currentUser?.name||currentUser?.id||'staff'
                 });
                 // 스냅샷 리스너가 UI 자동 갱신
                 if(textEl){ textEl.value=''; textEl.style.height='auto'; textEl.focus(); }
+                _nmAcClose('add'); _nmRenderChips('add');   // 칩 선택 상태 초기화(본문 기준)
             }catch(e){ alert('공지 저장 실패: '+(e?.message||e)); }
         }
         async function toggleNoticeDone(id){
@@ -13966,14 +13999,60 @@
             try{ await db.collection('notices').doc(id).update({done:newDone, updatedAt:new Date().toISOString()}); }
             catch(e){ alert('상태 변경 실패: '+(e?.message||e)); }
         }
-        async function editNotice(id){
+        // 📢 공지 수정 — 화면 안 모달(날짜·본문·직원 태그 칩). 예전 prompt() 두 번은 멘션을 고칠 수 없었다.
+        let _noticeEditId=null;
+        function _ensureNoticeEditModal(){
+            let m=document.getElementById('noticeEditModal');
+            if(m) return m;
+            m=document.createElement('div');
+            m.id='noticeEditModal';
+            m.className='nm-modal';
+            m.style.display='none';
+            m.innerHTML=`<div class="nm-modal-card" role="dialog" aria-modal="true" aria-labelledby="noticeEditTitle">
+                <div id="noticeEditTitle" style="font-weight:800;font-size:1rem;margin-bottom:.6rem">✏️ 공지 수정</div>
+                <label style="display:block;font-size:.75rem;font-weight:700;color:#4b5563;margin-bottom:.2rem">날짜</label>
+                <input type="date" id="noticeEditDate" style="width:100%;box-sizing:border-box;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);min-height:40px">
+                <label style="display:block;font-size:.75rem;font-weight:700;color:#4b5563;margin:.6rem 0 .2rem">내용</label>
+                <textarea id="noticeEditText" rows="4" oninput="_nmOnInput('edit')" onclick="_nmOnInput('edit')" onblur="_nmAcClose('edit')" onkeydown="_nmAcKey(event,'edit')"
+                    style="display:block;width:100%;box-sizing:border-box;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);font-family:inherit;line-height:1.4;resize:vertical;min-height:88px"></textarea>
+                <div id="noticeEditAc" class="nm-ac" role="listbox" style="display:none"></div>
+                <div id="noticeEditChips" class="nm-chips" aria-label="직원 태그" style="display:none"></div>
+                <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.8rem">
+                    <button type="button" onclick="closeNoticeEdit()" style="min-height:40px;padding:.45rem 1rem;font-size:.85rem;font-weight:700;background:#fff;border:1px solid #d1d5db;color:#374151;border-radius:var(--r-sm);cursor:pointer">취소</button>
+                    <button type="button" id="noticeEditSaveBtn" onclick="saveNoticeEdit()" style="min-height:40px;padding:.45rem 1.1rem;font-size:.85rem;font-weight:700;background:#4338ca;color:#fff;border:none;border-radius:var(--r-sm);cursor:pointer">저장</button>
+                </div>
+            </div>`;
+            m.addEventListener('click',e=>{ if(e.target===m) closeNoticeEdit(); });
+            document.body.appendChild(m);
+            return m;
+        }
+        function editNotice(id){
             const n=_notices.find(x=>x.id===id); if(!n) return;
-            const t=prompt('공지 내용:',n.text); if(t==null) return;
-            const d=prompt('날짜 (YYYY-MM-DD):',n.date); if(d==null) return;
-            const newText=t.trim()||n.text;
-            const newDate=d.trim()||n.date;
-            try{ await db.collection('notices').doc(id).update({text:newText, date:newDate, updatedAt:new Date().toISOString()}); }
-            catch(e){ alert('수정 실패: '+(e?.message||e)); }
+            _noticeEditId=id;
+            const m=_ensureNoticeEditModal();
+            document.getElementById('noticeEditDate').value=n.date||'';
+            document.getElementById('noticeEditText').value=String(n.text||'');
+            m.style.display='flex';
+            _noticeDirLoad().then(()=>_nmRenderChips('edit')).catch(()=>{});
+            _nmRenderChips('edit');   // 본문에 이미 있는 @이름 → 칩 선택 상태
+        }
+        function closeNoticeEdit(){
+            const m=document.getElementById('noticeEditModal'); if(m) m.style.display='none';
+            _nmAcClose('edit'); _noticeEditId=null;
+        }
+        async function saveNoticeEdit(){
+            const id=_noticeEditId;
+            const n=_notices.find(x=>x.id===id); if(!n){ closeNoticeEdit(); return; }
+            const t=(document.getElementById('noticeEditText')?.value||'').trim();
+            const d=(document.getElementById('noticeEditDate')?.value||'').trim();
+            if(!t){ alert('공지 내용을 입력하세요.'); return; }
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){ alert('날짜를 선택하세요.'); return; }
+            const btn=document.getElementById('noticeEditSaveBtn'); if(btn) btn.disabled=true;
+            try{
+                await db.collection('notices').doc(id).update({text:t, date:d, mentions:_noticeMentionsFor(t), updatedAt:new Date().toISOString()});
+                closeNoticeEdit();
+            }catch(e){ alert('수정 실패: '+(e?.message||e)); }
+            finally{ if(btn) btn.disabled=false; }
         }
         async function deleteNotice(id){
             if(!confirm('이 공지를 삭제하시겠습니까?')) return;
@@ -14007,6 +14086,138 @@
                 console.info('[notices] 로컬 캐시 → Firestore 마이그레이션 완료:', arr.length, '건');
             }catch(e){ console.warn('[notices] 마이그레이션 스킵:', e?.message||e); }
         }
+        // ================================================================
+        //  📢 공지 @멘션 (2026-12-22) — 순수 로직은 notice-mention-lib.js(window.NoticeLib)
+        //   · notices.mentions[] = 소문자 이메일(없으면 employees 문서 id). 없거나 배열 아니면 [].
+        //   · 내 멘션 = mentions 에 내 이메일/id, 또는 본문에 '@내이름' (공용계정은 항상 아님)
+        // ================================================================
+        let _noticeDir=null;            // [{key,name,role}] — employees 재직자 + 관리자 이메일
+        let _noticeDirPromise=null;
+        let _noticeMentionFilter='all'; // 'all' | 'mine'
+        const _nmCtx={
+            add:{ta:'noticeTextInput', chips:'noticeMentionChips', ac:'noticeMentionAc', items:[], idx:0, q:null},
+            edit:{ta:'noticeEditText', chips:'noticeEditChips', ac:'noticeEditAc', items:[], idx:0, q:null}
+        };
+        function _noticeDirLoad(force){
+            if(_noticeDir&&!force) return Promise.resolve(_noticeDir);
+            if(_noticeDirPromise&&!force) return _noticeDirPromise;
+            _noticeDirPromise=(async()=>{
+                try{
+                    const snap=await db.collection('employees').get();
+                    const emps=snap.docs.map(d=>({id:d.id, ...d.data()}));
+                    _noticeDir=window.NoticeLib ? NoticeLib.buildDirectory(emps, window._noticeAdminEmails||[]) : [];
+                }catch(e){ console.warn('[notice-mention] 직원 목록 실패 — 칩 숨김:', e?.message||e); _noticeDir=_noticeDir||[]; }
+                _noticeDirPromise=null;
+                try{ _renderAllNoticeViews(); _nmRenderChips('add'); }catch(_){}
+                return _noticeDir;
+            })();
+            return _noticeDirPromise;
+        }
+        function _noticeNames(){ return (window.NoticeLib&&_noticeDir) ? NoticeLib.namesOf(_noticeDir) : []; }
+        function _noticeBodyHtml(text, done){
+            if(!window.NoticeLib) return _esc(text);
+            return NoticeLib.bodyHtml(text, _noticeNames(), _esc, {done:!!done});
+        }
+        function _noticeMentionsFor(text){
+            try{ return window.NoticeLib ? NoticeLib.computeMentions(text, _noticeDir||[]) : []; }catch(_){ return []; }
+        }
+        function _noticeMe(){
+            return { email:String(currentUser?.email||'').toLowerCase(), id:currentUser?.id||'', name:currentUser?.name||'', shared:isSharedAccount() };
+        }
+        function _noticeMentionsMe(n){ return !!(window.NoticeLib && NoticeLib.isMentionedTo(n, _noticeMe())); }
+        function _noticeMyMentionCount(){ return window.NoticeLib ? NoticeLib.countMyOpenMentions(_loadNotices()||[], _noticeMe()) : 0; }
+        function _renderHomeNoticeMentionBadges(){
+            const c=currentUser ? _noticeMyMentionCount() : 0;
+            ['topHomeNoticeMentionBadge','attHomeNoticeMentionBadge'].forEach(id=>{
+                const el=document.getElementById(id); if(!el) return;
+                el.textContent=c>0 ? '@내 멘션 '+c : '';
+                el.style.display=c>0 ? '' : 'none';
+            });
+        }
+        function _renderNoticeMentionFilter(){
+            const box=document.getElementById('noticeMentionFilter'); if(!box) return;
+            const shared=isSharedAccount();
+            if(shared) _noticeMentionFilter='all';
+            const mine=document.getElementById('noticeFilterMineBtn');
+            if(mine) mine.style.display=shared?'none':'';
+            const cnt=document.getElementById('noticeFilterMineCount');
+            if(cnt){ const c=_noticeMyMentionCount(); cnt.textContent=c>0?String(c):''; }
+            box.querySelectorAll('.nf-chip').forEach(b=>b.classList.toggle('on', b.dataset.nf===_noticeMentionFilter));
+        }
+        function setNoticeMentionFilter(v){
+            _noticeMentionFilter=(v==='mine'&&!isSharedAccount())?'mine':'all';
+            renderNoticeList();
+        }
+        // ── 직원 태그 칩 (선택 상태 = 본문에 @이름이 실제로 있는지) ──
+        function _nmRenderChips(ctx){
+            const c=_nmCtx[ctx]; if(!c) return;
+            const box=document.getElementById(c.chips); if(!box) return;
+            const dir=_noticeDir||[];
+            if(!dir.length||!window.NoticeLib){ box.style.display='none'; box.innerHTML=''; if(!_noticeDir) _noticeDirLoad().catch(()=>{}); return; }
+            const ta=document.getElementById(c.ta);
+            const on=NoticeLib.mentionedNames(ta?ta.value:'', NoticeLib.namesOf(dir));
+            box.style.display='';
+            box.innerHTML=dir.map((d,i)=>{
+                const sel=on.includes(d.name);
+                return `<button type="button" class="nm-chip${sel?' on':''}" aria-pressed="${sel?'true':'false'}" onmousedown="event.preventDefault()" onclick="_nmToggleChip('${ctx}',${i})">@${_esc(d.name)}${d.role?`<small>${_esc(d.role)}</small>`:''}</button>`;
+            }).join('');
+        }
+        function _nmToggleChip(ctx, i){
+            const c=_nmCtx[ctx]; const d=(_noticeDir||[])[i]; if(!c||!d) return;
+            const ta=document.getElementById(c.ta); if(!ta) return;
+            const names=NoticeLib.namesOf(_noticeDir);
+            if(NoticeLib.mentionedNames(ta.value, names).includes(d.name)){
+                ta.value=NoticeLib.removeMention(ta.value, d.name, names);
+            }else{
+                const r=NoticeLib.insertMention(ta.value, (document.activeElement===ta?ta.selectionStart:ta.value.length), d.name);
+                ta.value=r.text;
+                try{ ta.focus(); ta.setSelectionRange(r.cursor, r.cursor); }catch(_){}
+            }
+            if(ctx==='add'){ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; }
+            _nmAcClose(ctx); _nmRenderChips(ctx);
+        }
+        // ── @ 자동완성 (입력란 바로 아래 작은 목록 · mousedown preventDefault 로 iOS 키패드 유지) ──
+        function _nmOnInput(ctx){
+            const c=_nmCtx[ctx]; if(!c||!window.NoticeLib) return;
+            const ta=document.getElementById(c.ta); if(!ta) return;
+            _nmRenderChips(ctx);
+            const dir=_noticeDir||[];
+            const aq=NoticeLib.autocompleteQuery(ta.value, ta.selectionStart);
+            if(!aq||!dir.length){ _nmAcClose(ctx); return; }
+            const items=NoticeLib.filterCandidates(dir, aq.query, 8);
+            if(!items.length){ _nmAcClose(ctx); return; }
+            c.items=items; c.q=aq; if(c.idx>=items.length) c.idx=0;
+            _nmAcRender(ctx);
+        }
+        function _nmAcRender(ctx){
+            const c=_nmCtx[ctx]; const box=document.getElementById(c.ac); if(!box) return;
+            box.innerHTML=c.items.map((d,i)=>`<button type="button" role="option" class="nm-ac-item${i===c.idx?' on':''}" onmousedown="event.preventDefault()" onclick="_nmAcPick('${ctx}',${i})">@${_esc(d.name)}${d.role?` <small>${_esc(d.role)}</small>`:''}</button>`).join('');
+            box.style.display='';
+        }
+        function _nmAcClose(ctx){
+            const c=_nmCtx[ctx]; if(!c) return;
+            c.items=[]; c.q=null; c.idx=0;
+            const box=document.getElementById(c.ac); if(box){ box.style.display='none'; box.innerHTML=''; }
+        }
+        function _nmAcPick(ctx, i){
+            const c=_nmCtx[ctx]; const d=c&&c.items[i]; if(!d||!c.q) return;
+            const ta=document.getElementById(c.ta); if(!ta) return;
+            const r=NoticeLib.applyCandidate(ta.value, c.q.start, ta.selectionStart, d.name);
+            ta.value=r.text;
+            try{ ta.focus(); ta.setSelectionRange(r.cursor, r.cursor); }catch(_){}
+            if(ctx==='add'){ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; }
+            _nmAcClose(ctx); _nmRenderChips(ctx);
+        }
+        // 키 처리 — 처리했으면 true (호출부는 Enter 전송을 건너뜀)
+        function _nmAcKey(ev, ctx){
+            const c=_nmCtx[ctx]; if(!c||!c.items.length) return false;
+            if(ev.isComposing) return ev.key==='Enter';   // 한글 조합 중 Enter 는 전송하지 않음(조합만 끝냄)
+            if(ev.key==='ArrowDown'){ ev.preventDefault(); c.idx=(c.idx+1)%c.items.length; _nmAcRender(ctx); return true; }
+            if(ev.key==='ArrowUp'){ ev.preventDefault(); c.idx=(c.idx-1+c.items.length)%c.items.length; _nmAcRender(ctx); return true; }
+            if(ev.key==='Enter'||ev.key==='Tab'){ ev.preventDefault(); _nmAcPick(ctx, c.idx); return true; }
+            if(ev.key==='Escape'){ ev.preventDefault(); _nmAcClose(ctx); return true; }
+            return false;
+        }
         function renderNoticeList(){
             const wrap=document.getElementById('noticeList');
             if(!wrap) return;
@@ -14014,6 +14225,8 @@
             const filter=document.getElementById('noticeFilter')?.value||'all';
             let list=(_loadNotices()||[]).slice();
             if(q) list=list.filter(n=>String(n.text||'').toLowerCase().includes(q));
+            _renderNoticeMentionFilter();
+            if(_noticeMentionFilter==='mine'&&!isSharedAccount()) list=list.filter(n=>_noticeMentionsMe(n));   // 📢 내 멘션(완료 포함) — 검색·select 와 AND
             const today=_todayYmd();
             const wStart=_weekStartYmd(), wEnd=_weekEndYmd();
             if(filter==='today') list=list.filter(n=>n.date===today);
@@ -14083,7 +14296,7 @@
                 <button onclick="event.stopPropagation();deleteNotice('${n.id}')" style="background:none;border:1px solid #ef4444;color:#dc2626;padding:.15rem .45rem;border-radius:var(--r-sm);font-size:.7rem;cursor:pointer">×</button>`;
             return `<div style="display:flex;align-items:flex-start;gap:.5rem;padding:.5rem .6rem;border:1px solid #e5e7eb;border-radius:var(--r-sm);background:${bg};margin-bottom:.3rem">
                 <input type="checkbox" ${done?'checked':''} onclick="event.stopPropagation()" onchange="toggleNoticeDone('${n.id}')" style="margin-top:.15rem;width:18px;height:18px;flex-shrink:0;cursor:pointer">
-                <div onclick="toggleNoticeExpand('${n.id}')" style="flex:1;min-width:0;font-size:.85rem;word-break:break-word;${wrapStyle};line-height:1.4;cursor:pointer;${strike}">${_esc(bodyText)}${caret}${meta}</div>
+                <div onclick="toggleNoticeExpand('${n.id}')" style="flex:1;min-width:0;font-size:.85rem;word-break:break-word;${wrapStyle};line-height:1.4;cursor:pointer;${strike}">${_noticeBodyHtml(bodyText, done)}${caret}${meta}</div>
                 <div style="display:flex;gap:.2rem;flex-shrink:0">${actions}</div>
             </div>`;
         }
@@ -14094,6 +14307,7 @@
             const dateSpan=document.getElementById('topHomeNoticeToday');
             if(dateSpan) dateSpan.textContent='('+_todayYmd()+')';
             _renderAttNotice(); // 개인계정 출퇴근 탭 상단 공지도 동기화
+            _renderHomeNoticeMentionBadges();   // 📢 @내 멘션 N (홈·출퇴근 탭 헤더)
             if(window.MobileUi) MobileUi.renderQuick();   // 🎨 퀵 카드 '오늘 공지 N건' = _todayNotices()
             if(!box) return;
             if(!today.length){
@@ -26286,6 +26500,7 @@
     <script src="erp-roi.js?v=20261220g"></script>
     <script src="erp-dashboard-tab.js?v=20261220g"></script>
     <script src="erp-admin.js?v=20261219a"></script>
+    <script src="notice-mention-lib.js?v=20261222a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261222a"></script>
