@@ -151,6 +151,7 @@ service cloud.firestore {
 
     // ── 상담 차팅 v2 (신규 포함) ──
     match /visits/{id}                        { allow read, write: if signedIn(); }
+    match /consultClients/{id}                { allow read, write: if signedIn(); }   // 🩺 상담 차트 — 환자 단위 주의·공유 메모
     match /visits/{visitId}/followups/{fu}    { allow read, write: if signedIn(); }
     match /procedures/{id}                    { allow read, write: if signedIn(); }
     match /vouchers/{id}                       { allow read, write: if signedIn(); }
