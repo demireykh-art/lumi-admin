@@ -57,6 +57,10 @@ service cloud.firestore {
     function isLeaveAdmin() {
       return signedIn() && (isAdmin() || inSettingsList('adminHigh'));
     }
+    // 📅 예약판 편집 권한 — 관리자(원장·실장) ∪ settings/crmAccess(데스크 공용계정 등)
+    function isBookingEditor() {
+      return isLeaveAdmin() || inSettingsList('crmAccess');
+    }
     // 직원 문서에서 관리자만 바꿀 수 있는 연차 필드
     function leaveKeys() { return ['annualLeave', 'annualLeaveByCycle', 'usedLeave']; }
 
@@ -320,6 +324,26 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create, update, delete: if isLeaveAdmin();
     }
+    // 📅 예약판 (2026-12-21~) — 예약 단일 원천 appointments. 옛 bookings 컬렉션은 쓰지 않음(기본 거부 유지).
+    match /appointments/{id} {
+      allow read: if signedIn();
+      allow create, update: if isBookingEditor();
+      allow delete: if false;            // 상태로만 종료 — 삭제 금지
+    }
+    // 슬롯 잠금 slotLocks/{track}_{YYYYMMDD}_{HHMM}_{n} — 결정적 ID + 트랜잭션으로 동시 예약 차단
+    match /slotLocks/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isBookingEditor();
+      allow update: if false;
+    }
+    match /bookingSyncLogs/{id} {
+      allow read: if signedIn();
+      allow write: if false;             // 크롬 워커(서버 서비스 계정)만 — 규칙 통과 불필요
+    }
+    match /bookingSync/{id} {
+      allow read: if signedIn();
+      allow write: if false;             // Phase 2 동기화 상태(자리만)
+    }
     match /handovers/{id}                       { allow read, write: if signedIn(); }
     match /consultTreeBackups/{id}              { allow read, write: if signedIn(); }
 
@@ -330,7 +354,9 @@ service cloud.firestore {
                      'feeInfo','pageLayout','gallery','clinicHours'];
       // settings/erp(ERP 설정: deductMode·등급표·visibleAlert 등)는 원가 관리자 ∪ adminHigh 만 쓴다.
       //   visibleAlert 로만 알림 권한을 받은 계정은 이 문서를 못 고친다(스스로 권한 목록을 늘리지 못하게).
-      allow write: if signedIn() && (docId != 'erp' || isCostAdmin() || inAdminHigh());
+      // settings/bookingConfig(예약판 트랙·운영시간·예약금 설정)는 관리자(isLeaveAdmin)만 쓴다.
+      allow write: if signedIn() && (docId != 'erp' || isCostAdmin() || inAdminHigh())
+                       && (docId != 'bookingConfig' || isLeaveAdmin());
     }
 
     match /config/{id}                          { allow read, write: if signedIn(); }

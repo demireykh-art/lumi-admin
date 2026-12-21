@@ -1,3 +1,14 @@
+# PROGRESS — 📅 자체 예약판 Phase 1-A 1/3 (2026-12-21)
+
+main d2963ed 기준. 단계마다 커밋.
+
+- [x] 1. booking-lib.js + test/booking (17건 통과, 67895a2)
+- [ ] 2. firestore.rules(appointments·slotLocks·bookingSyncLogs·bookingSync·settings/bookingConfig) + test/rules/appointments.rules.test.mjs
+- [ ] 3. scripts/seed-booking-config.mjs + dry-run
+- [ ] 4. 회귀 테스트 · push · 배포 확인
+
+---
+
 # PROGRESS — 🩺 상담 차트 Phase 1 (2026-12-21)
 
 main e8d0be3 기준. 단계마다 커밋.
