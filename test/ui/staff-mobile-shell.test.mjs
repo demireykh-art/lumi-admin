@@ -101,9 +101,32 @@ test('2/2: 오늘 진료일정 칩 갱신 때 퀵 카드도 다시 그림 · 새
   const i = html.indexOf('function _renderHomeTodayStatus(){');
   assert.ok(i > 0);
   assert.ok(html.slice(i, i + 400).includes('MobileUi.renderQuick()'));
-  assert.ok(html.includes('mobile-nav.js?v=20261221b') && html.includes('mobile-ui.js?v=20261221b'));
+  assert.ok(html.includes('mobile-nav.js?v=20261221c') && html.includes('mobile-ui.js?v=20261221c'));
   const ui = readFileSync(join(ROOT, 'mobile-ui.js'), 'utf8');
   assert.ok(ui.includes("runAction(r.action, 'more')"), '더 보기 행 → origin more');
   assert.ok(ui.includes('window._renderHomeBadges = refreshBadges'));
   assert.ok(!/setAppBadge\(|localStorage\.setItem\('lumi_app_badge_count'/.test(ui), '배지 저장·setAppBadge 는 건드리지 않음');
+});
+
+test('🩺 상담 차트 마커: 홈 행 · 탭 · 마운트 · 라우터 · 스크립트 순서', () => {
+  assert.ok(html.includes('id="topHomeConsultChartBtn"'));
+  assert.ok(html.includes(`onclick="showTop('consultChart')"`));
+  assert.ok(html.includes('id="tab-consultChart"') && html.includes('id="consultChartBody"'));
+  assert.ok(/view==='consultChart'\)\{\s*if\(window\.ConsultChartTab\) ConsultChartTab\.open\(\);/.test(html));
+  assert.ok(html.includes("consultChartBtn.style.display=_chartVisible?'flex':'none'"));
+  const order = ['crm-tab.js', 'mobile-nav.js', 'mobile-ui.js', 'consult-chart-lib.js', 'consult-chart-tab.js', 'version-check.js'].map(f => html.indexOf('<script src="' + f));
+  order.forEach((i, k) => assert.ok(i > 0, 'script ' + k));
+  for (let k = 1; k < order.length; k++) assert.ok(order[k] > order[k - 1], 'order ' + k);
+  // 홈 행은 상담 차팅 행 바로 위
+  assert.ok(html.indexOf('id="topHomeConsultChartBtn"') < html.indexOf('id="topHomeChartingBtn"'));
+  const ui = readFileSync(join(ROOT, 'mobile-ui.js'), 'utf8');
+  assert.ok(ui.includes("consultChart: shown('topHomeConsultChartBtn')"));
+});
+
+test('🩺 상담 차트 스크립트 문법 · 스타일 격리(cc- 접두사, 모바일 규칙은 767.98px 미디어쿼리 안)', () => {
+  for (const f of ['consult-chart-lib.js', 'consult-chart-tab.js']) execFileSync(process.execPath, ['--check', join(ROOT, f)]);
+  const tab = readFileSync(join(ROOT, 'consult-chart-tab.js'), 'utf8');
+  assert.ok(tab.includes("st.id = 'ccStyle'"));
+  assert.ok(tab.includes("'@media (max-width:767.98px){'"));
+  assert.ok(!/mainBottomNav|muiQuick|muiMoreBody|muiFab|muiSheet/.test(tab), '모바일 UI 구조를 건드리지 않음');
 });

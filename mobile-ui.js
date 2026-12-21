@@ -229,6 +229,7 @@
         handover: rowShown("showTop('handover')"),
         survey: shown('topHomeSurveyBtn'),
         charting: shown('topHomeChartingBtn'),
+        consultChart: shown('topHomeConsultChartBtn'),
         consult: rowShown("showTop('consult')"),
         proctime: rowShown("showTop('proctime')"),
         rating: rowShown("showTop('rating')"),

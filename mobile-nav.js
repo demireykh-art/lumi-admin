@@ -52,7 +52,7 @@
   // 화면(view / data-tab) → 탭바 그룹
   var VIEW_GROUP = {
     tophome: 'home', notice: 'home', request: 'home', handover: 'home', survey: 'home',
-    charting: 'home', chartingEdit: 'home', chartingTimeline: 'home', consult: 'home',
+    charting: 'home', chartingEdit: 'home', chartingTimeline: 'home', consult: 'home', consultChart: 'home',
     proctime: 'home', rating: 'home', chat: 'home', chatThread: 'home', chatSettings: 'home',
     feeschedule: 'home',
     crm: 'crm',
@@ -146,6 +146,7 @@
       s.request !== false ? { key: 'request', icon: '💡', title: '수정요청사항', sub: rq ? '미완료 ' + rq + '건' : '미완료 없음', action: { view: 'request' } } : null,
       s.handover ? { key: 'handover', icon: '📚', title: '직원 교육 · 인계', sub: '부서별 교육자료 · 인수인계 메모', action: { view: 'handover' } } : null,
       s.survey ? { key: 'survey', icon: '📝', title: '만족도 설문', sub: 'QR 익명 응답 · 이름·차트번호 매칭', action: { view: 'survey' } } : null,
+      s.consultChart ? { key: 'consultChart', icon: '🩺', title: '상담 차트', sub: '3열 차트 · 오더 · 금액 · 베가스 복사', action: { view: 'consultChart' } } : null,
       s.charting ? { key: 'charting', icon: '📋', title: '상담 차팅', sub: '진단·플랜·오더·경과 기록', action: { view: 'charting' } } : null,
       s.consult ? { key: 'consult', icon: '🩺', title: '상담', sub: '고민 → 시술 → 오더', action: { view: 'consult' } } : null,
       s.crm && !inTabbar('crm') ? { key: 'crm', icon: '💬', title: '상담 CRM', sub: '070 AI 접수 · 통합 수신함', action: { view: 'crm' } } : null,

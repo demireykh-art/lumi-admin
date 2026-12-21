@@ -233,3 +233,18 @@ test('2/2: 6유형 누락 체크 — 예전에 닿던 탭은 전부 탭바 + 더
   // 파인샷 단독: 탭바 없음 — 예전처럼 파인샷 화면 하나만
   assert.deepEqual(N.buildMobileTabs({ tabs: ['fineshot'], isFineshotSolo: true }), []);
 });
+
+test('🩺 상담 차트: consultChart 화면은 탭바 홈 활성 유지', () => {
+  assert.equal(N.activeTabFor('consultChart', ['home', 'more']), 'home');
+  assert.equal(N.VIEW_GROUP.consultChart, 'home');
+});
+
+test('🩺 상담 차트: 더 보기 업무 섹션 행은 show.consultChart 일 때만', () => {
+  const mobileTabs = ['home', 'more'];
+  const on = N.moreSections({ tabs: PERSONAL, mobileTabs, show: { consultChart: true } });
+  const row = on.find(s => s.key === 'work').rows.find(r => r.key === 'consultChart');
+  assert.ok(row);
+  assert.equal(row.action.view, 'consultChart');
+  const off = N.moreSections({ tabs: PERSONAL, mobileTabs, show: { consultChart: false } });
+  assert.ok(!off.find(s => s.key === 'work').rows.some(r => r.key === 'consultChart'));
+});
