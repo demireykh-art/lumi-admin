@@ -69,6 +69,7 @@
     noteDraft: {},
     showPhone: {},
     nextCache: {},
+    formAppts: {},
     busy: false
   };
   S.form = blankForm();
@@ -224,7 +225,23 @@
       + R + '.bb-mcard{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid var(--border);border-left:4px solid var(--c,#9ca3af);border-radius:10px;background:#fff;padding:.5rem .6rem;min-height:var(--tap-min,48px);font-family:inherit;color:var(--text);cursor:pointer}'
       + R + '.bb-mcard.off{opacity:.55}' + R + '.bb-mcard.off .nm{text-decoration:line-through}'
       + R + '.bb-mplus{min-height:var(--tap-min,48px);border:1px dashed #d1d5db;border-radius:10px;background:transparent;color:#6b7280;font-family:inherit;font-size:.8rem;cursor:pointer;text-align:left;padding:0 .7rem}'
-      // 오버레이(드로어·폼) — @@PART2-STYLE@@
+      // 오버레이(드로어·폼)
+      + R + '.bb-back{position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:9000}'
+      + R + '.bb-panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);background:#fff;z-index:9001;box-shadow:-8px 0 24px rgba(0,0,0,.15);overflow-y:auto;padding:var(--sp-2,16px);box-sizing:border-box}'
+      + R + '.bb-ph{display:flex;align-items:center;gap:8px;margin-bottom:var(--sp-1,8px);font-size:.95rem}'
+      + R + '.bb-kv{display:flex;gap:8px;padding:.3rem 0;border-top:1px solid #f1f5f9;font-size:.82rem}'
+      + R + '.bb-kv>span{flex:0 0 5em;color:var(--text-secondary,#6b7280)}'
+      + R + '.bb-kv>div{flex:1;min-width:0;word-break:break-all}'
+      + R + '.bb-acts{display:flex;flex-wrap:wrap;gap:8px;margin:var(--sp-2,16px) 0 0}'
+      + R + '.bb-sec{margin-top:var(--sp-3,24px)}'
+      + R + '.bb-hist{font-size:.74rem;color:#4b5563;padding:.25rem 0;border-top:1px solid #f1f5f9}'
+      + R + '.bb-lbl{display:block;font-size:.72rem;color:var(--text-secondary,#6b7280);margin:6px 0 3px}'
+      + R + '.bb-g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}'
+      + R + '.bb-g2 .bb-in{width:100%}'
+      + R + '.bb-check{display:flex;align-items:center;gap:6px;font-size:.8rem;margin:8px 0;cursor:pointer}'
+      + R + '.bb-slots{margin:6px 0 4px}'
+      + R + '.bb-slot{min-height:36px;min-width:4.2em;border:1px solid var(--border);border-radius:8px;background:#fff;font-family:inherit;font-size:.8rem;cursor:pointer;color:var(--text);font-variant-numeric:tabular-nums}'
+      + R + '.bb-slot.on{background:var(--bb-confirmed);border-color:var(--bb-confirmed);color:#fff}'
       + '@media (max-width:767.98px){'
       +   R + '.bb-desk{display:none}'
       +   R + '.bb-mobile{display:block}'
@@ -234,6 +251,12 @@
       +   R + '.bb-seg{display:flex;gap:var(--tap-gap,8px);width:100%}'
       +   R + '.bb-bar{gap:var(--tap-gap,8px);margin:var(--sp-1,8px) 0}'
       +   R + '.bb-li .bb-btn{flex:1}'
+      +   R + '.bb-panel{top:auto;left:0;right:0;width:100%;max-height:88vh;border-radius:16px 16px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.15);padding:var(--sp-2,16px) var(--sp-2,16px) calc(var(--sp-3,24px) + env(safe-area-inset-bottom,0px))}'
+      +   R + '.bb-acts .bb-btn{flex:1 1 calc(50% - 8px)}'
+      +   R + '.bb-slot{min-height:var(--tap-min,48px);min-width:5em}'
+      +   R + '.bb-in{min-height:var(--tap-min,48px);font-size:16px}'
+      +   R + '.bb-check{min-height:var(--tap-min,48px)}'
+      +   R + '.bb-check input{width:22px;height:22px}'
       + '}';
     var st = document.createElement('style');
     st.id = 'bbStyle';
@@ -518,14 +541,537 @@
       + '<details class="bb-box" open><summary>▼ 예약대기(슬롯 미점유) ' + reqs.length + '건</summary>' + list + '</details>';
   }
 
-  /* @@PART2@@ — 드로어 · 폼 · 트랜잭션 (2단계) */
-  function renderOverlay() { var o = $('bbOverlay'); if (o) o.innerHTML = ''; }
-  function closeOverlay() { S.formOpen = false; S.selectedId = null; renderOverlay(); render(); }
-  function openForm() {}
-  function openAppt() {}
-  /* @@PART2-END@@ */
+  /* ── ② 드로어 · 폼 · 트랜잭션 ─────────────────────────────── */
+  function bbErr(code, msg) { var e = new Error(msg || code); e.bbCode = code; return e; }
+  function errText(e) { return (e && (e.bbCode === 'FULL' ? FULL_MSG : (e.message || e.code))) || String(e); }
+  function nowCtx() { var u = me(); return { now: new Date().toISOString(), name: u.name, email: u.email, config: S.config }; }
+  function byObj(ctx) { return { name: ctx.name, email: ctx.email }; }
+  function slotText(date, start) { return mmdd(date) + ' ' + (start || '시간 미정'); }
+
+  /** 슬롯 잠금 문서들을 트랜잭션 안에서 읽는다(쓰기 전에 모든 읽기) */
+  async function readLocks(tx, track, date, start) {
+    var d = G('db');
+    var ids = Lib.slotLockIds(track, date, start, capOf(track));
+    var out = [];
+    for (var i = 0; i < ids.length; i++) {
+      var ref = d.collection('slotLocks').doc(ids[i]);
+      var snap = await tx.get(ref);
+      out.push({ id: ids[i], ref: ref, exists: snap.exists, data: snap.exists ? (snap.data() || {}) : null });
+    }
+    return out;
+  }
+  async function readLockById(tx, id) {
+    var ref = G('db').collection('slotLocks').doc(id);
+    var snap = await tx.get(ref);
+    return { id: id, ref: ref, exists: snap.exists, data: snap.exists ? (snap.data() || {}) : null };
+  }
+  /** 이미 내가 잡은 잠금 → 그대로, 없으면 비어 있는 첫 칸, 그것도 없으면 null */
+  function pickLock(locks, apptId) {
+    var i;
+    for (i = 0; i < locks.length; i++) if (locks[i].exists && locks[i].data.appointmentId === apptId) return { lock: locks[i], isNew: false };
+    for (i = 0; i < locks.length; i++) if (!locks[i].exists) return { lock: locks[i], isNew: true };
+    return null;
+  }
+  function lockDoc(apptId, track, date, start, now) {
+    return { appointmentId: apptId, date: date, track: track, start: start, dateKey: date, createdAt: now };
+  }
+  /** 이 예약의 잠금 후보(슬롯 잠금 + 저장된 lockId) — 해제용 */
+  async function readMyLocks(tx, cur) {
+    var locks = cur.track && cur.date && cur.start ? await readLocks(tx, cur.track, cur.date, cur.start) : [];
+    if (cur.lockId && !locks.some(function (l) { return l.id === cur.lockId; })) locks.push(await readLockById(tx, cur.lockId));
+    return locks;
+  }
+
+  async function createAppt() {
+    var f = S.form, d = G('db');
+    if (!canEdit()) { alert('예약 편집 권한이 없습니다.'); return; }
+    if (!d) { alert('Firestore 연결 없음'); return; }
+    if (!String(f.name || '').trim()) { alert('이름을 입력하세요.'); return; }
+    if (!f.date || !Lib.parseYmd(f.date)) { alert('날짜를 고르세요.'); return; }
+    if (!f.undecided && !f.start) { alert('빈 시간을 고르세요(또는 [시간 미정] 체크).'); return; }
+    var ctx = nowCtx();
+    var status = f.undecided ? 'requested' : (f.depositRequired ? 'deposit_waiting' : 'confirmed');
+    var input = {
+      date: f.date, start: f.undecided ? '' : f.start, end: f.undecided ? '' : Lib.timeRangeOf(f.start, S.config.slotMin),
+      track: f.track, status: status, name: f.name, phone: f.phone, chartNo: f.chartNo, treatment: f.treatment,
+      note: f.note, channel: f.channel, depositRequired: !!f.depositRequired,
+      depositAmount: f.depositRequired ? (Number(f.depositAmount) || S.config.deposit.amount) : 0, lockId: ''
+    };
+    f.saving = true; renderFormFoot();
+    try {
+      var apptRef = d.collection('appointments').doc();
+      await d.runTransaction(async function (tx) {
+        if (f.undecided) {
+          tx.set(apptRef, Lib.newAppointment(input, ctx));
+          return;
+        }
+        var locks = await readLocks(tx, f.track, f.date, f.start);
+        var pick = pickLock(locks, apptRef.id);
+        if (!pick) throw bbErr('FULL');
+        input.lockId = pick.lock.id;
+        tx.set(apptRef, Lib.newAppointment(input, ctx));
+        tx.set(pick.lock.ref, lockDoc(apptRef.id, f.track, f.date, f.start, ctx.now));
+      });
+      toast('✅ 예약 저장');
+      var goDate = f.date;
+      closeOverlay();
+      if (goDate !== S.date) setDate(goDate);
+    } catch (e) {
+      console.warn('[booking-board] 예약 저장 실패:', e && (e.bbCode || e.code || e.message));
+      alert(e && e.bbCode === 'FULL' ? FULL_MSG : '예약 저장 실패: ' + errText(e));
+      if (e && e.bbCode === 'FULL') { delete S.formAppts[f.date]; f.start = ''; renderFormSlots(); }
+    } finally { f.saving = false; renderFormFoot(); }
+  }
+
+  /** 상태 변경 — 점유 상태로 가면 잠금 확보, 비점유로 가면 잠금 해제. 모두 한 트랜잭션 */
+  async function changeStatus(apptId, to, note) {
+    var d = G('db');
+    if (!canEdit()) { alert('예약 편집 권한이 없습니다.'); return false; }
+    if (S.busy) return false;
+    S.busy = true;
+    try {
+      await d.runTransaction(async function (tx) {
+        var ref = d.collection('appointments').doc(apptId);
+        var snap = await tx.get(ref);
+        if (!snap.exists) throw bbErr('NOTFOUND', '예약을 찾을 수 없습니다.');
+        var cur = snap.data() || {};
+        if (cur.status === to) throw bbErr('SAME', '이미 ' + stLabel(to) + ' 상태입니다.');
+        var ctx = nowCtx();
+        var toB = Lib.isBlockingStatus(to, S.config);
+        var locks, lockId = '';
+        if (toB) {
+          if (!cur.start || !cur.track || !cur.date) throw bbErr('NOSLOT', '시간이 정해지지 않은 예약입니다 — [예약 잡기]로 시간을 먼저 고르세요.');
+          locks = await readLocks(tx, cur.track, cur.date, cur.start);
+          var pick = pickLock(locks, apptId);
+          if (!pick) throw bbErr('FULL');
+          lockId = pick.lock.id;
+          if (pick.isNew) tx.set(pick.lock.ref, lockDoc(apptId, cur.track, cur.date, cur.start, ctx.now));
+        } else {
+          locks = await readMyLocks(tx, cur);
+          locks.forEach(function (l) { if (l.exists && l.data.appointmentId === apptId) tx.delete(l.ref); });
+        }
+        var patch = {
+          status: to,
+          history: (cur.history || []).concat([Lib.historyEntry({ from: cur.status, to: to, note: note || '' }, ctx)]),
+          lockId: lockId,
+          updatedAt: ctx.now, updatedBy: byObj(ctx)
+        };
+        if ((to === 'cancelled' || to === 'noshow') && note) patch.cancelReason = note;
+        tx.update(ref, patch);
+      });
+      toast('✅ 상태 변경');
+      return true;
+    } catch (e) {
+      console.warn('[booking-board] 상태 변경 실패:', e && (e.bbCode || e.code || e.message));
+      alert(e && e.bbCode === 'FULL' ? FULL_MSG : '상태 변경 실패: ' + errText(e));
+      return false;
+    } finally { S.busy = false; }
+  }
+
+  /** 예약대기(requested) → 빈 슬롯 잡기 */
+  async function assignSlot(apptId, date, track, start) {
+    var d = G('db');
+    if (!canEdit()) { alert('예약 편집 권한이 없습니다.'); return false; }
+    try {
+      await d.runTransaction(async function (tx) {
+        var ref = d.collection('appointments').doc(apptId);
+        var snap = await tx.get(ref);
+        if (!snap.exists) throw bbErr('NOTFOUND', '예약을 찾을 수 없습니다.');
+        var cur = snap.data() || {};
+        if (Lib.isBlockingStatus(cur.status, S.config)) throw bbErr('ALREADY', '이미 시간이 잡힌 예약입니다.');
+        var locks = await readLocks(tx, track, date, start);
+        var pick = pickLock(locks, apptId);
+        if (!pick) throw bbErr('FULL');
+        var ctx = nowCtx();
+        var to = cur.depositRequired ? 'deposit_waiting' : 'confirmed';
+        if (pick.isNew) tx.set(pick.lock.ref, lockDoc(apptId, track, date, start, ctx.now));
+        tx.update(ref, {
+          date: date, start: start, end: Lib.timeRangeOf(start, S.config.slotMin), track: track,
+          status: to, lockId: pick.lock.id,
+          history: (cur.history || []).concat([Lib.historyEntry({ from: cur.status, to: to, note: '예약 잡기: ' + slotText(date, start) + ' ' + trackName(track) }, ctx)]),
+          updatedAt: ctx.now, updatedBy: byObj(ctx)
+        });
+      });
+      toast('✅ 예약 잡기 완료');
+      return true;
+    } catch (e) {
+      console.warn('[booking-board] 예약 잡기 실패:', e && (e.bbCode || e.code || e.message));
+      alert(e && e.bbCode === 'FULL' ? FULL_MSG : '예약 잡기 실패: ' + errText(e));
+      return false;
+    }
+  }
+
+  /** 시간 변경(트랙 그대로) — 옛 잠금 삭제 + 새 잠금 확보 */
+  async function moveAppt(apptId, date, start) {
+    var d = G('db');
+    if (!canEdit()) { alert('예약 편집 권한이 없습니다.'); return false; }
+    try {
+      await d.runTransaction(async function (tx) {
+        var ref = d.collection('appointments').doc(apptId);
+        var snap = await tx.get(ref);
+        if (!snap.exists) throw bbErr('NOTFOUND', '예약을 찾을 수 없습니다.');
+        var cur = snap.data() || {};
+        if (!Lib.isBlockingStatus(cur.status, S.config)) throw bbErr('NOTBLOCK', stLabel(cur.status) + ' 상태는 시간을 바꿀 수 없습니다.');
+        if (cur.date === date && cur.start === start) throw bbErr('SAME', '같은 시간입니다.');
+        var oldLocks = await readMyLocks(tx, cur);
+        var newLocks = await readLocks(tx, cur.track, date, start);
+        var pick = pickLock(newLocks, apptId);
+        if (!pick) throw bbErr('FULL');
+        var ctx = nowCtx();
+        oldLocks.forEach(function (l) { if (l.exists && l.data.appointmentId === apptId && l.id !== pick.lock.id) tx.delete(l.ref); });
+        if (pick.isNew) tx.set(pick.lock.ref, lockDoc(apptId, cur.track, date, start, ctx.now));
+        tx.update(ref, {
+          date: date, start: start, end: Lib.timeRangeOf(start, S.config.slotMin), lockId: pick.lock.id,
+          history: (cur.history || []).concat([Lib.historyEntry({ from: cur.status, to: cur.status,
+            note: '시간 변경: ' + slotText(cur.date, cur.start) + ' → ' + slotText(date, start) }, ctx)]),
+          updatedAt: ctx.now, updatedBy: byObj(ctx)
+        });
+      });
+      toast('✅ 시간 변경');
+      return true;
+    } catch (e) {
+      console.warn('[booking-board] 시간 변경 실패:', e && (e.bbCode || e.code || e.message));
+      alert(e && e.bbCode === 'FULL' ? FULL_MSG : '시간 변경 실패: ' + errText(e));
+      return false;
+    }
+  }
+
+  async function saveNote(apptId) {
+    var d = G('db');
+    if (!canEdit()) return;
+    var ta = $('bbNote');
+    var note = ta ? ta.value : (S.noteDraft[apptId] || '');
+    var u = me();
+    try {
+      await d.collection('appointments').doc(apptId).update({ note: note, updatedAt: new Date().toISOString(), updatedBy: { name: u.name, email: u.email } });
+      delete S.noteDraft[apptId];
+      toast('✅ 메모 저장');
+    } catch (e) {
+      console.warn('[booking-board] 메모 저장 실패:', e && (e.code || e.message));
+      alert('메모 저장 실패: ' + errText(e));
+    }
+  }
+
+  /** 다음 예약 — chartNo 단일 where(합성 색인 불필요) → 클라이언트 필터 */
+  async function loadNext(a) {
+    if (!a || !a.chartNo || S.nextCache[a.id] !== undefined) return;
+    S.nextCache[a.id] = null;
+    try {
+      var snap = await G('db').collection('appointments').where('chartNo', '==', a.chartNo).get();
+      var today = kstToday();
+      var list = snap.docs.map(function (doc) { return Object.assign({ id: doc.id }, doc.data()); })
+        .filter(function (x) { return x.id !== a.id && x.date >= today && (x.status === 'confirmed' || x.status === 'deposit_waiting'); })
+        .sort(function (x, y) { return (x.date + (x.start || '')).localeCompare(y.date + (y.start || '')); });
+      S.nextCache[a.id] = list[0] || false;
+    } catch (e) {
+      console.warn('[booking-board] 다음 예약 조회 실패:', e && (e.code || e.message));
+      S.nextCache[a.id] = false;
+    }
+    if (S.selectedId === a.id) renderDrawerBody();
+  }
+
+  /** 상담 차트 탭으로 옮긴 뒤(라우터가 인자 없이 open 을 한 번 부름) 이 예약 정보로 다시 연다 — 3/3 에서 상담 차트가 인자를 받는다 */
+  async function openConsultChart(a) {
+    var cc = G('ConsultChartTab');
+    if (!cc || typeof cc.open !== 'function') { alert('상담 차트 화면을 찾을 수 없습니다.'); return; }
+    try { if (typeof window.showTop === 'function') await window.showTop('consultChart'); } catch (_) {}
+    cc.open({ chartNo: a.chartNo || '', name: a.name || '', appointmentId: a.id });
+  }
+
+  // ── 오버레이 렌더 ───────────────────────────────────────
+  function openAppt(id) {
+    if (!id) return;
+    S.formOpen = false;
+    S.selectedId = id;
+    var o = $('bbOverlay'); if (o) o.innerHTML = '';
+    render();
+    loadNext(apptById(id));
+  }
+  function closeOverlay() {
+    S.formOpen = false; S.selectedId = null;
+    var o = $('bbOverlay'); if (o) o.innerHTML = '';
+    render();
+  }
+  function renderOverlay() {
+    var o = $('bbOverlay');
+    if (!o) return;
+    if (S.formOpen) {
+      if (!$('bbForm')) o.innerHTML = formShell();
+      renderFormSlots(); renderFormFoot();
+      return;
+    }
+    if (S.selectedId) {
+      if (!$('bbDrawer') || $('bbDrawer').getAttribute('data-id') !== S.selectedId) o.innerHTML = drawerShell(S.selectedId);
+      renderDrawerBody();
+      return;
+    }
+    o.innerHTML = '';
+  }
+
+  // 드로어
+  function drawerShell(id) {
+    var a = apptById(id) || {};
+    var edit = canEdit();
+    var noteVal = S.noteDraft[id] != null ? S.noteDraft[id] : (a.note || '');
+    return '<div class="bb-back" data-act="close"></div>'
+      + '<aside class="bb-panel bb-drawer" id="bbDrawer" data-id="' + esc(id) + '" role="dialog" aria-label="예약 상세">'
+      +   '<div class="bb-ph"><b>예약 상세</b><span style="flex:1"></span><button type="button" class="bb-btn" data-act="close" aria-label="닫기">✕</button></div>'
+      +   '<div id="bbDrBody"></div>'
+      +   '<div class="bb-sec"><label class="bb-lbl" for="bbNote">메모</label>'
+      +     '<textarea id="bbNote" class="bb-in" rows="3" style="width:100%" data-note="' + esc(id) + '"' + (edit ? '' : ' readonly') + '>' + esc(noteVal) + '</textarea>'
+      +     (edit ? '<div class="bb-row" style="justify-content:flex-end;margin-top:6px"><button type="button" class="bb-btn" data-act="saveNote" data-id="' + esc(id) + '">메모 저장</button></div>' : '')
+      +   '</div>'
+      +   '<div class="bb-sec" id="bbDrHist"></div>'
+      + '</aside>';
+  }
+  function renderDrawerBody() {
+    var box = $('bbDrBody'), hist = $('bbDrHist');
+    if (!box) return;
+    var a = apptById(S.selectedId);
+    if (!a) {
+      box.innerHTML = '<div class="bb-muted" style="padding:.6rem 0">이 날짜 목록에 없는 예약입니다(날짜가 바뀌었거나 삭제됨).</div>';
+      if (hist) hist.innerHTML = '';
+      return;
+    }
+    var edit = canEdit();
+    var dep = a.deposit || {};
+    var phone = a.phoneMasked || (a.phone ? Lib.maskPhone(a.phone) : '');
+    if (S.showPhone[a.id] && edit && a.phone) phone = a.phone;
+    var sr = a.sourceRef || {};
+    var next = S.nextCache[a.id];
+    var acts = Lib.statusActions(a.status);
+    var rev = Lib.revertTarget(a.history);
+    var blocking = Lib.isBlockingStatus(a.status, S.config);
+    var kv = function (k, v) { return '<div class="bb-kv"><span>' + esc(k) + '</span><div>' + v + '</div></div>'; };
+    var html = ''
+      + '<div class="bb-row" style="margin:.3rem 0 .5rem"><span style="font-size:1.05rem;font-weight:700">' + esc(a.name || '(이름 없음)') + '</span>'
+      +   '<span class="bb-stc bb-st-' + esc(a.status) + '">' + esc(stLabel(a.status)) + '</span>'
+      +   (dep.matched === true ? '<span title="입금 확인">💰 입금 확인</span>' : '') + (a.conflict ? '<span>⚠ 충돌</span>' : '') + '</div>'
+      + kv('연락처', esc(phone || '—') + (edit && a.phone ? ' <button type="button" class="bb-btn" data-act="togglePhone" data-id="' + esc(a.id) + '">' + (S.showPhone[a.id] ? '가리기' : '전체 보기') + '</button>' : ''))
+      + kv('일시', esc(Lib.fmtDateKo(a.date)) + ' ' + esc(a.start ? a.start + (a.end ? '~' + a.end : '') : '시간 미정'))
+      + kv('트랙', esc(trackName(a.track) || '—'))
+      + kv('시술', esc(a.treatment || '—'))
+      + kv('차트번호', esc(a.chartNo || '—'))
+      + kv('예약금', a.depositRequired
+        ? esc(fmtWon(a.depositAmount)) + (dep.matched === true ? ' · 💰 매칭됨' + (dep.matchedAt ? ' (' + esc(fmtAt(dep.matchedAt && dep.matchedAt.toDate ? dep.matchedAt.toDate() : dep.matchedAt)) + ')' : '') : ' · 입금 전')
+        : '대상 아님')
+      + kv('채널', esc(chLabel(a.channel)) + (sr.inquiryId ? ' · 문의 ' + esc(sr.inquiryId) : '') + (sr.crmThreadId ? ' · CRM ' + esc(sr.crmThreadId) : '') + (sr.naverReservationId ? ' · 네이버 ' + esc(sr.naverReservationId) : ''))
+      + (a.visitId ? kv('상담 차트', '🔗 연결됨') : '')
+      + (next ? '<div class="bb-muted" style="margin:.3rem 0">다음 예약: ' + esc(mmdd(next.date)) + ' ' + esc(next.start || '') + ' ' + esc(trackName(next.track)) + '(' + esc(stLabel(next.status)) + ')</div>' : '');
+    if (edit) {
+      html += '<div class="bb-acts">'
+        + acts.map(function (x) {
+          var cls = x.to === 'cancelled' || x.to === 'noshow' ? 'bad' : (x.to === 'confirmed' || x.to === 'arrived' || x.to === 'done' ? 'ok' : 'warn');
+          return '<button type="button" class="bb-btn ' + cls + '" data-act="status" data-id="' + esc(a.id) + '" data-to="' + esc(x.to) + '">' + esc(x.label) + '</button>';
+        }).join('')
+        + (rev && rev !== a.status ? '<button type="button" class="bb-btn" data-act="revert" data-id="' + esc(a.id) + '" data-to="' + esc(rev) + '">↩ 되돌리기(' + esc(stLabel(rev)) + ')</button>' : '')
+        + (a.status === 'requested' ? '<button type="button" class="bb-btn ok" data-act="assign" data-id="' + esc(a.id) + '">예약 잡기</button>' : '')
+        + (blocking ? '<button type="button" class="bb-btn" data-act="move" data-id="' + esc(a.id) + '">🕘 시간 변경</button>' : '')
+        + '</div>';
+    }
+    html += '<div class="bb-acts"><button type="button" class="bb-btn pri" data-act="consult" data-id="' + esc(a.id) + '">🩺 상담 차트 열기</button></div>';
+    box.innerHTML = html;
+    var ta = $('bbNote');
+    if (ta && document.activeElement !== ta && S.noteDraft[a.id] == null) ta.value = a.note || '';
+    if (hist) {
+      var h = (a.history || []).slice().reverse();
+      hist.innerHTML = '<b style="font-size:.8rem">이력</b>' + (h.length ? h.map(function (e) {
+        return '<div class="bb-hist">' + esc(fmtAt(e.at)) + ' ' + esc(e.by || '') + ': ' + esc(e.from ? stLabel(e.from) : '새 예약') + ' → ' + esc(stLabel(e.to)) + (e.note ? ' (' + esc(e.note) + ')' : '') + '</div>';
+      }).join('') : '<div class="bb-muted">이력 없음</div>');
+    }
+  }
+
+  // 폼 (new · assign · move)
+  function openForm(opt) {
+    if (!canEdit()) return;
+    opt = opt || {};
+    var f = blankForm();
+    Object.keys(opt).forEach(function (k) { if (opt[k] !== undefined && opt[k] !== null) f[k] = opt[k]; });
+    if (!trackById(f.track)) f.track = Lib.tracksSorted(S.config)[0].id;
+    f.depositAmount = S.config.deposit.amount;
+    S.form = f;
+    S.formOpen = true;
+    S.selectedId = null;
+    var o = $('bbOverlay'); if (o) o.innerHTML = '';
+    render();
+  }
+  function formTitle() {
+    var f = S.form;
+    if (f.mode === 'assign') return '예약 잡기';
+    if (f.mode === 'move') return '시간 변경';
+    return '+ 새 예약';
+  }
+  function formShell() {
+    var f = S.form;
+    var trackOpts = Lib.tracksSorted(S.config).map(function (t) {
+      return '<option value="' + esc(t.id) + '"' + (t.id === f.track ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+    }).join('');
+    var chOpts = FORM_CHANNELS.map(function (c) { return '<option value="' + c + '"' + (c === f.channel ? ' selected' : '') + '>' + esc(chLabel(c)) + '</option>'; }).join('');
+    var who = '';
+    if (f.mode !== 'new') { var a = apptById(f.apptId) || {}; who = '<div class="bb-muted" style="margin-bottom:6px">' + esc(a.name || '') + (a.treatment ? ' · ' + esc(a.treatment) : '') + '</div>'; }
+    var html = '<div class="bb-back" data-act="close"></div>'
+      + '<aside class="bb-panel bb-form" id="bbForm" role="dialog" aria-label="' + esc(formTitle()) + '">'
+      +   '<div class="bb-ph"><b>' + esc(formTitle()) + '</b><span style="flex:1"></span><button type="button" class="bb-btn" data-act="close" aria-label="닫기">✕</button></div>'
+      +   who
+      +   '<div class="bb-g2">'
+      +     '<div><label class="bb-lbl" for="bbFDate">날짜</label><input type="date" id="bbFDate" class="bb-in" data-f="date" value="' + esc(f.date) + '"></div>'
+      +     '<div><label class="bb-lbl" for="bbFTrack">트랙</label><select id="bbFTrack" class="bb-in" data-f="track"' + (f.mode === 'move' ? ' disabled' : '') + '>' + trackOpts + '</select></div>'
+      +   '</div>'
+      +   (f.mode === 'new' ? '<label class="bb-check"><input type="checkbox" data-f="undecided"' + (f.undecided ? ' checked' : '') + '> 시간 미정 — 예약대기로 저장</label>' : '')
+      +   '<div id="bbFormSlots" class="bb-slots"></div>';
+    if (f.mode === 'new') {
+      html += ''
+        + '<div class="bb-g2">'
+        +   '<div><label class="bb-lbl" for="bbFName">이름</label><input id="bbFName" class="bb-in" data-f="name" autocomplete="off" value="' + esc(f.name) + '"></div>'
+        +   '<div><label class="bb-lbl" for="bbFPhone">연락처</label><input id="bbFPhone" class="bb-in" data-f="phone" inputmode="numeric" autocomplete="off" placeholder="숫자만" value="' + esc(f.phone) + '"></div>'
+        +   '<div><label class="bb-lbl" for="bbFChart">차트번호(선택)</label><input id="bbFChart" class="bb-in" data-f="chartNo" inputmode="numeric" autocomplete="off" value="' + esc(f.chartNo) + '"></div>'
+        +   '<div><label class="bb-lbl" for="bbFCh">채널</label><select id="bbFCh" class="bb-in" data-f="channel">' + chOpts + '</select></div>'
+        + '</div>'
+        + '<label class="bb-lbl" for="bbFTreat">시술</label><input id="bbFTreat" class="bb-in" data-f="treatment" autocomplete="off" style="width:100%" value="' + esc(f.treatment) + '">'
+        + '<div class="bb-row" style="margin:8px 0"><label class="bb-check" style="margin:0"><input type="checkbox" id="bbFDep" data-f="depositRequired"' + (f.depositRequired ? ' checked' : '') + '> 예약금 대상</label>'
+        +   '<input id="bbFDepAmt" class="bb-in" data-f="depositAmount" inputmode="numeric" style="width:8em" value="' + esc(f.depositAmount) + '"' + (f.depositRequired ? '' : ' disabled') + '><span class="bb-muted">원</span>'
+        +   '<span class="bb-muted" id="bbFDepHint"></span></div>'
+        + '<label class="bb-lbl" for="bbFNote">메모</label><textarea id="bbFNote" class="bb-in" data-f="note" rows="2" style="width:100%">' + esc(f.note) + '</textarea>'
+        + '<div class="bb-muted" style="margin-top:4px">주민번호는 적지 않아요.</div>';
+    }
+    html += '<div class="bb-acts" id="bbFormFoot"></div></aside>';
+    return html;
+  }
+
+  /** 폼 날짜가 오늘 구독 날짜와 다르면 그날 예약을 한 번 읽어 빈 시간 계산에 쓴다(최종 판정은 트랜잭션) */
+  function formDayAppts(date) {
+    if (date === S.date) return S.appts;
+    if (S.formAppts[date]) return S.formAppts[date];
+    S.formAppts[date] = [];
+    var d = G('db');
+    if (d) d.collection('appointments').where('date', '==', date).get().then(function (snap) {
+      S.formAppts[date] = snap.docs.map(function (doc) { return Object.assign({ id: doc.id }, doc.data()); });
+      if (S.formOpen && S.form.date === date) renderFormSlots();
+    }).catch(function (e) { console.warn('[booking-board] 폼 날짜 예약 읽기 실패:', e && (e.code || e.message)); });
+    return S.formAppts[date];
+  }
+  function renderFormSlots() {
+    var box = $('bbFormSlots');
+    if (!box) return;
+    var f = S.form;
+    if (f.mode === 'new' && f.undecided) { box.innerHTML = '<div class="bb-muted">시간 없이 예약대기로 저장합니다(슬롯 미점유).</div>'; return; }
+    var sc = schedFor(f.date);
+    var day = Lib.slotsForDay({ date: f.date, trackId: f.track, config: S.config, sched: sc.sched, rawSched: sc.rawSched, appointments: formDayAppts(f.date), now: new Date() });
+    if (!day.open) { box.innerHTML = '<div class="bb-banner" style="margin:0">' + esc(closedText(day)) + '</div>'; f.start = ''; return; }
+    var free = day.slots.filter(function (s) { return !s.full && !s.past; });
+    if (f.start && !free.some(function (s) { return s.start === f.start; })) f.start = '';
+    box.innerHTML = '<div class="bb-lbl">빈 시간</div>' + (free.length ? '<div class="bb-row" style="gap:6px">' + free.map(function (s) {
+      return '<button type="button" class="bb-slot' + (f.start === s.start ? ' on' : '') + '" data-act="pickSlot" data-v="' + s.start + '">' + esc(s.start) + '</button>';
+    }).join('') + '</div>' : '<div class="bb-muted">빈 시간이 없습니다.</div>');
+  }
+  function renderFormFoot() {
+    var box = $('bbFormFoot');
+    if (!box) return;
+    var f = S.form;
+    var label = f.mode === 'assign' ? '이 시간으로 잡기' : (f.mode === 'move' ? '시간 변경' : (f.undecided ? '예약대기로 저장' : '예약 저장'));
+    box.innerHTML = '<button type="button" class="bb-btn" data-act="close">취소</button>'
+      + '<button type="button" class="bb-btn pri" data-act="formSave"' + (f.saving ? ' disabled' : '') + '>' + (f.saving ? '저장 중...' : esc(label)) + '</button>';
+    var hint = $('bbFDepHint');
+    if (hint) hint.textContent = Lib.requiresDeposit(f.treatment, S.config) ? '예약금 대상 시술(' + fmtWon(S.config.deposit.amount) + ')' : '';
+  }
+  async function formSave() {
+    var f = S.form;
+    if (f.saving) return;
+    if (f.mode === 'new') return createAppt();
+    if (!f.start) { alert('빈 시간을 고르세요.'); return; }
+    f.saving = true; renderFormFoot();
+    var ok = f.mode === 'assign' ? await assignSlot(f.apptId, f.date, f.track, f.start) : await moveAppt(f.apptId, f.date, f.start);
+    f.saving = false;
+    if (ok) {
+      var id = f.apptId, goDate = f.date;
+      S.formOpen = false;
+      var o = $('bbOverlay'); if (o) o.innerHTML = '';
+      if (goDate !== S.date) setDate(goDate);
+      openAppt(id);
+    } else {
+      delete S.formAppts[f.date];
+      renderFormSlots(); renderFormFoot();
+    }
+  }
+
+  onClick2 = async function (act, el) {
+    var id = el.getAttribute('data-id');
+    switch (act) {
+      case 'close': closeOverlay(); break;
+      case 'togglePhone': if (canEdit()) { S.showPhone[id] = !S.showPhone[id]; renderDrawerBody(); } break;
+      case 'saveNote': saveNote(id); break;
+      case 'consult': { var a = apptById(id); if (a) openConsultChart(a); break; }
+      case 'status': {
+        var to = el.getAttribute('data-to'), note = '';
+        var cur = apptById(id);
+        if (to === 'cancelled') {
+          var r = await askText('취소 사유(선택)', '');
+          if (r === null) return;
+          note = String(r || '').trim();
+        } else if (to === 'noshow') {
+          if (!(await ask('노쇼로 표시할까요? 잡힌 시간이 풀립니다.'))) return;
+        } else if (to === 'confirmed' && cur && cur.depositRequired && !(cur.deposit && cur.deposit.matched === true)) {
+          if (!(await ask('예약금 입금이 아직 확인되지 않았습니다. 그래도 확정할까요?'))) return;
+        }
+        await changeStatus(id, to, note);
+        break;
+      }
+      case 'revert': {
+        var tgt = el.getAttribute('data-to');
+        if (!(await ask(stLabel(tgt) + ' 상태로 되돌릴까요?'))) return;
+        await changeStatus(id, tgt, '되돌리기');
+        break;
+      }
+      case 'assign': {
+        var ap = apptById(id) || {};
+        openForm({ mode: 'assign', apptId: id, date: ap.date || S.date, track: ap.track || 'yoo', start: '' });
+        break;
+      }
+      case 'move': {
+        var am = apptById(id) || {};
+        openForm({ mode: 'move', apptId: id, date: am.date || S.date, track: am.track || 'yoo', start: '' });
+        break;
+      }
+      case 'pickSlot': S.form.start = el.getAttribute('data-v') || ''; renderFormSlots(); break;
+      case 'formSave': formSave(); break;
+    }
+  };
+  function readField(el) {
+    var k = el.getAttribute('data-f');
+    if (!k) return null;
+    var f = S.form;
+    if (el.type === 'checkbox') f[k] = !!el.checked;
+    else f[k] = el.value;
+    return k;
+  }
+  onInput2 = function (ev) {
+    var el = ev.target;
+    if (el.hasAttribute && el.hasAttribute('data-note')) { S.noteDraft[el.getAttribute('data-note')] = el.value; return; }
+    if (!S.formOpen || !el.getAttribute || !el.getAttribute('data-f')) return;
+    var k = readField(el);
+    if (k === 'phone') { var n = Lib.normalizePhone(el.value); if (n !== el.value) el.value = n; S.form.phone = n; }
+    if (k === 'treatment' && !S.form.depositManual) {
+      S.form.depositRequired = Lib.requiresDeposit(S.form.treatment, S.config);
+      var cb = $('bbFDep'), amt = $('bbFDepAmt');
+      if (cb) cb.checked = S.form.depositRequired;
+      if (amt) amt.disabled = !S.form.depositRequired;
+      renderFormFoot();
+    }
+  };
+  onChange2 = function (ev) {
+    var el = ev.target;
+    if (!S.formOpen || !el.getAttribute || !el.getAttribute('data-f')) return;
+    var k = readField(el);
+    if (k === 'depositRequired') {
+      S.form.depositManual = true;
+      var amt = $('bbFDepAmt'); if (amt) amt.disabled = !S.form.depositRequired;
+    }
+    if (k === 'date' || k === 'track' || k === 'undecided') { S.form.start = ''; renderFormSlots(); }
+    renderFormFoot();
+  };
 
   // ── 이벤트 ───────────────────────────────────────────────
+  var onClick2, onInput2, onChange2;   // ② 블록(위)에서 대입 — 여기서 null 로 덮지 않는다
   function onClick(ev) {
     var el = ev.target.closest('[data-act]');
     if (!el || !$('bbRoot').contains(el)) return;
@@ -549,7 +1095,6 @@
     if (el && el.getAttribute && el.getAttribute('data-act') === 'pickDate') { setDate(el.value); return; }
     if (typeof onChange2 === 'function') onChange2(ev);
   }
-  var onClick2 = null, onInput2 = null, onChange2 = null;
 
   // ── 진입 ─────────────────────────────────────────────────
   async function open() {
@@ -565,6 +1110,7 @@
 
   window.BookingBoardTab = {
     open: open,
-    _state: S
+    _state: S,
+    _tx: { createAppt: createAppt, changeStatus: changeStatus, assignSlot: assignSlot, moveAppt: moveAppt }   // 테스트용
   };
 })();

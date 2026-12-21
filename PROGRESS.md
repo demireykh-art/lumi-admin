@@ -3,8 +3,11 @@
 main a2a54da 기준. 단계마다 커밋.
 
 - [x] ① 뼈대·그리드: 스타일(bbStyle)·마운트·설정 읽기·appointments 1일 구독·데스크 그리드·모바일 리스트·요약·예약대기 목록
-- [ ] ② 드로어·새 예약 폼·[예약 잡기]·시간 변경·상태 전이 트랜잭션(slotLocks)·이력
-- [ ] ③ test/booking/booking-board.test.mjs · 회귀 · push · 운영 HTTP 200
+- [x] ② 드로어·새 예약 폼·[예약 잡기]·시간 변경·상태 전이 트랜잭션(slotLocks)·이력·다음 예약·상담 차트 열기
+- [x] ③ test/booking/booking-board.test.mjs 6건(구조 · 가짜 Firestore 트랜잭션 4 · 렌더 스모크) · 회귀 10묶음 421/421 · test/rules 미실행(에뮬레이터 없음)
+- [ ] ④ push · 운영 staff.lumiclinic.co.kr/booking-board-tab.js HTTP 200
+- 3/3 이어받기: staff.html 에 `#bookingBoardBody` 마운트 + `<script src="booking-lib.js">` → `<script src="booking-board-tab.js">` + 라우터 `BookingBoardTab.open()`.
+  상담 차트 연결은 `showTop('consultChart')` 를 await 한 뒤 `ConsultChartTab.open({chartNo,name,appointmentId})` (booking-board-tab.js `openConsultChart`).
 
 ---
 
