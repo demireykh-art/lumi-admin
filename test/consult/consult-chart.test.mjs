@@ -196,3 +196,39 @@ test('visitMoney · dateWithDay · addDiagTag', () => {
   t = C.addDiagTag(t, '기미');
   assert.deepEqual(t, [{ tag: '기미', detail: '', kcd: '' }]);
 });
+
+test('예약판 연동: newDraft.appointmentId · buildVisitPayload 는 있을 때만 appointmentId', () => {
+  assert.equal(C.newDraft({ appointmentId: 'a1' }).appointmentId, 'a1');
+  assert.equal(C.newDraft({}).appointmentId, '');
+  const d = C.newDraft({ chartNo: '1', patientName: '테스트', date: '2026-12-21', appointmentId: 'a1' });
+  const p = C.buildVisitPayload(d, { isNew: true, status: 'draft', now: 'T', by: 'x' });
+  assert.equal(p.appointmentId, 'a1');
+  const p2 = C.buildVisitPayload(C.newDraft({ chartNo: '1', date: '2026-12-21' }), { isNew: true, status: 'draft', now: 'T', by: 'x' });
+  assert.ok(!('appointmentId' in p2));
+  const p3 = C.buildVisitPayload(C.newDraft({ chartNo: '1', date: '2026-12-21' }), { isNew: false, canDoctor: true, status: 'draft', now: 'T', by: 'x' });
+  assert.ok(!('appointmentId' in p3), '기존 방문에 빈 필드 안 생김');
+});
+
+test('예약판 연동: applyAppointmentPrefill — 재진 · 주소증 비움 · 분류 · 담당의 · 예약금 · 메모 한 줄', () => {
+  const d = C.newDraft({ chartNo: '1', patientName: '테스트', date: '2026-12-21', doctorName: '로그인직원', visitType: 'first' });
+  d.chiefComplaint = 'x';
+  C.applyAppointmentPrefill(d, { id: 'a1', date: '2026-12-22', start: '10:30', track: 'kim', treatment: '보톡스 이마', note: '첫 방문 문의',
+    deposit: { matched: true }, depositAmount: 110000 });
+  assert.equal(d.appointmentId, 'a1');
+  assert.equal(d.visitType, 'revisit'); assert.equal(d.doctorSection.visitType, 'revisit');
+  assert.equal(d.chiefComplaint, '');
+  assert.equal(d.category, '주사');
+  assert.equal(d.doctorName, '김민정');
+  assert.equal(d.payment.deposit, 110000);
+  assert.equal(d.consultSection.consultNote, '[예약] 2026-12-22 10:30 김민정 · 보톡스 이마 · 메모: 첫 방문 문의');
+  const c = C.newDraft({ doctorName: '로그인직원' });
+  C.applyAppointmentPrefill(c, { id: 'a2', date: '2026-12-22', start: '14:00', track: 'care', treatment: '', deposit: { matched: false }, depositAmount: 110000 });
+  assert.equal(c.category, '수액'); assert.equal(c.doctorName, ''); assert.equal(c.payment.deposit, 0);
+  assert.equal(c.consultSection.consultNote, '[예약] 2026-12-22 14:00 관리·수액 · ');
+  const y = C.newDraft({});
+  C.applyAppointmentPrefill(y, { id: 'a3', track: 'yoo', treatment: '피부 검사' }, { inferCategory: () => '검사' });
+  assert.equal(y.category, '검사'); assert.equal(y.doctorName, '유경훈');
+  // 로컬 폴백은 BookingLib.inferCategory 와 같은 결과
+  const B = require('../../booking-lib.js');
+  for (const [t, tr] of [['검사', 'yoo'], ['백옥 수액', 'care'], ['리쥬란', 'kim'], ['', 'care'], ['레이저 토닝', 'yoo']]) assert.equal(C.inferCategoryLocal(t, tr), B.inferCategory(t, tr), t);
+});

@@ -43,6 +43,7 @@
         case '_procDisplayName': return typeof _procDisplayName === 'function' ? _procDisplayName : null;
         case '_chartToast': return typeof _chartToast === 'function' ? _chartToast : null;
         case '_uiConfirm': return typeof _uiConfirm === 'function' ? _uiConfirm : null;
+        case 'BookingLib': return typeof window !== 'undefined' && window.BookingLib ? window.BookingLib : null;
       }
     } catch (_) {}
     return null;
@@ -325,8 +326,10 @@
       var q = dbx.collection('visits');
       q = p.chartNo ? q.where('chartNo', '==', p.chartNo) : q.where('patientName', '==', p.patientName);
       var snap = await q.get();
+      if (S.patient !== p) return;           // 그 사이 다른 환자로 열림 — 예전 결과 버림
       S.visits = Lib.sortVisits(snap.docs.map(function (d) { return mig(Object.assign({ id: d.id }, d.data())); }));
     } catch (e) {
+      if (S.patient !== p) return;
       S.visits = [];
       if ($('ccTimeline')) $('ccTimeline').innerHTML = '<div class="empty" style="color:var(--red)">기록 불러오기 실패: ' + esc(e && e.message || e) + '</div>';
     }
@@ -338,6 +341,7 @@
       loadFollowups()
     ];
     await Promise.all(jobs);
+    if (S.patient !== p) return;
     renderTimeline();
     renderContext();
   }
@@ -659,6 +663,11 @@
       if (isNew) {
         var ref = await dbx.collection('visits').add(payload);
         S.currentId = ref.id;
+        if (d.appointmentId) {
+          // 예약 → 방문 연결. 상담 차트 권한만 있는 직원은 appointments 쓰기 규칙(isBookingEditor)에 막힐 수 있다 — 방문 저장은 성공으로 둔다
+          try { await dbx.collection('appointments').doc(d.appointmentId).update({ visitId: ref.id, updatedAt: now, updatedBy: by() }); }
+          catch (e) { console.warn('[consult] 예약 visitId 기록 실패(무시):', e && e.message || e); }
+        }
       } else {
         await dbx.collection('visits').doc(S.currentId).update(payload);
       }
@@ -844,12 +853,32 @@
   }
 
   // ── 진입 ─────────────────────────────────────────────────
-  async function open() {
+  /** 예약판에서 연 경우: 새 방문 초안일 때만 예약 문서를 한 번 읽어 채운다 */
+  async function prefillFromAppointment(apptId) {
+    var dbx = G('db');
+    if (!dbx || !apptId || S.currentId || S.dirty || !S.draft) return;
+    var ap = null;
+    try {
+      var asnap = await dbx.collection('appointments').doc(apptId).get();
+      if (asnap.exists) ap = Object.assign({}, asnap.data(), { id: asnap.id });
+    } catch (e) { console.warn('[consult] 예약 읽기 실패(프리필 생략):', e && e.message || e); }
+    if (!ap || S.currentId || S.dirty || !S.draft) return;
+    var BL = G('BookingLib');
+    Lib.applyAppointmentPrefill(S.draft, ap, { inferCategory: BL && BL.inferCategory ? function (t, tr) { return BL.inferCategory(t, tr); } : null });
+    renderInput();
+  }
+  async function open(opts) {
+    opts = opts || {};
     if (!Lib) return;
     injectStyle();
     if (!mount()) return;
     var ef = G('ensureFeeData');
     if (ef) Promise.resolve().then(ef).catch(function (e) { console.warn('수가표 로드 실패:', e && e.message || e); });
+    if (opts.chartNo || opts.name) {
+      await openPatient(String(opts.chartNo || ''), String(opts.name || ''), { seg: 'input', keepType: true });
+      if (opts.appointmentId) await prefillFromAppointment(String(opts.appointmentId));
+      return;
+    }
     if (S.view === 'chart' && S.patient) {
       showView('chart');
       if (!S.dirty) {

@@ -230,6 +230,7 @@
         survey: shown('topHomeSurveyBtn'),
         charting: shown('topHomeChartingBtn'),
         consultChart: shown('topHomeConsultChartBtn'),
+        booking: shown('topHomeBookingBtn'),
         consult: rowShown("showTop('consult')"),
         proctime: rowShown("showTop('proctime')"),
         rating: rowShown("showTop('rating')"),

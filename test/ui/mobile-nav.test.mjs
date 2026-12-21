@@ -248,3 +248,21 @@ test('🩺 상담 차트: 더 보기 업무 섹션 행은 show.consultChart 일 
   const off = N.moreSections({ tabs: PERSONAL, mobileTabs, show: { consultChart: false } });
   assert.ok(!off.find(s => s.key === 'work').rows.some(r => r.key === 'consultChart'));
 });
+
+test('📅 예약판: 활성 탭은 홈', () => {
+  assert.equal(N.activeTabFor('booking', ['home', 'attendance', 'more']), 'home');
+  assert.equal(N.activeTabFor('booking', ['home', 'crm', 'inventory', 'attendance', 'more']), 'home');
+});
+
+test('📅 예약판: 더 보기 업무 섹션 행은 show.booking 일 때만', () => {
+  const mobileTabs = ['home', 'attendance', 'more'];
+  const work = secs => (secs.find(s => s.key === 'work') || { rows: [] }).rows || [];
+  const on = work(N.moreSections({ tabs: ['attendance'], mobileTabs, show: { booking: true } }));
+  const row = on.find(r => r && r.key === 'booking');
+  assert.ok(row, '예약판 행');
+  assert.equal(row.action.view, 'booking');
+  for (const show of [{ booking: false }, {}]) {
+    const off = work(N.moreSections({ tabs: ['attendance'], mobileTabs, show }));
+    assert.ok(!off.some(r => r && r.key === 'booking'));
+  }
+});

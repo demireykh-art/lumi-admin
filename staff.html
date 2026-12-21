@@ -1161,6 +1161,14 @@
                             </span>
                             <span class="home-row-arrow">›</span>
                         </button>
+                        <button type="button" class="home-row" id="topHomeBookingBtn" style="display:none" onclick="showTop('booking')">
+                            <span class="home-row-icon">📅</span>
+                            <span class="home-row-body">
+                                <span class="home-row-title">예약판</span>
+                                <span class="home-row-desc">3트랙 예약 현황 · 수기 등록 · 상담 차트 연동</span>
+                            </span>
+                            <span class="home-row-arrow">›</span>
+                        </button>
                         <button type="button" class="home-row" id="topHomeConsultChartBtn" style="display:none" onclick="showTop('consultChart')">
                             <span class="home-row-icon">🩺</span>
                             <span class="home-row-body">
@@ -1641,6 +1649,17 @@
                         <span class="view-title">🩺 상담 차트</span>
                     </div>
                     <div id="consultChartBody"></div>
+                </div>
+            </div>
+
+            <!-- === 📅 예약판 (Phase 1-A · booking-lib.js + booking-board-tab.js) === -->
+            <div class="tab-content" id="tab-booking">
+                <div class="card" style="margin-bottom:0">
+                    <div class="card-title view-head">
+                        <button class="view-btn" onclick="showTopHome()">← 홈</button>
+                        <span class="view-title">📅 예약판</span>
+                    </div>
+                    <div id="bookingBoardBody"></div>
                 </div>
             </div>
 
@@ -5437,6 +5456,9 @@
             // 🩺 상담 차트(consult-chart-tab.js): 상담 차팅과 같은 대상
             const consultChartBtn=document.getElementById('topHomeConsultChartBtn');
             if(consultChartBtn) consultChartBtn.style.display=_chartVisible?'flex':'none';
+            // 📅 예약판(booking-board-tab.js): 로그인한 모든 직원에게 노출(읽기) — 등록·수정은 탭 안에서 권한 확인
+            const bookingBtn=document.getElementById('topHomeBookingBtn');
+            if(bookingBtn) bookingBtn.style.display='flex';
             // 만족도 설문: 상담 응대하는 계정(개인계정·관리자)에 노출. 공용 재고계정은 숨김
             const surveyBtn=document.getElementById('topHomeSurveyBtn');
             if(surveyBtn) surveyBtn.style.display=_chartVisible?'flex':'none';
@@ -12089,6 +12111,8 @@
                 _openHandover();
             }else if(view==='consultChart'){
                 if(window.ConsultChartTab) ConsultChartTab.open();
+            }else if(view==='booking'){
+                if(window.BookingBoardTab) BookingBoardTab.open();
             }else if(view==='charting'){
                 renderChartingList();
             }else if(view==='chartingEdit'){
@@ -26139,10 +26163,12 @@
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261221a"></script>
-    <script src="mobile-nav.js?v=20261221c"></script>
-    <script src="mobile-ui.js?v=20261221c"></script>
-    <script src="consult-chart-lib.js?v=20261221a"></script>
-    <script src="consult-chart-tab.js?v=20261221a"></script>
+    <script src="mobile-nav.js?v=20261221d"></script>
+    <script src="mobile-ui.js?v=20261221d"></script>
+    <script src="consult-chart-lib.js?v=20261221b"></script>
+    <script src="consult-chart-tab.js?v=20261221b"></script>
+    <script src="booking-lib.js?v=20261221a"></script>
+    <script src="booking-board-tab.js?v=20261221a"></script>
     <script src="version-check.js"></script>
 </body>
 </html>

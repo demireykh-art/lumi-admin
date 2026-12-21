@@ -371,6 +371,7 @@
       doctorName: String(d.doctorName || ''), consultantName: String(d.consultantName || ''),
       doctorId: String(d.doctorId || ''), consultantId: String(d.consultantId || ''), payment: payment
     };
+    if (String(d.appointmentId || '').trim()) header.appointmentId = String(d.appointmentId).trim();
     var base = { chartNo: String(d.chartNo || '').trim(), patientName: String(d.patientName || '').trim(), date: d.date, status: opts.status, updatedAt: now, updatedBy: by };
     var p;
     if (opts.isNew) {
@@ -395,8 +396,49 @@
       doctorSection: { visitType: ctx.visitType || 'revisit', diagnosis: [], treatmentPlan: [], todayProcedures: [], progressNote: '', freeNote: '' },
       consultSection: { consultNote: '', confirmedOrders: [], extraMemo: '' },
       staffSection: { photos: [], prepCards: [], generalMemo: '' },
-      payment: { discount: 0, deposit: 0, status: '' }
+      payment: { discount: 0, deposit: 0, status: '' },
+      appointmentId: String(ctx.appointmentId || '')
     };
+  }
+  // ── 예약판 → 새 방문 초안 프리필 (자체 예약판 Phase 1-A 3/3) ──
+  var TRACK_DOCTOR = { yoo: '유경훈', kim: '김민정', care: '' };
+  var TRACK_LABEL = { yoo: '유경훈', kim: '김민정', care: '관리·수액' };
+  /** BookingLib.inferCategory 와 같은 규칙의 폴백 */
+  function inferCategoryLocal(treatment, trackId) {
+    var t = String(treatment || '').replace(/\s+/g, '');
+    if (/검사/.test(t)) return '검사';
+    if (/수액|항노화|백옥|신데렐라|마늘주사|비타민주사|태반/.test(t)) return '수액';
+    if (/주사|보톡스|보톨|필러|스킨부스터|리쥬란|쥬베룩|엑소좀|윤곽주사/.test(t)) return '주사';
+    if (!t && trackId === 'care') return '수액';
+    return '시술';
+  }
+  /** 예약 메모 한 줄: [예약] 날짜 시작 트랙 · 시술 · 메모: … */
+  function appointmentNoteLine(ap, trackLabel) {
+    ap = ap || {};
+    var tl = trackLabel != null ? trackLabel : (TRACK_LABEL[ap.track] || String(ap.track || ''));
+    return '[예약] ' + (ap.date || '') + ' ' + (ap.start || '') + ' ' + tl + ' · ' + (ap.treatment || '') + (ap.note ? ' · 메모: ' + ap.note : '');
+  }
+  /**
+   * 새 방문 초안에 예약 정보를 채운다 (draft 를 직접 고치고 돌려줌).
+   * opts.inferCategory(treatment, track) 가 있으면 그것을(BookingLib), 없으면 로컬 규칙.
+   */
+  function applyAppointmentPrefill(draft, ap, opts) {
+    if (!draft || !ap) return draft;
+    opts = opts || {};
+    var infer = typeof opts.inferCategory === 'function' ? opts.inferCategory : inferCategoryLocal;
+    draft.appointmentId = String(ap.id || '');
+    draft.visitType = 'revisit';
+    draft.doctorSection = draft.doctorSection || {};
+    draft.doctorSection.visitType = 'revisit';
+    draft.chiefComplaint = '';
+    var cat = infer(ap.treatment, ap.track);
+    draft.category = CATEGORIES.indexOf(cat) >= 0 ? cat : '시술';
+    if (Object.prototype.hasOwnProperty.call(TRACK_DOCTOR, ap.track)) draft.doctorName = TRACK_DOCTOR[ap.track];
+    draft.payment = draft.payment || { discount: 0, deposit: 0, status: '' };
+    draft.payment.deposit = ap.deposit && ap.deposit.matched ? (Number(ap.depositAmount) || 0) : 0;
+    draft.consultSection = draft.consultSection || { consultNote: '', confirmedOrders: [], extraMemo: '' };
+    draft.consultSection.consultNote = appointmentNoteLine(ap, opts.trackLabel);
+    return draft;
   }
   /** 진단 태그 추가 (중복 무시) → 새 배열 */
   function addDiagTag(list, tag) {
@@ -409,6 +451,7 @@
 
   return {
     CATEGORIES: CATEGORIES, VISIT_TYPES: VISIT_TYPES,
+    applyAppointmentPrefill: applyAppointmentPrefill, appointmentNoteLine: appointmentNoteLine, inferCategoryLocal: inferCategoryLocal,
     toInt: toInt, won: won, esc: esc, norm: norm, ymd: ymd, hm: hm, dateWithDay: dateWithDay, stripUndefined: stripUndefined,
     searchProcs: searchProcs, orderFromProc: orderFromProc, orderQty: orderQty, orderUnitPrice: orderUnitPrice,
     setOrderQty: setOrderQty, setOrderUnitPrice: setOrderUnitPrice,

@@ -101,7 +101,7 @@ test('2/2: 오늘 진료일정 칩 갱신 때 퀵 카드도 다시 그림 · 새
   const i = html.indexOf('function _renderHomeTodayStatus(){');
   assert.ok(i > 0);
   assert.ok(html.slice(i, i + 400).includes('MobileUi.renderQuick()'));
-  assert.ok(html.includes('mobile-nav.js?v=20261221c') && html.includes('mobile-ui.js?v=20261221c'));
+  assert.ok(html.includes('mobile-nav.js?v=20261221d') && html.includes('mobile-ui.js?v=20261221d'));
   const ui = readFileSync(join(ROOT, 'mobile-ui.js'), 'utf8');
   assert.ok(ui.includes("runAction(r.action, 'more')"), '더 보기 행 → origin more');
   assert.ok(ui.includes('window._renderHomeBadges = refreshBadges'));
@@ -129,4 +129,30 @@ test('🩺 상담 차트 스크립트 문법 · 스타일 격리(cc- 접두사, 
   assert.ok(tab.includes("st.id = 'ccStyle'"));
   assert.ok(tab.includes("'@media (max-width:767.98px){'"));
   assert.ok(!/mainBottomNav|muiQuick|muiMoreBody|muiFab|muiSheet/.test(tab), '모바일 UI 구조를 건드리지 않음');
+});
+
+test('📅 예약판 마커: 홈 행(상담 차트 행 위) · 노출 · 탭 · 마운트 · 라우터', () => {
+  assert.ok(html.includes('id="topHomeBookingBtn"') && html.includes(`onclick="showTop('booking')"`));
+  assert.ok(html.indexOf('id="topHomeBookingBtn"') < html.indexOf('id="topHomeConsultChartBtn"'));
+  assert.ok(html.includes("if(bookingBtn) bookingBtn.style.display='flex';"));
+  assert.ok(html.includes('id="tab-booking"') && html.includes('id="bookingBoardBody"'));
+  assert.ok(html.indexOf('id="tab-consultChart"') < html.indexOf('id="tab-booking"'));
+  assert.ok(/view==='booking'\)\{\s*if\(window\.BookingBoardTab\) BookingBoardTab\.open\(\);/.test(html));
+  const ui = readFileSync(join(ROOT, 'mobile-ui.js'), 'utf8');
+  assert.ok(ui.includes("booking: shown('topHomeBookingBtn')"));
+});
+
+test('📅 예약판 스크립트: consult-chart-tab.js 다음 · booking-lib → booking-board-tab → version-check.js', () => {
+  const order = ['consult-chart-tab.js', 'booking-lib.js', 'booking-board-tab.js', 'version-check.js'].map(f => html.indexOf('<script src="' + f));
+  order.forEach((i, k) => assert.ok(i > 0, 'script ' + k));
+  for (let k = 1; k < order.length; k++) assert.ok(order[k] > order[k - 1], 'order ' + k);
+  for (const f of ['booking-lib.js', 'booking-board-tab.js']) execFileSync(process.execPath, ['--check', join(ROOT, f)]);
+});
+
+test('📅 예약판 연결은 모바일 UI 구조를 건드리지 않음 (하단 탭 추가 없음)', () => {
+  const nav = html.slice(html.indexOf('id="mainBottomNav"'), html.indexOf('id="mainBottomNav"') + 4000);
+  assert.ok(!nav.includes('booking'));
+  const tab = readFileSync(join(ROOT, 'consult-chart-tab.js'), 'utf8');
+  assert.ok(tab.includes("collection('appointments').doc(d.appointmentId).update({ visitId: ref.id"));
+  assert.ok(/catch \(e\) \{ console\.warn\('\[consult\] 예약 visitId 기록 실패/.test(tab), 'visitId 실패는 무시');
 });
