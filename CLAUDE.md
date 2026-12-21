@@ -532,3 +532,18 @@
 - `consultClients/{chartNo}`(차트번호 없으면 `name:이름`): `{chartNo, name, cautions[{id,text,active,updatedBy,updatedAt}], memos[{id,text,author,role,at,pinned,color}], updatedAt, updatedBy}` — 트랜잭션 read→merge set. 주의 삭제는 `active:false`. 규칙 `signedIn()`.
 - Phase 1 에서 뺀 것: 바우처 차감·세트(consultSets, Phase 2)·현황판(Phase 3)·KCD 사전(진단은 자유 태그, `kcd:''` 자리만)·CRM 예약금 자동매칭. 예전 `tab-consult`/`settings/consultTree` 는 폐기 예정이지만 그대로 둔다.
 - 테스트: `node --test test/consult` · `test/ui`(마커·더 보기 행) · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/consult.rules.test.mjs"`(9케이스).
+
+## 📅 자체 예약판 Phase 1-A (2026-12-21 · 1/3 기반)
+
+- 예약 단일 원천 **`appointments/{apptId}`**(수기·CRM = auto ID, 네이버 수집 Phase 2 = `naver_{id}`). 옛 `bookings` 는 쓰지 않음(기본 거부).
+  3트랙 yoo(유경훈·네이버 4466706) / kim(김민정·7381072) / care(관리·수액·7033917). 상태 7종 requested·deposit_waiting·confirmed·arrived·done·cancelled·noshow.
+  슬롯 점유(blockingStatuses) = deposit_waiting·confirmed·arrived. history 는 append-only. phone 숫자만 + phoneMasked, 주민번호 저장 금지.
+- 순수 로직 **`booking-lib.js`**(`window.BookingLib`): DEFAULT_CONFIG·normalizeConfig·encodeConfigForFirestore · 날짜(ymd·parseYmd·addDays·dowOf·minutesOf·hhmmOf·fmtDateKo·expandRange·timeRangeOf) ·
+  resolveDayHours·slotsForDay·isSlotAvailable · slotLockId(s) · isBlockingStatus·statusActions·revertTarget·historyEntry · requiresDeposit·depositInfo · normalizePhone·maskPhone · inferCategory·doctorNameForTrack·tracksSorted · newAppointment·summaryCounts.
+  expandRange 는 끝 시각도 시작 슬롯(09:00~11:30 = 6개) → 화 yoo 14 · 수(work) 13 · 토 11 · 토(open) 14.
+- 운영시간 우선순위: clinicSchedule holiday/closed → `rawSched.trackOff[]` → `rawSched.hours` → open/work 이고 요일 기본 닫힘(수·일) 또는 토요일이면 specialTemplates → 요일 기본.
+  ⚠️ Firestore 는 배열 중첩 불가 → 저장 문서의 구간은 `'09:00-11:30'` 문자열(또는 `{start,end}`), 코드 안은 쌍 배열. `settings/bookingConfig` 가 없으면 DEFAULT_CONFIG.
+- 슬롯 잠금 `slotLocks/{track}_{YYYYMMDD}_{HHMM}_{n}`(n=1..capacity) — 결정적 ID + 트랜잭션. 예약금 대상 4개 시술 110,000원, 입금 매칭은 배지까지(확정은 직원 버튼).
+- 규칙: `isBookingEditor()` = isLeaveAdmin ∪ crmAccess. appointments 읽기 직원·create/update 편집자·delete 금지 / slotLocks create·delete 편집자·update 금지 /
+  bookingSyncLogs·bookingSync 읽기만 / `settings/bookingConfig` 쓰기 isLeaveAdmin.
+- 시드 `scripts/seed-booking-config.mjs`(기본 dry-run, `--service-account=... --apply` 일 때만 쓰기). 테스트 `node --test test/booking` · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/appointments.rules.test.mjs"`(19케이스).

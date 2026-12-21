@@ -2,10 +2,12 @@
 
 main d2963ed 기준. 단계마다 커밋.
 
-- [x] 1. booking-lib.js + test/booking (17건 통과, 67895a2)
-- [ ] 2. firestore.rules(appointments·slotLocks·bookingSyncLogs·bookingSync·settings/bookingConfig) + test/rules/appointments.rules.test.mjs
-- [ ] 3. scripts/seed-booking-config.mjs + dry-run
-- [ ] 4. 회귀 테스트 · push · 배포 확인
+- [x] 1. booking-lib.js + test/booking (67895a2)
+- [x] 2. firestore.rules(appointments·slotLocks·bookingSyncLogs·bookingSync·settings/bookingConfig) + test/rules/appointments.rules.test.mjs 19케이스 (3eb1028)
+- [x] 3. scripts/seed-booking-config.mjs + dry-run (3bf34bb) — 운영시간 구간은 Firestore 저장용 '09:00-11:30' 문자열(배열 중첩 불가)
+- [x] 4. 회귀 node --test(booking·consult·crm·erp·inventory·leave·receipt·surveys·treatprep·ui) 415/415 통과. test/rules 는 에뮬레이터 없음(firebase CLI 미설치)으로 미실행
+- [ ] 5. push · Vercel booking-lib.js 200 · Deploy Firestore & Storage Rules 확인
+- 다음: 2/3 booking-board-tab.js 화면 · 3/3 staff.html 연결
 
 ---
 
