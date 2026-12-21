@@ -1,0 +1,870 @@
+/* ===========================================================
+   consult-chart-tab.js — 통합앱 「🩺 상담 차트」 화면 (2026-12-21 · Phase 1)
+   -----------------------------------------------------------
+   베가스 차트 화면의 3열 구조를 우리 데이터에 맞게:
+     좌: 환자 컨텍스트(⚠️ 주의·알러지 · 오늘 주소증 · 공유 메모 · 🎫 바우처 · 사진 · 경과)
+     중: Progress Note 타임라인(이 환자 visits 방문 카드 · 월/초진/재진/검색 필터)
+     우: 오늘 상담 입력(방문유형·구분·담당의·상담자 · 주소증 · 노트 · 진단 태그 · feeSchedule 오더 · 금액 · 저장/수납/베가스 복사)
+
+   · 데이터: visits(기존 3-section 그대로 + 추가 필드) · consultClients/{chartNo}(주의·공유 메모)
+   · 같은 visits 문서를 예전 📋 상담 차팅 화면도 읽고 쓴다 — 기존 필드 이름·형식은 바꾸지 않는다.
+   · 순수 계산은 consult-chart-lib.js(window.ConsultChartLib). 이 파일은 화면·Firestore 만.
+   · staff.html 인라인 전역(db·currentUser·_chartCanEdit·_migrateVisit·_reconcilePrepCards·_procCache …)은
+     최상위 let/const 라 window 속성이 아니다 → G(name) 으로 이름을 직접 읽는다.
+   · 입력칸은 방문을 불러올 때만 다시 만든다(타이핑 중 포커스·커서 유지). 숫자·목록만 부분 갱신.
+   =========================================================== */
+(function () {
+  'use strict';
+  if (window.ConsultChartTab) return;
+
+  var Lib = window.ConsultChartLib;
+  var RECENT_LIMIT = 60;
+
+  /* eslint-disable no-undef */
+  function G(name) {
+    try {
+      switch (name) {
+        case 'db': return typeof db !== 'undefined' ? db : null;
+        case 'currentUser': return typeof currentUser !== 'undefined' ? currentUser : null;
+        case '_uid': return typeof _uid === 'function' ? _uid : function () { return Math.random().toString(36).slice(2, 8); };
+        case '_chartCanEdit': return typeof _chartCanEdit === 'function' ? _chartCanEdit : function () { return true; };
+        case '_chartMyRole': return typeof _chartMyRole === 'function' ? _chartMyRole : function () { return ''; };
+        case '_migrateVisit': return typeof _migrateVisit === 'function' ? _migrateVisit : function (v) { return v; };
+        case '_reconcilePrepCards': return typeof _reconcilePrepCards === 'function' ? _reconcilePrepCards : null;
+        case '_chartComputeStatus': return typeof _chartComputeStatus === 'function' ? _chartComputeStatus : null;
+        case '_loadPatientVouchers': return typeof _loadPatientVouchers === 'function' ? _loadPatientVouchers : null;
+        case '_chartVouchers': return typeof _chartVouchers !== 'undefined' ? _chartVouchers : [];
+        case '_voucherRemainingLabel': return typeof _voucherRemainingLabel === 'function' ? _voucherRemainingLabel : function () { return ''; };
+        case '_voucherEffectiveStatus': return typeof _voucherEffectiveStatus === 'function' ? _voucherEffectiveStatus : function (v) { return v.status || 'active'; };
+        case '_VOUCHER_TYPE': return typeof _VOUCHER_TYPE !== 'undefined' ? _VOUCHER_TYPE : {};
+        case '_VOUCHER_STATUS': return typeof _VOUCHER_STATUS !== 'undefined' ? _VOUCHER_STATUS : {};
+        case 'ensureFeeData': return typeof ensureFeeData === 'function' ? ensureFeeData : null;
+        case '_procCache': return typeof _procCache !== 'undefined' ? _procCache : [];
+        case '_procDisplayName': return typeof _procDisplayName === 'function' ? _procDisplayName : null;
+        case '_chartToast': return typeof _chartToast === 'function' ? _chartToast : null;
+        case '_uiConfirm': return typeof _uiConfirm === 'function' ? _uiConfirm : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+  /* eslint-enable no-undef */
+
+  var S = {
+    mounted: false,
+    view: 'search',          // 'search' | 'chart'
+    recent: [],
+    recentLoaded: false,
+    searchQ: '',
+    newOpen: false,
+    patient: null,           // {chartNo, patientName}
+    visits: [],              // 이 환자 방문 (_migrateVisit 적용)
+    client: null,            // consultClients 문서
+    followups: [],           // 최근 방문 경과
+    filter: { month: '', type: 'all', q: '' },
+    draft: null,
+    currentId: null,         // 우측에 불러온 방문 id (null = 새 방문)
+    dirty: false,
+    saving: false,
+    seg: 'input'             // 모바일 세그먼트: input | timeline | context
+  };
+
+  function $(id) { return document.getElementById(id); }
+  var esc = function (s) { return Lib.esc(s); };
+  function by() { var u = G('currentUser') || {}; return u.name || u.id || 'staff'; }
+  function can(section) { try { return !!G('_chartCanEdit')(section); } catch (_) { return true; } }
+  function toast(msg) { var t = G('_chartToast'); if (t) t(msg); }
+  async function ask(msg) {
+    var c = G('_uiConfirm');
+    if (c) return !!(await c(msg));
+    return window.confirm(msg);
+  }
+  function procName(p) { var f = G('_procDisplayName'); return f ? f(p) : ((p && (p.name || p.treatmentName)) || ''); }
+  function nowIso() { return new Date().toISOString(); }
+  function clone(o) { return JSON.parse(JSON.stringify(o || {})); }
+
+  // ── 스타일 (cc- 접두사 · 모바일 규칙은 @media (max-width:767.98px) 안에만) ──
+  function injectStyle() {
+    if ($('ccStyle')) return;
+    var T = '#tab-consultChart ';
+    var css = ''
+      + T + '.cc-in{width:100%;box-sizing:border-box;padding:.5rem .6rem;font-size:.85rem;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text)}'
+      + T + 'textarea.cc-in{resize:vertical;line-height:1.5}'
+      + T + '.cc-btn{padding:.45rem .8rem;font-size:.8rem;font-weight:600;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text);cursor:pointer;white-space:nowrap}'
+      + T + '.cc-btn.pri{background:var(--text);border-color:var(--text);color:#fff}'
+      + T + '.cc-btn.warn{background:#fff7ed;border-color:#fdba74;color:#9a3412}'
+      + T + '.cc-btn.ok{background:#ecfdf5;border-color:#6ee7b7;color:#065f46}'
+      + T + '.cc-btn:disabled{opacity:.45;cursor:default}'
+      + T + '.cc-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
+      + T + '.cc-muted{font-size:.72rem;color:var(--text-secondary)}'
+      + T + '.cc-plist{display:flex;flex-direction:column;gap:6px;margin-top:.6rem}'
+      + T + '.cc-pitem{display:flex;align-items:center;gap:8px;text-align:left;width:100%;background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:.55rem .7rem;cursor:pointer;font-family:inherit;color:var(--text)}'
+      + T + '.cc-pitem b{font-size:.9rem}'
+      + T + '.cc-chip{display:inline-block;font-size:.68rem;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#4338ca;margin:0 3px 3px 0}'
+      + T + '.cc-badge{display:inline-block;font-size:.64rem;font-weight:700;padding:1px 7px;border-radius:999px;background:#f3f4f6;color:#374151}'
+      + T + '.cc-badge.first{background:#dbeafe;color:#1d4ed8}' + T + '.cc-badge.revisit{background:#e0e7ff;color:#4338ca}'
+      + T + '.cc-badge.waiting{background:#fff7ed;color:#c2410c}' + T + '.cc-badge.paid{background:#dcfce7;color:#166534}'
+      + T + '.cc-badge.dirty{background:#fef3c7;color:#92400e}' + T + '.cc-badge.saved{background:#dcfce7;color:#166534}'
+      + T + '.cc-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:.6rem 0}'
+      + T + '.cc-bar .cc-pt{flex:1;min-width:120px;font-size:1rem;font-weight:700}'
+      + T + '.cc-seg{display:none}'
+      + T + '.cc-grid{display:grid;grid-template-columns:280px minmax(0,1fr) 400px;gap:12px;align-items:start}'
+      + '@media (min-width:768px) and (max-width:1099.98px){' + T + '.cc-grid{grid-template-columns:minmax(0,1fr) 380px}' + T + '.cc-col-ctx{grid-column:1}' + T + '.cc-col-tl{grid-column:1}' + T + '.cc-col-input{grid-column:2;grid-row:1 / span 2}}'
+      + T + '.cc-col{min-width:0}'
+      + T + '.cc-box{background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:.6rem .7rem;margin-bottom:10px}'
+      + T + '.cc-box h4{margin:0 0 .4rem;font-size:.78rem;font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px}'
+      + T + '.cc-box h4 .sp{flex:1}'
+      + T + '.cc-caution{border:2px solid #dc2626;background:#fef2f2}'
+      + T + '.cc-caution h4{color:#b91c1c}'
+      + T + '.cc-cline{display:flex;align-items:flex-start;gap:6px;font-size:.82rem;color:#991b1b;font-weight:600;padding:2px 0}'
+      + T + '.cc-cline span{flex:1;white-space:pre-wrap}'
+      + T + '.cc-x{background:none;border:0;color:#9ca3af;font-size:.95rem;cursor:pointer;padding:0 4px;font-family:inherit}'
+      + T + '.cc-memo{border-top:1px solid #f3f4f6;padding:.35rem 0;font-size:.8rem}'
+      + T + '.cc-memo:first-of-type{border-top:0}'
+      + T + '.cc-memo .meta{display:flex;align-items:center;gap:6px;font-size:.66rem;color:var(--text-secondary)}'
+      + T + '.cc-memo .meta .sp{flex:1}'
+      + T + '.cc-memo .txt{white-space:pre-wrap;margin-top:2px}'
+      + T + '.cc-memo.pinned{background:#fffbeb;margin:0 -.4rem;padding:.35rem .4rem;border-radius:6px}'
+      + T + '.cc-vch{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:.74rem;padding:3px 0}'
+      + T + '.cc-filter{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}'
+      + T + '.cc-filter select,' + T + '.cc-filter input{padding:.4rem .5rem;font-size:.78rem;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff}'
+      + T + '.cc-filter input{flex:1;min-width:100px}'
+      + T + '.cc-fchip{padding:.35rem .7rem;font-size:.74rem;font-weight:600;font-family:inherit;border:1px solid var(--border);border-radius:999px;background:#fff;color:var(--text-secondary);cursor:pointer}'
+      + T + '.cc-fchip.on{background:var(--text);border-color:var(--text);color:#fff}'
+      + T + '.cc-card{background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:.6rem .75rem;margin-bottom:8px;cursor:pointer}'
+      + T + '.cc-card.sel{border-color:var(--primary);box-shadow:0 0 0 2px rgba(154,139,122,.25)}'
+      + T + '.cc-card-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}'
+      + T + '.cc-card-top b{font-size:.86rem}'
+      + T + '.cc-note{white-space:pre-wrap;font-family:inherit;font-size:.82rem;line-height:1.5;margin:.3rem 0;color:#111827;word-break:break-word}'
+      + T + '.cc-ol{font-size:.78rem;color:#374151}'
+      + T + '.cc-money{font-size:.72rem;color:var(--text-secondary);margin-top:4px;font-variant-numeric:tabular-nums}'
+      + T + '.cc-card-btns{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}'
+      + T + '.cc-card-btns .cc-btn{padding:.3rem .6rem;font-size:.72rem}'
+      + T + '.cc-input{background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:.7rem .75rem}'
+      + T + '.cc-ihead{display:flex;align-items:center;gap:8px;margin-bottom:.6rem;flex-wrap:wrap}'
+      + T + '.cc-ihead input[type=date]{padding:.35rem .4rem;font-size:.8rem;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm)}'
+      + T + '.cc-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}'
+      + T + '.cc-lbl{display:block;font-size:.68rem;font-weight:600;color:var(--text-secondary);margin:0 0 3px}'
+      + T + '.cc-field{margin-bottom:8px}'
+      + T + '.cc-oresults{display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:240px;overflow-y:auto}'
+      + T + '.cc-ores{display:flex;gap:6px;align-items:center;text-align:left;width:100%;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;padding:.4rem .55rem;font-size:.78rem;cursor:pointer;font-family:inherit;color:var(--text)}'
+      + T + '.cc-ores span:first-child{flex:1}'
+      + T + '.cc-orow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;border-top:1px solid #f3f4f6;padding:.45rem 0;font-size:.8rem}'
+      + T + '.cc-orow .nm{font-weight:600;word-break:break-word}'
+      + T + '.cc-orow .ctl{display:flex;align-items:center;gap:6px;grid-column:1 / span 2;flex-wrap:wrap}'
+      + T + '.cc-qty{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden}'
+      + T + '.cc-qty button{width:30px;height:30px;border:0;background:#f9fafb;font-size:1rem;cursor:pointer;font-family:inherit}'
+      + T + '.cc-qty span{min-width:28px;text-align:center;font-weight:700}'
+      + T + '.cc-unit{width:110px;padding:.3rem .4rem;font-size:.78rem;font-family:inherit;border:1px solid var(--border);border-radius:6px;text-align:right}'
+      + T + '.cc-amt{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}'
+      + T + '.cc-pay{border-top:2px solid var(--text);margin-top:8px;padding-top:8px;font-size:.82rem}'
+      + T + '.cc-pay .ln{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0}'
+      + T + '.cc-pay .ln input{width:130px;padding:.3rem .4rem;font-size:.8rem;font-family:inherit;border:1px solid var(--border);border-radius:6px;text-align:right}'
+      + T + '.cc-pay .due{font-size:1rem;font-weight:800}'
+      + T + '.cc-pay .sub{font-size:.68rem;color:var(--text-secondary)}'
+      + T + '.cc-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}'
+      + T + '.cc-lock{font-size:.66rem;color:#9ca3af;font-weight:600}'
+      + '@media (max-width:767.98px){'
+      +   T + '.cc-seg{display:flex;gap:var(--sp-1);margin-bottom:var(--sp-2)}'
+      +   T + '.cc-seg button{flex:1;min-height:var(--tap-min);font-size:.82rem;font-weight:700;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text-secondary)}'
+      +   T + '.cc-seg button.on{background:var(--text);border-color:var(--text);color:#fff}'
+      +   T + '.cc-grid{display:block}'
+      +   T + '.cc-col{display:none}'
+      +   T + '.cc-grid[data-seg=input] .cc-col-input,' + T + '.cc-grid[data-seg=timeline] .cc-col-tl,' + T + '.cc-grid[data-seg=context] .cc-col-ctx{display:block}'
+      +   T + '.cc-btn,' + T + '.cc-pitem,' + T + '.cc-fchip,' + T + '.cc-ores{min-height:var(--tap-min)}'
+      +   T + '.cc-in,' + T + '.cc-filter select,' + T + '.cc-filter input{min-height:var(--tap-min);font-size:16px}'
+      +   T + '.cc-qty button{width:var(--tap-min);height:var(--tap-min)}'
+      +   T + '.cc-unit,' + T + '.cc-pay .ln input{min-height:var(--tap-min);font-size:16px}'
+      +   T + '.cc-bar,' + T + '.cc-row,' + T + '.cc-actions,' + T + '.cc-filter{gap:var(--sp-1)}'
+      +   T + '.cc-x{min-width:var(--tap-min);min-height:var(--tap-min)}'
+      + '}';
+    var st = document.createElement('style');
+    st.id = 'ccStyle';
+    st.textContent = css;
+    document.head.appendChild(st);
+  }
+
+  // ── 껍데기 (한 번만) ───────────────────────────────────────
+  function mount() {
+    var body = $('consultChartBody');
+    if (!body) return false;
+    if (S.mounted && $('ccSearchView')) return true;
+    body.innerHTML = ''
+      + '<div id="ccSearchView">'
+      +   '<div class="cc-row" style="margin-top:.6rem">'
+      +     '<input type="search" id="ccSearch" class="cc-in" style="flex:1;min-width:160px" placeholder="🔍 환자 이름 / 차트번호" autocomplete="off">'
+      +     '<button type="button" class="cc-btn pri" data-act="newPatientToggle">+ 신규 환자</button>'
+      +   '</div>'
+      +   '<div id="ccNewPatient" style="display:none" class="cc-box" >'
+      +     '<div class="cc-grid2" style="margin:0 0 8px">'
+      +       '<div><label class="cc-lbl" for="ccNewChart">차트번호(베가스)</label><input id="ccNewChart" class="cc-in" inputmode="numeric" autocomplete="off"></div>'
+      +       '<div><label class="cc-lbl" for="ccNewName">환자 이름</label><input id="ccNewName" class="cc-in" autocomplete="off"></div>'
+      +     '</div>'
+      +     '<div class="cc-row" style="justify-content:flex-end"><span class="cc-muted" style="flex:1">주민번호·연락처는 적지 않아요.</span><button type="button" class="cc-btn pri" data-act="newPatientOpen">새 방문 작성</button></div>'
+      +   '</div>'
+      +   '<div id="ccPatientList" class="cc-plist"><div class="empty">로딩 중...</div></div>'
+      + '</div>'
+      + '<div id="ccChartView" style="display:none">'
+      +   '<div class="cc-bar">'
+      +     '<button type="button" class="cc-btn" data-act="back">← 검색</button>'
+      +     '<span class="cc-pt" id="ccPtTitle"></span>'
+      +     '<button type="button" class="cc-btn" data-act="newVisit">+ 새 방문</button>'
+      +     '<button type="button" class="cc-btn" data-act="refresh">↻ 새로고침</button>'
+      +   '</div>'
+      +   '<div class="cc-seg" id="ccSeg">'
+      +     '<button type="button" data-act="seg" data-id="input">오늘 입력</button>'
+      +     '<button type="button" data-act="seg" data-id="timeline">기록</button>'
+      +     '<button type="button" data-act="seg" data-id="context">컨텍스트</button>'
+      +   '</div>'
+      +   '<div class="cc-grid" id="ccGrid" data-seg="input">'
+      +     '<div class="cc-col cc-col-ctx" id="ccCtx"></div>'
+      +     '<div class="cc-col cc-col-tl">'
+      +       '<div class="cc-filter">'
+      +         '<select id="ccMonth" aria-label="월 선택"><option value="">전체 월</option></select>'
+      +         '<button type="button" class="cc-fchip on" data-act="ftype" data-id="all">전체</button>'
+      +         '<button type="button" class="cc-fchip" data-act="ftype" data-id="first">초진</button>'
+      +         '<button type="button" class="cc-fchip" data-act="ftype" data-id="revisit">재진</button>'
+      +         '<input type="search" id="ccTlQ" placeholder="본문 검색" autocomplete="off">'
+      +       '</div>'
+      +       '<div id="ccTimeline"></div>'
+      +     '</div>'
+      +     '<div class="cc-col cc-col-input"><div class="cc-input" id="ccInput"></div></div>'
+      +   '</div>'
+      + '</div>';
+    body.addEventListener('click', onClick);
+    body.addEventListener('input', onInput);
+    body.addEventListener('change', onChange);
+    body.addEventListener('keydown', onKey);
+    S.mounted = true;
+    return true;
+  }
+
+  function showView(v) {
+    S.view = v;
+    if ($('ccSearchView')) $('ccSearchView').style.display = v === 'search' ? '' : 'none';
+    if ($('ccChartView')) $('ccChartView').style.display = v === 'chart' ? '' : 'none';
+  }
+
+  // ── A. 환자 검색 ──────────────────────────────────────────
+  async function loadRecent() {
+    var el = $('ccPatientList');
+    var dbx = G('db');
+    if (!dbx) { if (el) el.innerHTML = '<div class="empty">로그인 후 이용해 주세요.</div>'; return; }
+    try {
+      var snap = await dbx.collection('visits').orderBy('date', 'desc').limit(RECENT_LIMIT).get();
+      var mig = G('_migrateVisit');
+      S.recent = snap.docs.map(function (d) { return mig(Object.assign({ id: d.id }, d.data())); });
+      S.recentLoaded = true;
+    } catch (e) {
+      if (el) el.innerHTML = '<div class="empty" style="color:var(--red)">불러오기 실패: ' + esc(e && e.message || e) + '</div>';
+      return;
+    }
+    renderPatientList();
+  }
+  function renderPatientList() {
+    var el = $('ccPatientList');
+    if (!el) return;
+    var q = S.searchQ.trim();
+    var list = Lib.groupPatients(S.recent, q);
+    var html = list.map(function (p) {
+      return '<button type="button" class="cc-pitem" data-act="openPatient" data-chart="' + esc(p.chartNo) + '" data-name="' + esc(p.patientName) + '">'
+        + '<span style="flex:1;min-width:0"><b>' + esc(p.patientName || '(이름 없음)') + '</b> <span class="cc-muted">' + (p.chartNo ? '#' + esc(p.chartNo) : '') + '</span>'
+        + '<div style="margin-top:3px">' + p.lastTags.slice(0, 4).map(function (t) { return '<span class="cc-chip">' + esc(t) + '</span>'; }).join('') + '</div></span>'
+        + '<span class="cc-muted" style="text-align:right">' + esc(p.lastDate) + '<br>방문 ' + p.count + '회</span></button>';
+    }).join('');
+    if (q) {
+      var isNum = /^\d+$/.test(q);
+      html += '<button type="button" class="cc-pitem" data-act="openQuery" style="justify-content:center;color:var(--text-secondary)">🔎 ‘' + esc(q) + '’ ' + (isNum ? '차트번호' : '이름') + '로 전체 기록에서 열기</button>';
+    }
+    el.innerHTML = html || '<div class="empty">최근 방문 기록이 없어요. + 신규 환자로 시작하세요.</div>';
+  }
+
+  // ── 환자 열기 ─────────────────────────────────────────────
+  async function openPatient(chartNo, patientName, opts) {
+    opts = opts || {};
+    chartNo = String(chartNo || '').trim(); patientName = String(patientName || '').trim();
+    if (!chartNo && !patientName) { alert('차트번호나 환자 이름 중 하나는 입력해주세요.'); return; }
+    S.patient = { chartNo: chartNo, patientName: patientName };
+    S.filter = { month: '', type: 'all', q: '' };
+    if ($('ccTlQ')) $('ccTlQ').value = '';
+    syncFilterUi();
+    S.visits = []; S.client = null; S.followups = [];
+    showView('chart');
+    renderTitle();
+    if ($('ccTimeline')) $('ccTimeline').innerHTML = '<div class="empty">로딩 중...</div>';
+    if ($('ccCtx')) $('ccCtx').innerHTML = '<div class="empty">로딩 중...</div>';
+    newVisitDraft();
+    setSeg(opts.seg || 'input');
+    await loadPatientData();
+    // 이름만으로 열었는데 기록에서 차트번호를 찾으면 채운다 (반대도)
+    if (S.visits.length) {
+      var v0 = S.visits[0];
+      if (!S.patient.chartNo && v0.chartNo) S.patient.chartNo = v0.chartNo;
+      if (!S.patient.patientName && v0.patientName) S.patient.patientName = v0.patientName;
+      if (!S.dirty && !S.currentId && S.draft) {
+        S.draft.chartNo = S.patient.chartNo; S.draft.patientName = S.patient.patientName;
+        if (!opts.keepType) { S.draft.visitType = 'revisit'; S.draft.doctorSection.visitType = 'revisit'; }
+        renderInput();
+      }
+      renderTitle();
+    } else if (!S.dirty && !S.currentId && S.draft) {
+      S.draft.visitType = 'first'; S.draft.doctorSection.visitType = 'first';
+      renderInput();
+    }
+  }
+  function renderTitle() {
+    var p = S.patient || {};
+    if ($('ccPtTitle')) $('ccPtTitle').innerHTML = esc(p.patientName || '(이름 없음)') + (p.chartNo ? ' <span class="cc-muted">#' + esc(p.chartNo) + '</span>' : '');
+  }
+  async function loadPatientData() {
+    var dbx = G('db'), p = S.patient;
+    if (!dbx || !p) return;
+    var mig = G('_migrateVisit');
+    // 방문 (orderBy 색인 이슈 회피 — 클라이언트 정렬)
+    try {
+      var q = dbx.collection('visits');
+      q = p.chartNo ? q.where('chartNo', '==', p.chartNo) : q.where('patientName', '==', p.patientName);
+      var snap = await q.get();
+      S.visits = Lib.sortVisits(snap.docs.map(function (d) { return mig(Object.assign({ id: d.id }, d.data())); }));
+    } catch (e) {
+      S.visits = [];
+      if ($('ccTimeline')) $('ccTimeline').innerHTML = '<div class="empty" style="color:var(--red)">기록 불러오기 실패: ' + esc(e && e.message || e) + '</div>';
+    }
+    // 바우처 · 환자 문서 · 최근 경과 (실패해도 화면은 그린다)
+    var lv = G('_loadPatientVouchers');
+    var jobs = [
+      lv && p.chartNo ? lv(p.chartNo).catch(function () {}) : Promise.resolve(),
+      loadClient(),
+      loadFollowups()
+    ];
+    await Promise.all(jobs);
+    renderTimeline();
+    renderContext();
+  }
+  async function loadClient() {
+    var dbx = G('db'), p = S.patient || {};
+    var id = Lib.clientDocId(p.chartNo, p.patientName);
+    S.client = null;
+    if (!dbx || !id) return;
+    try {
+      var snap = await dbx.collection('consultClients').doc(id).get();
+      S.client = snap.exists ? snap.data() : null;
+    } catch (e) { console.warn('consultClients 로드 스킵:', e && e.message || e); S.clientError = String(e && e.message || e); }
+  }
+  async function loadFollowups() {
+    var dbx = G('db');
+    S.followups = [];
+    var v = S.visits[0];
+    if (!dbx || !v || !v.id) return;
+    try {
+      var fs = await dbx.collection('visits').doc(v.id).collection('followups').orderBy('date', 'desc').limit(5).get();
+      S.followups = fs.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+    } catch (_) { S.followups = []; }
+  }
+
+  // ── C. 좌측 컨텍스트 ──────────────────────────────────────
+  function renderContext() {
+    var el = $('ccCtx');
+    if (!el) return;
+    var canC = can('doctor') || can('consult');
+    var cautions = Lib.activeCautions(S.client);
+    var memos = Lib.sortMemos((S.client && S.client.memos) || []);
+    var vouchers = (G('_chartVouchers') || []).filter(function (v) { return v && v.status !== 'refunded'; });
+    var VT = G('_VOUCHER_TYPE') || {}, VS = G('_VOUCHER_STATUS') || {};
+    var remL = G('_voucherRemainingLabel'), effS = G('_voucherEffectiveStatus');
+    var photos = S.visits.reduce(function (n, v) { return n + (((v.staffSection && v.staffSection.photos) || []).length); }, 0);
+
+    var h = '';
+    h += '<div class="cc-box cc-caution"><h4>⚠️ 주의 · 알러지<span class="sp"></span>' + (canC ? '' : '<span class="cc-lock">🔒 원장·상담만</span>') + '</h4>';
+    h += cautions.length ? cautions.map(function (c) {
+      return '<div class="cc-cline"><span>' + esc(c.text) + '</span>' + (canC ? '<button type="button" class="cc-x" title="주의 해제" data-act="cautionOff" data-id="' + esc(c.id) + '">×</button>' : '') + '</div>';
+    }).join('') : '<div class="cc-muted">등록된 주의사항 없음</div>';
+    if (canC) h += '<div class="cc-row" style="margin-top:6px"><input id="ccCautionIn" class="cc-in" style="flex:1;min-width:0" placeholder="예: 리도카인 알러지" maxlength="300"><button type="button" class="cc-btn" data-act="cautionAdd">+ 주의 추가</button></div>';
+    if (S.clientError) h += '<div class="cc-muted" style="color:var(--red);margin-top:4px">환자 메모 저장소를 못 읽었어요(규칙 배포 전일 수 있음).</div>';
+    h += '</div>';
+
+    h += '<div class="cc-box"><h4>📝 오늘 주소증</h4><div id="ccCCPreview" style="font-size:.84rem;white-space:pre-wrap">' + (S.draft && S.draft.chiefComplaint ? esc(S.draft.chiefComplaint) : '<span class="cc-muted">우측 입력에서 적어요</span>') + '</div></div>';
+
+    h += '<div class="cc-box"><h4>💬 공유 메모</h4>';
+    h += memos.length ? memos.map(function (m) {
+      return '<div class="cc-memo' + (m.pinned ? ' pinned' : '') + '"><div class="meta"><span>' + esc(String(m.at || '').slice(0, 10)) + ' · ' + esc(m.author || '') + (m.role ? ' (' + esc(roleLabel(m.role)) + ')' : '') + '</span><span class="sp"></span>'
+        + '<button type="button" class="cc-x" title="핀" data-act="memoPin" data-id="' + esc(m.id) + '">' + (m.pinned ? '📌' : '📍') + '</button>'
+        + '<button type="button" class="cc-x" title="삭제" data-act="memoDel" data-id="' + esc(m.id) + '">×</button></div>'
+        + '<div class="txt">' + esc(m.text) + '</div></div>';
+    }).join('') : '<div class="cc-muted">메모 없음</div>';
+    h += '<div class="cc-row" style="margin-top:6px"><textarea id="ccMemoIn" class="cc-in" rows="2" style="flex:1;min-width:0" placeholder="직원 공유 메모" maxlength="1000"></textarea><button type="button" class="cc-btn" data-act="memoAdd">+ 메모</button></div>';
+    h += '</div>';
+
+    h += '<div class="cc-box"><h4>🎫 바우처 <span class="cc-muted" style="font-weight:400">(표시만)</span></h4>';
+    if (!(S.patient && S.patient.chartNo)) h += '<div class="cc-muted">차트번호가 있어야 조회돼요</div>';
+    else h += vouchers.length ? vouchers.map(function (v) {
+      var eff = effS(v), st = VS[eff] || {};
+      return '<div class="cc-vch"><b>' + esc(v.productName || '바우처') + '</b><span class="cc-muted">' + esc(VT[v.type] || v.type || '') + '</span>'
+        + '<span style="font-weight:700">잔여 ' + esc(remL(v)) + '</span><span class="cc-badge" style="color:' + esc(st.color || '#374151') + ';background:' + esc(st.bg || '#f3f4f6') + '">' + esc(st.label || eff) + '</span></div>';
+    }).join('') : '<div class="cc-muted">보유 바우처 없음</div>';
+    h += '</div>';
+
+    h += '<div class="cc-box"><h4>📄 사진</h4><div style="font-size:.82rem">' + photos + '장 <span class="cc-muted">(방문 ' + S.visits.length + '회 합계)</span></div></div>';
+
+    h += '<div class="cc-box"><h4>📈 최근 경과</h4>';
+    h += S.followups.length ? S.followups.map(function (f) {
+      return '<div class="cc-memo"><div class="meta"><span>' + esc(f.date || '') + ' ' + '⭐'.repeat(Math.max(0, Math.min(5, Number(f.rating) || 0))) + '</span></div>' + (f.note ? '<div class="txt">' + esc(f.note) + '</div>' : '') + '</div>';
+    }).join('') : '<div class="cc-muted">경과 기록 없음</div>';
+    h += '</div>';
+    el.innerHTML = h;
+  }
+  function roleLabel(r) { return ({ doctor: '원장', consultant: '상담', staff: '스탭', multi: '관리' })[r] || r; }
+
+  async function clientOp(fn) {
+    var dbx = G('db'), p = S.patient || {};
+    var id = Lib.clientDocId(p.chartNo, p.patientName);
+    if (!dbx || !id) { alert('차트번호나 환자 이름이 있어야 저장돼요.'); return false; }
+    var ref = dbx.collection('consultClients').doc(id);
+    try {
+      var next = await dbx.runTransaction(async function (tx) {
+        var snap = await tx.get(ref);
+        var out = Lib.stripUndefined(fn(snap.exists ? snap.data() : null));
+        tx.set(ref, out, { merge: true });
+        return out;
+      });
+      S.client = Object.assign({}, S.client || {}, next);
+      S.clientError = '';
+      renderContext();
+      return true;
+    } catch (e) { alert('저장 실패: ' + (e && e.message || e)); return false; }
+  }
+  function ctxBase() { var p = S.patient || {}; return { chartNo: p.chartNo, name: p.patientName, by: by(), now: nowIso(), id: G('_uid')() }; }
+
+  // ── D. 중앙 타임라인 ──────────────────────────────────────
+  function syncFilterUi() {
+    var sel = $('ccMonth');
+    if (sel) {
+      var months = Lib.monthsOf(S.visits);
+      sel.innerHTML = '<option value="">전체 월</option>' + months.map(function (m) { return '<option value="' + m + '"' + (m === S.filter.month ? ' selected' : '') + '>' + m + '</option>'; }).join('');
+    }
+    var chips = document.querySelectorAll('#tab-consultChart .cc-fchip');
+    for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('on', chips[i].getAttribute('data-id') === S.filter.type);
+  }
+  function renderTimeline() {
+    var el = $('ccTimeline');
+    if (!el) return;
+    syncFilterUi();
+    var list = Lib.filterTimeline(S.visits, S.filter);
+    if (!S.visits.length) { el.innerHTML = '<div class="empty">방문 기록 없음 — 우측에서 첫 방문을 저장하세요</div>'; return; }
+    if (!list.length) { el.innerHTML = '<div class="empty">조건에 맞는 방문 없음</div>'; return; }
+    el.innerHTML = list.map(cardHtml).join('');
+  }
+  function cardHtml(v) {
+    var t = Lib.visitTypeOf(v);
+    var c = v.consultSection || {};
+    var orders = (c.confirmedOrders || []).filter(function (o) { return o && (o.procName || o.price); });
+    var m = Lib.visitMoney(v);
+    var note = Lib.visitNote(v);
+    var tags = Lib.visitTags(v);
+    var payB = m.status === 'paid' ? '<span class="cc-badge paid">수납완료</span>' : (m.status === 'waiting' ? '<span class="cc-badge waiting">수납대기</span>' : '');
+    return '<div class="cc-card' + (v.id === S.currentId ? ' sel' : '') + '" data-act="pick" data-id="' + esc(v.id) + '">'
+      + '<div class="cc-card-top"><b>' + esc(Lib.dateWithDay(v.date)) + '</b><span class="cc-muted">' + esc(Lib.visitDoctor(v)) + '</span>'
+      + (t ? '<span class="cc-badge ' + t + '">' + Lib.VISIT_TYPES[t] + '</span>' : '')
+      + (v.category ? '<span class="cc-badge">' + esc(v.category) + '</span>' : '') + payB + '</div>'
+      + (v.chiefComplaint ? '<div class="cc-muted">주소: ' + esc(v.chiefComplaint) + '</div>' : '')
+      + (note ? '<div class="cc-note">' + esc(note) + '</div>' : '')
+      + (tags.length ? '<div>' + tags.map(function (x) { return '<span class="cc-chip">' + esc(x) + '</span>'; }).join('') + '</div>' : '')
+      + orders.map(function (o) { return '<div class="cc-ol">· ' + esc(o.procName || '') + (Lib.orderQty(o) > 1 ? ' ×' + Lib.orderQty(o) : '') + ' — ' + Lib.won(o.price) + '원</div>'; }).join('')
+      + (orders.length || v.payment ? '<div class="cc-money">합계 ' + Lib.won(m.subtotal) + ' / 할인 ' + Lib.won(m.discount) + ' / 예약금 ' + Lib.won(m.deposit) + ' / 수납 ' + Lib.won(m.paid) + ' / 미수 ' + Lib.won(m.unpaid) + '</div>' : '')
+      + '<div class="cc-card-btns"><button type="button" class="cc-btn" data-act="copyVisit" data-id="' + esc(v.id) + '">📋 복사</button><button type="button" class="cc-btn" data-act="pick" data-id="' + esc(v.id) + '">✏️ 수정</button></div>'
+      + '</div>';
+  }
+
+  // ── E. 우측 오늘 입력 ─────────────────────────────────────
+  function newVisitDraft() {
+    var u = G('currentUser') || {};
+    var p = S.patient || {};
+    S.draft = Lib.newDraft({ chartNo: p.chartNo, patientName: p.patientName, date: Lib.ymd(new Date()),
+      doctorName: u.name || '', doctorId: u.id || '', visitType: S.visits.length ? 'revisit' : 'first' });
+    S.currentId = null;
+    S.dirty = false;
+    S.openedAt = new Date();
+    renderInput();
+  }
+  function loadVisitDraft(v) {
+    var d = clone(v);
+    d.visitType = Lib.visitTypeOf(v) || 'revisit';
+    d.category = v.category || '';
+    d.chiefComplaint = v.chiefComplaint || '';
+    d.doctorName = v.doctorName || '';
+    d.consultantName = v.consultantName || '';
+    d.payment = Object.assign({ discount: 0, deposit: 0, status: '' }, v.payment || {});
+    d.consultSection = Object.assign({ consultNote: '', confirmedOrders: [], extraMemo: '' }, d.consultSection || {});
+    d.doctorSection = Object.assign({ diagnosis: [] }, d.doctorSection || {});
+    d.staffSection = Object.assign({ photos: [], prepCards: [], generalMemo: '' }, d.staffSection || {});
+    delete d.id; delete d._followups;
+    S.draft = d;
+    S.currentId = v.id;
+    S.dirty = false;
+    S.openedAt = null;
+    renderInput();
+  }
+  function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label) + '</option>'; }
+  function renderInput() {
+    var el = $('ccInput');
+    var d = S.draft;
+    if (!el || !d) return;
+    var canD = can('doctor'), canC = can('consult');
+    var when = S.openedAt ? Lib.hm(S.openedAt) : '';
+    var h = '';
+    h += '<div class="cc-ihead"><input type="date" id="ccDate" value="' + esc(d.date || '') + '" aria-label="방문일"><span class="cc-muted" id="ccDay">' + esc(Lib.dateWithDay(d.date).slice(10)) + ' ' + esc(when) + '</span>'
+      + '<span style="flex:1"></span><span id="ccSaveBadge"></span><span id="ccPayBadge"></span></div>';
+    if (!S.currentId) h += '<div class="cc-muted" style="margin:-.3rem 0 .5rem">새 방문</div>';
+    h += '<div class="cc-grid2">'
+      + '<div><label class="cc-lbl" for="ccVType">방문유형</label><select id="ccVType" class="cc-in">' + opt('first', '초진', d.visitType) + opt('revisit', '재진', d.visitType) + '</select></div>'
+      + '<div><label class="cc-lbl" for="ccCat">구분</label><select id="ccCat" class="cc-in">' + opt('', '선택', d.category) + Lib.CATEGORIES.map(function (c) { return opt(c, c, d.category); }).join('') + '</select></div>'
+      + '<div><label class="cc-lbl" for="ccDoc">담당의</label><input id="ccDoc" class="cc-in" value="' + esc(d.doctorName || '') + '" autocomplete="off"></div>'
+      + '<div><label class="cc-lbl" for="ccCons">상담자</label><input id="ccCons" class="cc-in" value="' + esc(d.consultantName || '') + '" autocomplete="off"></div>'
+      + '</div>';
+    h += '<div class="cc-field"><label class="cc-lbl" for="ccCC">주소증</label><input id="ccCC" class="cc-in" value="' + esc(d.chiefComplaint || '') + '" placeholder="예: 입술 오돌토돌" autocomplete="off"></div>';
+    h += '<div class="cc-field"><label class="cc-lbl" for="ccNote">상담·지시 노트 ' + (canC ? '' : '<span class="cc-lock">🔒 읽기 전용</span>') + '</label>'
+      + '<textarea id="ccNote" class="cc-in" rows="7" placeholder="# 마취연고&#10;1 14 > Jx.&#10;> 비용x"' + (canC ? '' : ' readonly') + '>' + esc((d.consultSection && d.consultSection.consultNote) || '') + '</textarea></div>';
+    h += '<div class="cc-field"><label class="cc-lbl">진단 태그 ' + (canD ? '' : '<span class="cc-lock">🔒 원장만</span>') + '</label><div id="ccTags"></div>'
+      + (canD ? '<div class="cc-row" style="margin-top:4px"><input id="ccTagIn" class="cc-in" style="flex:1;min-width:0" placeholder="태그 입력 후 Enter" autocomplete="off"><button type="button" class="cc-btn" data-act="tagAdd">추가</button></div>' : '')
+      + '</div>';
+    h += '<div class="cc-field"><label class="cc-lbl">오더 ' + (canC ? '' : '<span class="cc-lock">🔒 읽기 전용</span>') + '</label>'
+      + (canC ? '<input type="search" id="ccOrderQ" class="cc-in" placeholder="🔍 수가표 검색 (시술명·분류·코드)" autocomplete="off"><div id="ccOrderRes" class="cc-oresults"></div>' : '')
+      + '<div id="ccOrders"></div></div>';
+    var pay = d.payment || {};
+    h += '<div class="cc-pay">'
+      + '<div class="ln"><span>합계</span><b id="ccSub">0</b></div>'
+      + '<div class="ln"><label for="ccDisc">할인</label><input id="ccDisc" inputmode="numeric" value="' + Lib.won(pay.discount || 0) + '"' + (canD || canC ? '' : ' readonly') + '></div>'
+      + '<div class="ln"><label for="ccDep">예약금</label><input id="ccDep" inputmode="numeric" value="' + Lib.won(pay.deposit || 0) + '"' + (canD || canC ? '' : ' readonly') + '></div>'
+      + '<div class="ln due"><span>잔금</span><span id="ccDue">0</span></div>'
+      + '<div class="ln sub"><span id="ccTaxLine"></span></div>'
+      + '</div>';
+    h += '<div class="cc-actions">'
+      + '<button type="button" class="cc-btn pri" data-act="save">💾 저장</button>'
+      + '<button type="button" class="cc-btn" data-act="copyDraft">📋 베가스 복사</button>'
+      + '<button type="button" class="cc-btn warn" data-act="payWaiting">⏳ 수납대기</button>'
+      + '<button type="button" class="cc-btn ok" data-act="payPaid">✅ 수납완료</button>'
+      + '</div>'
+      + '<div class="cc-muted" style="margin-top:6px">수납 결제는 베가스에서 합니다. 수납완료 = 베가스 수납 확인 표시.</div>';
+    el.innerHTML = h;
+    renderTags(); renderOrders(); renderBadges();
+  }
+  function renderTags() {
+    var el = $('ccTags'); if (!el) return;
+    var canD = can('doctor');
+    var list = (S.draft.doctorSection && S.draft.doctorSection.diagnosis) || [];
+    el.innerHTML = list.length ? list.map(function (x, i) {
+      return '<span class="cc-chip">' + esc(x.tag) + (x.detail ? '(' + esc(x.detail) + ')' : '') + (canD ? ' <button type="button" class="cc-x" style="padding:0;font-size:.75rem;min-height:0;min-width:0" data-act="tagDel" data-id="' + i + '">×</button>' : '') + '</span>';
+    }).join('') : '<span class="cc-muted">태그 없음</span>';
+  }
+  function orders() { return (S.draft.consultSection.confirmedOrders = S.draft.consultSection.confirmedOrders || []); }
+  function renderOrders() {
+    var el = $('ccOrders'); if (!el) return;
+    var canC = can('consult');
+    var list = orders();
+    el.innerHTML = list.length ? list.map(function (o) {
+      var q = Lib.orderQty(o), unit = Lib.orderUnitPrice(o);
+      return '<div class="cc-orow"><span class="nm">' + esc(o.procName || '(이름 없음)') + '</span><span class="cc-badge">' + (o.vatIncluded === false ? '비과세' : '과세') + '</span>'
+        + '<div class="ctl"><span class="cc-qty"><button type="button" data-act="qtyDec" data-id="' + esc(o.orderId) + '"' + (canC ? '' : ' disabled') + '>−</button><span>' + q + '</span><button type="button" data-act="qtyInc" data-id="' + esc(o.orderId) + '"' + (canC ? '' : ' disabled') + '>＋</button></span>'
+        + '<input class="cc-unit" data-unit="' + esc(o.orderId) + '" inputmode="numeric" value="' + Lib.won(unit) + '" aria-label="단가"' + (canC ? '' : ' readonly') + '>'
+        + '<span class="cc-amt" data-amt="' + esc(o.orderId) + '">' + Lib.won(o.price) + '원</span>'
+        + (canC ? '<button type="button" class="cc-x" title="삭제" data-act="orderDel" data-id="' + esc(o.orderId) + '">×</button>' : '') + '</div></div>';
+    }).join('') : '<div class="cc-muted" style="padding:.3rem 0">오더 없음</div>';
+    renderMoney();
+  }
+  function currentCalc() {
+    var p = S.draft.payment || {};
+    return Lib.computePayment(orders(), { discount: p.discount, deposit: p.deposit });
+  }
+  function renderMoney() {
+    var c = currentCalc();
+    if ($('ccSub')) $('ccSub').textContent = Lib.won(c.subtotal) + '원';
+    if ($('ccDue')) $('ccDue').textContent = Lib.won(c.amountDue) + '원';
+    if ($('ccTaxLine')) $('ccTaxLine').textContent = '과세 ' + Lib.won(c.taxable) + ' (부가세 참고 ' + Lib.won(c.vat) + ') · 비과세 ' + Lib.won(c.nonTaxable);
+  }
+  function renderBadges() {
+    var sb = $('ccSaveBadge'), pb = $('ccPayBadge');
+    if (sb) sb.innerHTML = S.dirty ? '<span class="cc-badge dirty">미저장</span>' : (S.currentId ? '<span class="cc-badge saved">저장됨</span>' : '');
+    var st = S.draft && S.draft.payment && S.draft.payment.status;
+    if (pb) pb.innerHTML = st === 'paid' ? '<span class="cc-badge paid">수납완료</span>' : (st === 'waiting' ? '<span class="cc-badge waiting">수납대기</span>' : '');
+  }
+  function markDirty() { if (!S.dirty) { S.dirty = true; renderBadges(); } }
+
+  function renderOrderResults() {
+    var el = $('ccOrderRes'), inp = $('ccOrderQ');
+    if (!el || !inp) return;
+    var q = inp.value.trim();
+    if (!q) { el.innerHTML = ''; return; }
+    var procs = G('_procCache') || [];
+    if (!procs.length) { el.innerHTML = '<div class="cc-muted">수가표를 불러오는 중이거나 비어 있어요</div>'; return; }
+    var res = Lib.searchProcs(procs, q, procName, 12);
+    el.innerHTML = res.length ? res.map(function (p) {
+      return '<button type="button" class="cc-ores" data-act="orderAdd" data-id="' + esc(p.procId) + '"><span>' + esc(procName(p)) + ' <span class="cc-muted">' + esc(p.category || '') + '</span></span><b>' + Lib.won(p.price) + '원</b></button>';
+    }).join('') : '<div class="cc-muted">검색 결과 없음</div>';
+  }
+  function addOrder(procId) {
+    var procs = G('_procCache') || [];
+    var p = null;
+    for (var i = 0; i < procs.length; i++) if (procs[i].procId === procId) { p = procs[i]; break; }
+    if (!p) return;
+    orders().push(Lib.orderFromProc(p, G('_uid')(), procName));
+    if ($('ccOrderQ')) $('ccOrderQ').value = '';
+    renderOrderResults();
+    renderOrders();
+    markDirty();
+  }
+  function changeQty(orderId, delta) {
+    var list = orders();
+    for (var i = 0; i < list.length; i++) if (list[i].orderId === orderId) list[i] = Lib.setOrderQty(list[i], Lib.orderQty(list[i]) + delta);
+    renderOrders(); markDirty();
+  }
+
+  // 입력칸 → draft (입력칸은 다시 만들지 않는다)
+  function absorbInputs(withTag) {
+    var d = S.draft; if (!d) return;
+    if ($('ccDate')) d.date = $('ccDate').value || d.date;
+    if ($('ccVType')) { d.visitType = $('ccVType').value; d.doctorSection.visitType = d.visitType; }
+    if ($('ccCat')) d.category = $('ccCat').value;
+    if ($('ccDoc')) d.doctorName = $('ccDoc').value.trim();
+    if ($('ccCons')) d.consultantName = $('ccCons').value.trim();
+    if ($('ccCC')) d.chiefComplaint = $('ccCC').value;
+    if ($('ccNote') && can('consult')) d.consultSection.consultNote = $('ccNote').value;
+    d.payment = d.payment || {};
+    if ($('ccDisc')) d.payment.discount = Lib.toInt($('ccDisc').value);
+    if ($('ccDep')) d.payment.deposit = Lib.toInt($('ccDep').value);
+    var tagIn = $('ccTagIn');
+    if (withTag && tagIn && tagIn.value.trim() && can('doctor')) { d.doctorSection.diagnosis = Lib.addDiagTag(d.doctorSection.diagnosis, tagIn.value); tagIn.value = ''; renderTags(); }
+  }
+
+  // ── 저장 ─────────────────────────────────────────────────
+  async function save(paymentStatus) {
+    if (S.saving || !S.draft) return;
+    var dbx = G('db');
+    if (!dbx) return;
+    absorbInputs(true);
+    var d = S.draft;
+    d.chartNo = (S.patient && S.patient.chartNo) || d.chartNo || '';
+    d.patientName = (S.patient && S.patient.patientName) || d.patientName || '';
+    if (!String(d.chartNo).trim() && !String(d.patientName).trim()) { alert('차트번호나 환자 이름 중 하나는 입력해주세요.'); return; }
+    var canD = can('doctor'), canC = can('consult'), canSt = can('staff');
+    if (S.currentId && paymentStatus !== undefined && !canD && !canC) { alert('수납 상태는 원장·상담 권한이 있어야 바꿀 수 있어요.'); return; }
+    var rec = G('_reconcilePrepCards');
+    if (rec) rec(d);                         // 확정 오더 → 준비 카드(재고 엔진 연동)
+    var comp = G('_chartComputeStatus');
+    var status = comp ? comp(d) : (d.status || 'draft');
+    var now = nowIso();
+    var isNew = !S.currentId;
+    var payload = Lib.buildVisitPayload(d, { isNew: isNew, canDoctor: canD, canConsult: canC, canStaff: canSt, status: status, now: now, by: by(), paymentStatus: paymentStatus });
+    S.saving = true;
+    try {
+      if (isNew) {
+        var ref = await dbx.collection('visits').add(payload);
+        S.currentId = ref.id;
+      } else {
+        await dbx.collection('visits').doc(S.currentId).update(payload);
+      }
+      d.status = status;
+      if (payload.payment) d.payment = payload.payment;
+      if (payload.consultSection) d.consultSection = payload.consultSection;
+      S.dirty = false;
+      toast(paymentStatus === 'paid' ? '✅ 저장 · 수납완료' : (paymentStatus === 'waiting' ? '✅ 저장 · 수납대기' : '✅ 저장 완료'));
+      var keepId = S.currentId;
+      await loadPatientData();
+      var v = null;
+      for (var i = 0; i < S.visits.length; i++) if (S.visits[i].id === keepId) { v = S.visits[i]; break; }
+      if (v) loadVisitDraft(v); else renderBadges();
+      renderTimeline();
+    } catch (e) {
+      alert('저장 실패: ' + (e && e.message || e));
+    } finally { S.saving = false; }
+  }
+
+  // ── 복사 ─────────────────────────────────────────────────
+  function copyText(text) {
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+      if (ok) toast('📋 복사됨'); else alert('복사하지 못했어요. 길게 눌러 직접 복사해 주세요.\n\n' + text);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast('📋 복사됨'); }, fallback);
+    else fallback();
+  }
+  function draftCopyText() {
+    absorbInputs();
+    var d = S.draft;
+    return Lib.buildVegasCopy(Object.assign({}, d, { payment: { discount: d.payment.discount, deposit: d.payment.deposit } }));
+  }
+
+  // ── 이벤트 ───────────────────────────────────────────────
+  function setSeg(seg) {
+    S.seg = seg;
+    var g = $('ccGrid'); if (g) g.setAttribute('data-seg', seg);
+    var bs = document.querySelectorAll('#ccSeg button');
+    for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', bs[i].getAttribute('data-id') === seg);
+  }
+  async function confirmDiscard() {
+    if (!S.dirty) return true;
+    return ask('저장하지 않은 입력이 있어요. 버리고 이동할까요?');
+  }
+  async function onClick(ev) {
+    var t = ev.target.closest('[data-act]');
+    if (!t || !t.closest('#consultChartBody')) return;
+    var act = t.getAttribute('data-act'), id = t.getAttribute('data-id');
+    if (act === 'copyVisit') ev.stopPropagation();
+    switch (act) {
+      case 'newPatientToggle':
+        S.newOpen = !S.newOpen; $('ccNewPatient').style.display = S.newOpen ? '' : 'none';
+        if (S.newOpen) $('ccNewChart').focus();
+        break;
+      case 'newPatientOpen':
+        await openPatient($('ccNewChart').value, $('ccNewName').value);
+        break;
+      case 'openPatient':
+        await openPatient(t.getAttribute('data-chart'), t.getAttribute('data-name'));
+        break;
+      case 'openQuery': {
+        var q = S.searchQ.trim();
+        if (/^\d+$/.test(q)) await openPatient(q, ''); else await openPatient('', q);
+        break;
+      }
+      case 'back':
+        if (!(await confirmDiscard())) return;
+        S.dirty = false; showView('search');
+        loadRecent();
+        break;
+      case 'newVisit':
+        if (!(await confirmDiscard())) return;
+        newVisitDraft(); renderTimeline(); renderContext(); setSeg('input');
+        break;
+      case 'refresh':
+        if (!(await confirmDiscard())) return;
+        await loadPatientData();
+        if (S.currentId) { var cur = findVisit(S.currentId); if (cur) loadVisitDraft(cur); else newVisitDraft(); }
+        break;
+      case 'seg': setSeg(id); break;
+      case 'ftype': S.filter.type = id; renderTimeline(); break;
+      case 'pick': {
+        if (id === S.currentId) { setSeg('input'); break; }
+        if (!(await confirmDiscard())) return;
+        var v = findVisit(id);
+        if (v) { loadVisitDraft(v); renderTimeline(); renderContext(); setSeg('input'); }
+        break;
+      }
+      case 'copyVisit': { var cv = findVisit(id); if (cv) copyText(Lib.buildVegasCopy(cv)); break; }
+      case 'copyDraft': copyText(draftCopyText()); break;
+      case 'save': await save(undefined); break;
+      case 'payWaiting': await save('waiting'); break;
+      case 'payPaid': await save('paid'); break;
+      case 'tagAdd': {
+        var ti = $('ccTagIn'); if (!ti || !ti.value.trim()) break;
+        S.draft.doctorSection.diagnosis = Lib.addDiagTag(S.draft.doctorSection.diagnosis, ti.value);
+        ti.value = ''; renderTags(); markDirty(); break;
+      }
+      case 'tagDel':
+        S.draft.doctorSection.diagnosis.splice(Number(id), 1); renderTags(); markDirty(); break;
+      case 'orderAdd': addOrder(id); break;
+      case 'orderDel': {
+        var l = orders();
+        for (var i = 0; i < l.length; i++) if (l[i].orderId === id) { l.splice(i, 1); break; }
+        renderOrders(); markDirty(); break;
+      }
+      case 'qtyInc': changeQty(id, 1); break;
+      case 'qtyDec': changeQty(id, -1); break;
+      case 'cautionAdd': {
+        var ci = $('ccCautionIn'); var text = ci ? ci.value.trim() : '';
+        if (!text) break;
+        var base = ctxBase(); base.text = text;
+        if (await clientOp(function (doc) { return Lib.addCaution(doc, base); })) toast('⚠️ 주의 추가됨');
+        break;
+      }
+      case 'cautionOff':
+        if (!(await ask('이 주의사항을 해제할까요? (기록은 남아요)'))) return;
+        await clientOp(function (doc) { return Lib.deactivateCaution(doc, id, ctxBase()); });
+        break;
+      case 'memoAdd': {
+        var mi = $('ccMemoIn'); var mt = mi ? mi.value.trim() : '';
+        if (!mt) break;
+        var mb = ctxBase(); mb.text = mt; mb.role = G('_chartMyRole')();
+        await clientOp(function (doc) { return Lib.addMemo(doc, mb); });
+        break;
+      }
+      case 'memoPin': await clientOp(function (doc) { return Lib.toggleMemoPin(doc, id, ctxBase()); }); break;
+      case 'memoDel':
+        if (!(await ask('이 메모를 삭제할까요?'))) return;
+        await clientOp(function (doc) { return Lib.removeMemo(doc, id, ctxBase()); });
+        break;
+    }
+  }
+  function findVisit(id) {
+    for (var i = 0; i < S.visits.length; i++) if (S.visits[i].id === id) return S.visits[i];
+    return null;
+  }
+  function onInput(ev) {
+    var t = ev.target, id = t.id;
+    if (id === 'ccSearch') { S.searchQ = t.value; renderPatientList(); return; }
+    if (id === 'ccTlQ') { S.filter.q = t.value; renderTimeline(); return; }
+    if (id === 'ccOrderQ') { renderOrderResults(); return; }
+    if (!S.draft || !t.closest('#ccInput')) return;
+    if (id === 'ccCC') { S.draft.chiefComplaint = t.value; var pv = $('ccCCPreview'); if (pv) pv.textContent = t.value || ''; }
+    if (id === 'ccDisc' || id === 'ccDep') {
+      S.draft.payment = S.draft.payment || {};
+      S.draft.payment[id === 'ccDisc' ? 'discount' : 'deposit'] = Lib.toInt(t.value);
+      renderMoney();
+    }
+    if (id === 'ccTagIn' || id === 'ccOrderQ') return;
+    markDirty();
+  }
+  function onChange(ev) {
+    var t = ev.target;
+    if (t.id === 'ccMonth') { S.filter.month = t.value; renderTimeline(); return; }
+    if (t.id === 'ccDate' && $('ccDay')) { $('ccDay').textContent = Lib.dateWithDay(t.value).slice(10); }
+    if (t.id === 'ccDisc' || t.id === 'ccDep') t.value = Lib.won(Lib.toInt(t.value));
+    var unitId = t.getAttribute && t.getAttribute('data-unit');
+    if (unitId) {
+      var l = orders();
+      for (var i = 0; i < l.length; i++) if (l[i].orderId === unitId) l[i] = Lib.setOrderUnitPrice(l[i], t.value);
+      renderOrders(); markDirty(); return;
+    }
+    if (t.closest && t.closest('#ccInput') && t.id !== 'ccOrderQ' && t.id !== 'ccTagIn') { absorbInputs(); markDirty(); }
+  }
+  function onKey(ev) {
+    if (ev.key !== 'Enter' || ev.isComposing) return;
+    var id = ev.target.id;
+    if (id === 'ccTagIn') { ev.preventDefault(); var b = document.querySelector('#ccInput [data-act=tagAdd]'); if (b) b.click(); }
+    else if (id === 'ccCautionIn') { ev.preventDefault(); var c = document.querySelector('#ccCtx [data-act=cautionAdd]'); if (c) c.click(); }
+    else if (id === 'ccNewChart' || id === 'ccNewName') { ev.preventDefault(); openPatient($('ccNewChart').value, $('ccNewName').value); }
+    else if (id === 'ccOrderQ') {
+      ev.preventDefault();
+      var first = document.querySelector('#ccOrderRes [data-act=orderAdd]');
+      if (first) first.click();
+    }
+  }
+
+  // ── 진입 ─────────────────────────────────────────────────
+  async function open() {
+    if (!Lib) return;
+    injectStyle();
+    if (!mount()) return;
+    var ef = G('ensureFeeData');
+    if (ef) Promise.resolve().then(ef).catch(function (e) { console.warn('수가표 로드 실패:', e && e.message || e); });
+    if (S.view === 'chart' && S.patient) {
+      showView('chart');
+      if (!S.dirty) {
+        await loadPatientData();
+        if (S.currentId) { var cur = findVisit(S.currentId); if (cur) loadVisitDraft(cur); }
+      }
+      return;
+    }
+    showView('search');
+    if ($('ccSearch')) $('ccSearch').value = S.searchQ;
+    await loadRecent();
+  }
+
+  window.ConsultChartTab = {
+    open: open,
+    openPatient: openPatient,
+    _state: S
+  };
+})();
