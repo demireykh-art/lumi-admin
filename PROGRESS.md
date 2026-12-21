@@ -1,3 +1,21 @@
+# PROGRESS — 💬 상담 CRM 탭 몰입 모드 · CRM 세션 초기화 (2026-12-22, 상담 CRM 작업창 1/2)
+
+main 60cd6a7 기준 → b2d7249 배포. 원장님 요청(12/22 01:13 "상담crm창 작업하는 창이 작아").
+
+- 원인: CRM iframe 이 일반 탭 셸(로고 헤더 67px · .content/.card 패딩 · 고정 하단 탭바 74px) 안에 있어 1280×800 에서 보이는 작업창 1219×586(73%).
+  로그아웃이 reload 없이 UI 만 리셋해 iframe 이 이전 계정 토큰을 물고 있었음(12/21 desk PC 마스킹 오표시).
+- [x] `body.crm-focus`(헬퍼 `_crmFocus`) — showTop 에서 `view==='crm'` 일 때만 켬, showTopHome·openFineshotTab·openInventoryFromTop·예전 탭 클릭·displayTabs·logout·showApp 에서 끔.
+      CSS 는 스타일시트 끝 `body.crm-focus` 스코프만(헤더·#mainBottomNav·FAB 숨김, content/card 여백 0, #crmFrame flex 채움 · `body.crm-focus.mui-on #crmFrame` 으로 모바일 !important 높이 규칙 이김).
+      CRM 헤더 줄에 ⌂ 홈 버튼 추가(로고 헤더 대신).
+- [x] `CrmTab.reset()`(crm-tab.js) — iframe src=about:blank · currentView 초기화 → 다음 open() 때 새로 로드돼 need-token 으로 새 토큰 요청. logout()·showApp() 에서 호출.
+      토큰 응답 조건(shouldAnswer)·배지 처리는 그대로. 캐시 `crm-tab.js?v=20261222a`.
+- 검증: `node --test test/crm test/ui` 63/63 · 전체 450 중 441 통과(9 실패 = test/rules 에뮬레이터 없음, 기준선) · 인라인 스크립트 3개·crm-tab.js `node --check` 통과.
+  헤드리스 정적 프로브(Chrome, staff.html 실제 CSS·마크업): crm-focus 에서 iframe left 0 · 폭 = 창 폭 · top 39.5 · bottom = 뷰포트 끝, 헤더·탭바 display:none / crm-focus 없으면 헤더 block·탭바 flex(기존 그대로).
+  (Firebase 로그인 포함 실제 앱 흐름 헤드리스는 미실시 — 정적 프로브만)
+- 배포 확인: staff.html HTTP 200 · 라이브 md5 = main(8b1410fd…) · crm-focus 문자열 있음 · crm-tab.js?v=20261222a HTTP 200(function reset 포함).
+- 남은 것: 2/2 [lumi-crm] 작업창 공간 극대화(매뉴얼 오버레이·열 폭·상단바 슬림) — iframe 폭이 1280 초과가 되어 lumi-crm 이 xl 레이아웃으로 바뀜(2/2 에서 조정).
+  실제 기기(데스크 PC·아이폰)에서 로그아웃→다른 계정 로그인 후 CRM 마스킹이 새 계정 기준인지 확인 필요.
+
 # PROGRESS — 🔐 통합앱 로그인 전환 박자 수정 (2026-12-22)
 
 main f744d49 기준. 원장님 아이폰 Face ID 자동완성 로그인 때 전환이 덜컹이던 문제(#22355).
