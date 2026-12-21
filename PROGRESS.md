@@ -1,3 +1,25 @@
+# PROGRESS — 🔐 통합앱 로그인 전환 박자 수정 (2026-12-22)
+
+main f744d49 기준. 원장님 아이폰 Face ID 자동완성 로그인 때 전환이 덜컹이던 문제(#22355).
+
+- 원인: ① 로그인 폼이 세션 판정 전부터 살아 있고, 관리자 복원 가드(토큰 갱신 + settings 7문서 순차 조회 뒤 signOut)가 늦게 와서
+  자동완성으로 채운 비번칸을 지우고 🔒 를 띄움 · attemptLogin 의 `_loginSeq++` 가 `await setPersistence` 뒤라 그 창에서 가드가 직접 로그인을 못 봄
+  ② 로그인 버튼 잠금·재진입 가드 없음(1~4초 무반응 + 이중 제출) ③ 공용계정 showApp 이 displayTabs(inventory) → await initInventoryTab → showTopHome 순서라
+  '재고' 화면이 먼저 보였다가 홈으로 점프 ④ checkAuth() 가 mobile-ui.js 로드 전에 불려 복원이 빠르면 탭바·홈 착지 누락.
+- [x] P0-1 `#loginScreen data-auth="checking|ready"` 게이트(⏳ 세션 확인 중… · 폼 disabled · 15초 안전 해제) · `lumi_last_login{email,admin}` 캐시로
+      관리자 재오픈 시 네트워크 전에 즉시 signOut · null 분기는 입력·제출 중이면 값/포커스/문구 안 덮음(비번칸 강제 클리어 제거, 🔒 1회) ·
+      복원 콜백 await 뒤마다 `_loginSeq` 확인 · 실패 분기 signOut 도 확인 후 · 가드에 `_loggingIn` 포함(가드 자체는 유지)
+- [x] P0-2 attemptLogin `_loggingIn` 재진입 가드 · 잠금/seq/interactive/버튼 '로그인 중…' 을 setPersistence 앞으로 · showApp·실패 때 원복 ·
+      같은 계정 재로그인(Firebase 이벤트 없음)은 attemptLogin 이 `_handleAuthState` 를 직접 호출
+- [x] P0-3 공용계정 showTopHome() 을 재고 로딩 앞으로 · loginScreen 숨김/appContainer 표시는 홈·afterLogin 세팅 뒤 같은 동기 틱 · 재고 데이터는 그 뒤에 채움
+- [x] P1 복원 토큰 `getIdToken()`(권한 오류 때만 강제 갱신) · resolveRole ∥ refreshBizAdminStatus 병렬(실패 시 1회 순차 재시도 — 비관리자 오차단 방지) ·
+      `checkAuth()` 를 booking-board-tab.js 뒤 별도 인라인 스크립트로 이동. 외부 JS 는 안 고쳐 ?v= 변경 없음
+- [x] 테스트 test/ui/staff-login-transition.test.mjs 7건 · 전체 437+7 중 실패 9 = test/rules(에뮬레이터 없음, 기준선) · 인라인 스크립트 node --check 통과
+- [x] 목(mock) Firebase 헤드리스 Chrome 390×844 실측: 관리자 세션 복원(캐시 없음) → 1RTT 뒤 ID 채움+🔒 → 자동완성·이중 제출 signIn 1회 → 첫 앱 프레임 tophome(재고 프레임 0) ·
+      관리자 캐시 → Firestore 조회 0회로 즉시 재인증 화면 · 같은 탭 새로고침/직원 복원 → 바로 홈 · 직원 탭바 홈|상담|재고|근태|더 보기 · 콘솔 오류 0
+
+---
+
 # PROGRESS — 📅 자체 예약판 Phase 1-A 3/3 · 통합앱 연결 · 상담 차트 프리필 (2026-12-21)
 
 main f3c8816 기준. 단계마다 커밋.

@@ -560,3 +560,13 @@
   담당의(yoo 유경훈 / kim 김민정 / care 빈칸) · 예약금(입금 매칭된 경우만 depositAmount) · consultNote `[예약] 날짜 시작 트랙 · 시술 · 메모: …`.
   저장: visits 에 `appointmentId`(있을 때만 — 없는 방문엔 필드 안 생김) + 신규 저장 직후 `appointments/{id}.visitId` update — 규칙에 막혀도(상담 권한만 있는 직원) `console.warn` 만 하고 방문 저장은 성공.
 - 테스트: `node --test test/booking test/consult test/ui`.
+
+## 🔐 통합앱 로그인 전환 (2026-12-22)
+
+- `#loginScreen data-auth="checking"` 으로 시작 — 첫 onAuthStateChanged 판정(`_handleAuthState`)이 끝나면 `_setLoginGate('ready')` 로 폼을 푼다(15초 안전 해제).
+- 관리자 재인증 가드(앱 재오픈 = 비번 재입력)는 유지. `localStorage.lumi_last_login{email,admin}` 이 관리자면 첫 이벤트에서 네트워크 전에 바로 signOut 해서 처음부터 ID 채움 + 🔒 화면.
+  null 분기는 입력·제출 중(`_loggingIn`·`_interactiveLogin`·값·포커스)이면 칸을 덮지 않는다.
+- `attemptLogin` 은 await 전에 `_loggingIn`·`_loginSeq++`·`_interactiveLogin`·버튼 '로그인 중…'. 복원 콜백은 await 뒤마다 `_loginSeq` 가 바뀌면 빠진다.
+  같은 계정 재로그인은 Firebase 가 이벤트를 안 보내므로 attemptLogin 이 `_handleAuthState` 를 직접 부른다.
+- `showApp` 은 첫 화면(홈·탭바·아바타)을 다 세팅한 뒤 로그인 화면을 걷고, 공용계정 재고 로딩은 그 뒤. `checkAuth()` 는 외부 JS(mobile-ui.js 등) 뒤 별도 스크립트에서 호출.
+- 테스트: `node --test test/ui` (`staff-login-transition.test.mjs`).
