@@ -52,7 +52,7 @@ test('계정 유형별 _isPersonalStaff · 상담 허용 (공용·관리자·crm
     assert.equal(r.consult, !a.personal, a.name);
   }
   assert.equal(judge(null).personal, false, '로그인 전');
-  assert.deepEqual(JSON.parse(JSON.stringify(judge(null).views)).sort(), ['consult', 'consultChart', 'crm', 'survey']);
+  assert.deepEqual(JSON.parse(JSON.stringify(judge(null).views)).sort(), ['consult', 'consultBoard', 'consultChart', 'crm', 'survey']);
 });
 
 test('CRM 노출(canSee) = 관리자 ∥ crmAccess — 개인계정 탭바·퀵카드에서 상담 탭 사라짐', () => {

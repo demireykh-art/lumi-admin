@@ -910,6 +910,11 @@
     if (ef) Promise.resolve().then(ef).catch(function (e) { console.warn('수가표 로드 실패:', e && e.message || e); });
     if (opts.chartNo || opts.name) {
       await openPatient(String(opts.chartNo || ''), String(opts.name || ''), { seg: 'input', keepType: true });
+      // 🗂 데스크 현황판: 접수 때 만든(또는 연결한) 오늘 방문이 있으면 새 초안 대신 그 방문을 연다 — 같은 날 방문 중복 방지
+      if (opts.visitId && !S.dirty) {
+        var vcur = findVisit(String(opts.visitId));
+        if (vcur) { loadVisitDraft(vcur); renderTimeline(); return; }
+      }
       if (opts.appointmentId) await prefillFromAppointment(String(opts.appointmentId));
       return;
     }

@@ -1211,6 +1211,14 @@
                             </span>
                             <span class="home-row-arrow">›</span>
                         </button>
+                        <button type="button" class="home-row" id="topHomeConsultBoardBtn" style="display:none" onclick="showTop('consultBoard')">
+                            <span class="home-row-icon">🗂</span>
+                            <span class="home-row-body">
+                                <span class="home-row-title">데스크 현황판</span>
+                                <span class="home-row-desc">오늘 예약 → 접수·진행 → 수납 · 진료의 필터</span>
+                            </span>
+                            <span class="home-row-arrow">›</span>
+                        </button>
                         <button type="button" class="home-row" id="topHomeBookingBtn" style="display:none" onclick="showTop('booking')">
                             <span class="home-row-icon">📅</span>
                             <span class="home-row-body">
@@ -1708,6 +1716,17 @@
                         <span class="view-title">🩺 상담 차트</span>
                     </div>
                     <div id="consultChartBody"></div>
+                </div>
+            </div>
+
+            <!-- === 🗂 데스크 현황판 (상담 차트 Phase 2 1/2 · consult-board-lib.js + consult-board-tab.js) === -->
+            <div class="tab-content" id="tab-consultBoard">
+                <div class="card" style="margin-bottom:0">
+                    <div class="card-title view-head">
+                        <button class="view-btn" onclick="showTopHome()">← 홈</button>
+                        <span class="view-title">🗂 데스크 현황판</span>
+                    </div>
+                    <div id="consultBoardBody"></div>
                 </div>
             </div>
 
@@ -4089,7 +4108,7 @@
         }
         // 💬 개인계정에서 숨기는 상담 화면 (홈 행·더 보기·탭바·퀵카드·딥링크 모두 showTop 가드로 막힌다)
         //   유지: charting(📋 상담 차팅 — 시술 준비카드·재고 차감), booking(📅 예약판), chat(🗨️ 고객 채팅)
-        const _CONSULT_VIEWS=['crm','consult','consultChart','survey'];
+        const _CONSULT_VIEWS=['crm','consult','consultChart','consultBoard','survey'];
         function _consultAllowed(){ return !_isPersonalStaff(); }
         window._isPersonalStaff=_isPersonalStaff; window._consultAllowed=_consultAllowed;
 
@@ -5562,6 +5581,9 @@
             // 🩺 상담 차트(consult-chart-tab.js): 상담 차팅과 같은 대상
             const consultChartBtn=document.getElementById('topHomeConsultChartBtn');
             if(consultChartBtn) consultChartBtn.style.display=(_chartVisible && _consultAllowed())?'flex':'none';
+            // 🗂 데스크 현황판(consult-board-tab.js): 예약판 편집 권한(bizAdmins·adminHigh·crmAccess = 규칙 isBookingEditor) 대상 — 데스크 공용계정 포함
+            const consultBoardBtn=document.getElementById('topHomeConsultBoardBtn');
+            if(consultBoardBtn) consultBoardBtn.style.display=((isBizAdmin || isAdminHigh || canCrm) && _consultAllowed())?'flex':'none';
             // 📅 예약판(booking-board-tab.js): 로그인한 모든 직원에게 노출(읽기) — 등록·수정은 탭 안에서 권한 확인
             const bookingBtn=document.getElementById('topHomeBookingBtn');
             if(bookingBtn) bookingBtn.style.display='flex';
@@ -12489,6 +12511,8 @@
                 _openHandover();
             }else if(view==='consultChart'){
                 if(window.ConsultChartTab) ConsultChartTab.open();
+            }else if(view==='consultBoard'){
+                if(window.ConsultBoardTab) ConsultBoardTab.open();
             }else if(view==='booking'){
                 if(window.BookingBoardTab) BookingBoardTab.open();
             }else if(view==='charting'){
@@ -26728,15 +26752,17 @@
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261222b"></script>
-    <script src="mobile-nav.js?v=20261221d"></script>
-    <script src="mobile-ui.js?v=20261222a"></script>
+    <script src="mobile-nav.js?v=20261222d"></script>
+    <script src="mobile-ui.js?v=20261222d"></script>
     <script src="consult-chart-lib.js?v=20261222c"></script>
     <script src="consult-sets-lib.js?v=20261222c"></script>
     <script src="consult-sets-tab.js?v=20261222c"></script>
-    <script src="consult-chart-tab.js?v=20261222c"></script>
+    <script src="consult-chart-tab.js?v=20261222d"></script>
     <script src="booking-lib.js?v=20261222b"></script>
     <script src="booking-sync-lib.js?v=20261222b"></script>
     <script src="booking-board-tab.js?v=20261222b"></script>
+    <script src="consult-board-lib.js?v=20261222d"></script>
+    <script src="consult-board-tab.js?v=20261222d"></script>
     <script>
         // 🔐 세션 복원 시작 — 반드시 mobile-ui.js 뒤. 앞에서 부르면 복원이 빠를 때 showApp 이 window.MobileUi 생성 전에 돌아
         //   탭바 구성(setTabs)·모바일 홈 착지(afterLogin)가 빠진다.

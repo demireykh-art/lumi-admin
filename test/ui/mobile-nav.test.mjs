@@ -266,3 +266,13 @@ test('📅 예약판: 더 보기 업무 섹션 행은 show.booking 일 때만', 
     assert.ok(!off.some(r => r && r.key === 'booking'));
   }
 });
+
+test('🗂 데스크 현황판: 탭바 홈 활성 · 더 보기 업무 행은 show.consultBoard 일 때만 · 하단 탭 추가 없음', () => {
+  assert.equal(N.VIEW_GROUP.consultBoard, 'home');
+  assert.equal(N.activeTabFor('consultBoard', ['home', 'crm', 'inventory', 'more']), 'home');
+  const mobileTabs = ['home', 'more'];
+  const work = (secs) => secs.find(s => s.key === 'work').rows;
+  const row = work(N.moreSections({ tabs: ['attendance'], mobileTabs, show: { consultBoard: true } })).find(r => r && r.key === 'consultBoard');
+  assert.ok(row); assert.equal(row.action.view, 'consultBoard');
+  assert.ok(!work(N.moreSections({ tabs: ['attendance'], mobileTabs, show: {} })).some(r => r && r.key === 'consultBoard'));
+});

@@ -101,7 +101,7 @@ test('2/2: 오늘 진료일정 칩 갱신 때 퀵 카드도 다시 그림 · 새
   const i = html.indexOf('function _renderHomeTodayStatus(){');
   assert.ok(i > 0);
   assert.ok(html.slice(i, i + 400).includes('MobileUi.renderQuick()'));
-  assert.ok(html.includes('mobile-nav.js?v=20261221d') && html.includes('mobile-ui.js?v=20261222a'));
+  assert.ok(html.includes('mobile-nav.js?v=20261222d') && html.includes('mobile-ui.js?v=20261222d'));
   const ui = readFileSync(join(ROOT, 'mobile-ui.js'), 'utf8');
   assert.ok(ui.includes("runAction(r.action, 'more')"), '더 보기 행 → origin more');
   assert.ok(ui.includes('window._renderHomeBadges = refreshBadges'));
@@ -155,4 +155,18 @@ test('📅 예약판 연결은 모바일 UI 구조를 건드리지 않음 (하�
   const tab = readFileSync(join(ROOT, 'consult-chart-tab.js'), 'utf8');
   assert.ok(tab.includes("collection('appointments').doc(d.appointmentId).update({ visitId: ref.id"));
   assert.ok(/catch \(e\) \{ console\.warn\('\[consult\] 예약 visitId 기록 실패/.test(tab), 'visitId 실패는 무시');
+});
+
+test('🗂 데스크 현황판: 홈 행(예약판 위) · 탭 마운트 · 라우터 · 상담 화면 가드 · 노출 조건 · 스크립트 순서', () => {
+  assert.ok(html.includes('id="topHomeConsultBoardBtn"') && html.includes(`onclick="showTop('consultBoard')"`));
+  assert.ok(html.indexOf('id="topHomeConsultBoardBtn"') < html.indexOf('id="topHomeBookingBtn"'));
+  assert.ok(html.includes('id="tab-consultBoard"') && html.includes('id="consultBoardBody"'));
+  assert.ok(/view==='consultBoard'\)\{\s*if\(window\.ConsultBoardTab\) ConsultBoardTab\.open\(\);/.test(html));
+  assert.ok(html.includes("const _CONSULT_VIEWS=['crm','consult','consultChart','consultBoard','survey'];"));
+  assert.ok(html.includes("consultBoardBtn.style.display=((isBizAdmin || isAdminHigh || canCrm) && _consultAllowed())?'flex':'none'"));
+  const order = ['booking-board-tab.js', 'consult-board-lib.js', 'consult-board-tab.js', 'version-check.js'].map(f => html.indexOf('<script src="' + f));
+  assert.ok(order.every(i => i > 0) && order.every((v, i) => i === 0 || v > order[i - 1]), String(order));
+  assert.equal((html.match(/class="nav-item[^"]*" data-tab=/g) || []).length >= 11, true);
+  const ui = readFileSync(join(ROOT, 'mobile-ui.js'), 'utf8');
+  assert.ok(ui.includes("consultBoard: shown('topHomeConsultBoardBtn')"));
 });

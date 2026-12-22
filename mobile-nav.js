@@ -52,7 +52,7 @@
   // 화면(view / data-tab) → 탭바 그룹
   var VIEW_GROUP = {
     tophome: 'home', notice: 'home', request: 'home', handover: 'home', survey: 'home',
-    charting: 'home', chartingEdit: 'home', chartingTimeline: 'home', consult: 'home', consultChart: 'home', booking: 'home',
+    charting: 'home', chartingEdit: 'home', chartingTimeline: 'home', consult: 'home', consultChart: 'home', consultBoard: 'home', booking: 'home',
     proctime: 'home', rating: 'home', chat: 'home', chatThread: 'home', chatSettings: 'home',
     feeschedule: 'home',
     crm: 'crm',
@@ -147,6 +147,7 @@
       s.handover ? { key: 'handover', icon: '📚', title: '직원 교육 · 인계', sub: '부서별 교육자료 · 인수인계 메모', action: { view: 'handover' } } : null,
       s.survey ? { key: 'survey', icon: '📝', title: '만족도 설문', sub: 'QR 익명 응답 · 이름·차트번호 매칭', action: { view: 'survey' } } : null,
       s.consultChart ? { key: 'consultChart', icon: '🩺', title: '상담 차트', sub: '3열 차트 · 오더 · 금액 · 베가스 복사', action: { view: 'consultChart' } } : null,
+      s.consultBoard ? { key: 'consultBoard', icon: '🗂', title: '데스크 현황판', sub: '예약 → 접수·진행 → 수납', action: { view: 'consultBoard' } } : null,
       s.booking ? { key: 'booking', icon: '📅', title: '예약판', sub: '3트랙 예약 현황 · 수기 등록', action: { view: 'booking' } } : null,
       s.charting ? { key: 'charting', icon: '📋', title: '상담 차팅', sub: '진단·플랜·오더·경과 기록', action: { view: 'charting' } } : null,
       s.consult ? { key: 'consult', icon: '🩺', title: '상담', sub: '고민 → 시술 → 오더', action: { view: 'consult' } } : null,
