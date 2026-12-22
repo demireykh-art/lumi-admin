@@ -548,6 +548,31 @@
 - Phase 1 에서 뺀 것: 바우처 차감·세트(consultSets, Phase 2)·현황판(Phase 3)·KCD 사전(진단은 자유 태그, `kcd:''` 자리만)·CRM 예약금 자동매칭. 예전 `tab-consult`/`settings/consultTree` 는 폐기 예정이지만 그대로 둔다.
 - 테스트: `node --test test/consult` · `test/ui`(마커·더 보기 행) · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/consult.rules.test.mjs"`(9케이스).
 
+## 📦 상담 차트 Phase 2 (2/2) — 비급여 세트 마스터 `consultSets` (2026-12-22)
+
+- 원장님 결정 12/22 "1+2 같이". 1/2(현황판·리전 감사)와 파일을 나눠 새 파일 위주로 만들었다.
+- 코드: **`consult-sets-lib.js`**(`window.ConsultSetsLib`, 순수 — 카테고리 트리 `CATEGORIES`·`setIdFor`·`normalizeSet`·`buildAccordion`·`searchSets`·`setToOrders`·`isPricePending`·`planSeedSets`·베가스 파서) +
+  **`consult-sets-tab.js`**(`window.ConsultSetsTab.render(el, host)`, 스타일 `#csStyle` cs- 접두사). 상담 차트 오늘 입력의 오더 칸 바로 위 `#ccSetsMount` 에 그린다(원장·상담 권한일 때).
+  스크립트 순서 `consult-chart-lib.js` → `consult-sets-lib.js` → `consult-sets-tab.js` → `consult-chart-tab.js`.
+- 원본 카탈로그 **`consult-sets-master.json`**(환자 정보 없음): 시그니처 LM110·LM111·LM210·LM310 / 클리어밸런스 CB030·CB031·CB020·CB021·CB010·CB011·CB022.
+  피부시술(파인샷·포디이스반·워너·피지선·돌출·색소·홍터·보톡스·볼륨)·여드름·관리(관리·여드름)·운영(예약금·진료·처방·수액·주사·검사)은 **빈 하위 묶음**만 있다 — 앱에서 채운다.
+  ⚠️ 단가·VAT·구성은 추측해서 넣지 않는다(전부 `price:null`). 카테고리를 바꾸면 lib `CATEGORIES` 와 JSON 을 같이 고친다(테스트가 비교).
+- 문서 `consultSets/{setId}` = `{cat, sub, name, code(≤20자), order, active, price(원·VAT 포함 합계 | null=가격 확인), vatIncluded(true|false|null), feeScheduleRef,
+  items[{kind:'order', procId, procName, code, qty, price, vatIncluded} | {kind:'diagnosis', tag, kcd} | {kind:'text', text}], memo, updatedAt, updatedBy}`.
+  ID = `{접두사}_{코드 소문자}`(sig·cb·skin·acne·ops — 예 `sig_lm110`), 코드 없으면 `{접두사}_n{djb2(하위묶음|이름)}`. 코드는 고정 ID 라 편집 화면에서 못 바꾼다(새 세트로).
+  규칙 `match /consultSets/{id}` = `signedIn()`(consultClients 와 같음). 편집 버튼은 화면이 `_chartCanEdit('doctor')||_chartCanEdit('consult')` 일 때만.
+- 패널: 카테고리 아코디언(시그니처만 펼침)·검색(이름·코드·분류·하위 묶음, 공백 무시)·[＋ 오더] 원탭 → `setToOrders`(구성 오더가 없으면 세트 자체 1건, 구성 단가가 null 이면 `_procCache` procId 단가로 보충)·
+  텍스트 항목은 상담 노트 끝에, 진단 항목은 진단 태그(원장 권한)에. ⚙ 관리 = 세트 추가·편집(이름·하위 묶음·단가·과세·순서·활성·메모·구성) · 📥 베가스 코드 붙여넣기.
+  세트 목록은 진입 후 1회 `get()`(클라이언트 정렬, orderBy 없음). 패널 안 입력 이벤트는 전파를 막아 상담 draft 를 '미저장'으로 만들지 않는다.
+- 💰 **단가 미입력 = `pricePending:true, unitPrice:null, price:null`** — 0원이 아니다. `ConsultChartLib.computePayment` 가 합계에서 빼고 `pendingCount` 를 돌려주며,
+  금액 칸 아래 `#ccPendLine` "가격 확인 필요 N건", 오더 줄 '가격 확인' 배지. **`save()` 는 pendingCount>0 이면 저장하지 않는다**(erp-roi 가 0원 매출로 읽지 않게). 단가 칸에 숫자를 넣으면 해제.
+- 베가스 기타비급여코드 파서 `parseFeeCodeTable(text)`/`parseFeeCodeRows(rows)`: CSV·TSV(엑셀 복사)·BOM·따옴표·헤더 반복·헤더 동의어(명칭/오더명, 단가/금액, VAT/부가세, 과세/과세여부).
+  **단가 = 공급가, VAT = 부가세액 → price = 합계**(81,818 + 8,182 = 90,000). VAT 빈칸+과세 → round(단가×0.1)(`vatComputed`), 비과세 → 0. 금액 '110만'·'8만5천'·'₩'·'원' 허용. 잘못된 행은 `errors[{row, code, message}]`.
+  붙여넣기 모달은 고른 분류·하위 묶음에 **없는 ID·없는 코드만** 새로 만든다(기존 세트 덮어쓰기 없음).
+- 시드 **`scripts/seed-consult-sets.mjs`** — 기본 dry-run(DB 접속 없음) · `--out=plan.json` · `--service-account=… ` 이면 읽기 비교 · `--apply` 일 때만 쓰기 · 에뮬레이터 `FIRESTORE_EMULATOR_HOST` + `--project=…-test`.
+  정책: 없으면 create, 있으면 **비어 있는 필드만** fill(사용자가 넣은 단가·구성·메모·활성·순서 보존) → 멱등. ⛔ 운영 `--apply` 는 원장님 지시 전까지 실행하지 않는다.
+- 테스트: `node --test test/consult` (`consult-sets.test.mjs` 18 · `consult-sets-ui.test.mjs` 3) · 규칙 `test/rules/consult.rules.test.mjs` 10~13(에뮬레이터).
+
 ## 📅 자체 예약판 Phase 1-A (2026-12-21 · 1/3 기반)
 
 - 예약 단일 원천 **`appointments/{apptId}`**(수기·CRM = auto ID, 네이버 수집 Phase 2 = `naver_{id}`). 옛 `bookings` 는 쓰지 않음(기본 거부).

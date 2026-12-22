@@ -4,9 +4,11 @@
 
 - [x] 1. consult-sets-master.json · consult-sets-lib.js · test/consult/consult-sets.test.mjs
 - [x] 2. scripts/seed-consult-sets.mjs(dry-run 기본) · firestore.rules consultSets · 규칙 테스트
-- [ ] 3. 세트 미리보기 UI(consult-sets-tab.js) + consult-chart-tab.js 연결점 · 가격 확인(pricePending) 저장 차단
-- [ ] 4. 베가스 코드 CSV/TSV 파서 + 붙여넣기 모달
+- [x] 3. 세트 미리보기 UI(consult-sets-tab.js) + consult-chart-tab.js 연결점 · 가격 확인(pricePending) 저장 차단
+- [x] 4. 베가스 코드 CSV/TSV 파서 + 붙여넣기 모달
 - [ ] 5. CLAUDE.md · 검증 · push · 배포 확인
+- 검증: node --test 523 중 514 통과(실패 9 = test/rules 에뮬레이터 없음 기준선 — firebase CLI 없음) · test/consult+ui 103/103 · 헤드리스 하네스(/tmp/cs-harness, 가짜 db) 390·1280px 콘솔 오류 0
+- 시드 dry-run: 대상 11 · 신규 11 · 단가 미입력 11 · 쓰기 0건 (운영 --apply 미실행)
 
 # PROGRESS — 🕘 출퇴근 5회 재진입 오류 진단·수정 2/2 (2026-12-22)
 

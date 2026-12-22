@@ -104,6 +104,7 @@
       + T + '.cc-badge{display:inline-block;font-size:.64rem;font-weight:700;padding:1px 7px;border-radius:999px;background:#f3f4f6;color:#374151}'
       + T + '.cc-badge.first{background:#dbeafe;color:#1d4ed8}' + T + '.cc-badge.revisit{background:#e0e7ff;color:#4338ca}'
       + T + '.cc-badge.waiting{background:#fff7ed;color:#c2410c}' + T + '.cc-badge.paid{background:#dcfce7;color:#166534}'
+      + T + '.cc-badge.pend{background:#fef3c7;color:#92400e}'
       + T + '.cc-badge.dirty{background:#fef3c7;color:#92400e}' + T + '.cc-badge.saved{background:#dcfce7;color:#166534}'
       + T + '.cc-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:.6rem 0}'
       + T + '.cc-bar .cc-pt{flex:1;min-width:120px;font-size:1rem;font-weight:700}'
@@ -531,6 +532,7 @@
     h += '<div class="cc-field"><label class="cc-lbl">진단 태그 ' + (canD ? '' : '<span class="cc-lock">🔒 원장만</span>') + '</label><div id="ccTags"></div>'
       + (canD ? '<div class="cc-row" style="margin-top:4px"><input id="ccTagIn" class="cc-in" style="flex:1;min-width:0" placeholder="태그 입력 후 Enter" autocomplete="off"><button type="button" class="cc-btn" data-act="tagAdd">추가</button></div>' : '')
       + '</div>';
+    if ((canC || canD) && window.ConsultSetsTab) h += '<div id="ccSetsMount"></div>';   // 📦 세트 미리보기 (Phase 2 · consult-sets-tab.js)
     h += '<div class="cc-field"><label class="cc-lbl">오더 ' + (canC ? '' : '<span class="cc-lock">🔒 읽기 전용</span>') + '</label>'
       + (canC ? '<input type="search" id="ccOrderQ" class="cc-in" placeholder="🔍 수가표 검색 (시술명·분류·코드)" autocomplete="off"><div id="ccOrderRes" class="cc-oresults"></div>' : '')
       + '<div id="ccOrders"></div></div>';
@@ -541,6 +543,7 @@
       + '<div class="ln"><label for="ccDep">예약금</label><input id="ccDep" inputmode="numeric" value="' + Lib.won(pay.deposit || 0) + '"' + (canD || canC ? '' : ' readonly') + '></div>'
       + '<div class="ln due"><span>잔금</span><span id="ccDue">0</span></div>'
       + '<div class="ln sub"><span id="ccTaxLine"></span></div>'
+      + '<div class="ln sub" id="ccPendLine" style="display:none;color:#b45309;font-weight:700"></div>'
       + '</div>';
     h += '<div class="cc-actions">'
       + '<button type="button" class="cc-btn pri" data-act="save">💾 저장</button>'
@@ -550,6 +553,7 @@
       + '</div>'
       + '<div class="cc-muted" style="margin-top:6px">수납 결제는 베가스에서 합니다. 수납완료 = 베가스 수납 확인 표시.</div>';
     el.innerHTML = h;
+    if ($('ccSetsMount')) window.ConsultSetsTab.render($('ccSetsMount'), setsHost());
     renderTags(); renderOrders(); renderBadges();
   }
   function renderTags() {
@@ -566,11 +570,12 @@
     var canC = can('consult');
     var list = orders();
     el.innerHTML = list.length ? list.map(function (o) {
-      var q = Lib.orderQty(o), unit = Lib.orderUnitPrice(o);
+      var q = Lib.orderQty(o), unit = Lib.orderUnitPrice(o), pend = Lib.isPricePending(o);
       return '<div class="cc-orow"><span class="nm">' + esc(o.procName || '(이름 없음)') + '</span><span class="cc-badge">' + (o.vatIncluded === false ? '비과세' : '과세') + '</span>'
+        + (pend ? '<span class="cc-badge pend">가격 확인</span>' : '')
         + '<div class="ctl"><span class="cc-qty"><button type="button" data-act="qtyDec" data-id="' + esc(o.orderId) + '"' + (canC ? '' : ' disabled') + '>−</button><span>' + q + '</span><button type="button" data-act="qtyInc" data-id="' + esc(o.orderId) + '"' + (canC ? '' : ' disabled') + '>＋</button></span>'
-        + '<input class="cc-unit" data-unit="' + esc(o.orderId) + '" inputmode="numeric" value="' + Lib.won(unit) + '" aria-label="단가"' + (canC ? '' : ' readonly') + '>'
-        + '<span class="cc-amt" data-amt="' + esc(o.orderId) + '">' + Lib.won(o.price) + '원</span>'
+        + '<input class="cc-unit" data-unit="' + esc(o.orderId) + '" inputmode="numeric" value="' + (pend ? '' : Lib.won(unit)) + '"' + (pend ? ' placeholder="가격 확인"' : '') + ' aria-label="단가"' + (canC ? '' : ' readonly') + '>'
+        + '<span class="cc-amt" data-amt="' + esc(o.orderId) + '">' + (pend ? '—' : Lib.won(o.price) + '원') + '</span>'
         + (canC ? '<button type="button" class="cc-x" title="삭제" data-act="orderDel" data-id="' + esc(o.orderId) + '">×</button>' : '') + '</div></div>';
     }).join('') : '<div class="cc-muted" style="padding:.3rem 0">오더 없음</div>';
     renderMoney();
@@ -584,6 +589,33 @@
     if ($('ccSub')) $('ccSub').textContent = Lib.won(c.subtotal) + '원';
     if ($('ccDue')) $('ccDue').textContent = Lib.won(c.amountDue) + '원';
     if ($('ccTaxLine')) $('ccTaxLine').textContent = '과세 ' + Lib.won(c.taxable) + ' (부가세 참고 ' + Lib.won(c.vat) + ') · 비과세 ' + Lib.won(c.nonTaxable);
+    var pl = $('ccPendLine');
+    if (pl) { pl.style.display = c.pendingCount ? '' : 'none'; pl.textContent = c.pendingCount ? '⚠ 가격 확인 필요 ' + c.pendingCount + '건 — 합계에서 빠져 있어요. 단가를 입력해야 저장됩니다.' : ''; }
+  }
+  // 📦 세트 → 오더·노트·진단 (Phase 2 · ConsultSetsLib.setToOrders — orderFromProc 와 같은 형식, 단가 미입력은 pricePending)
+  function setsHost() {
+    return {
+      canOrder: can('consult'), canEdit: can('doctor') || can('consult'),
+      applySet: applySet, procs: function () { return G('_procCache') || []; }, displayName: procName,
+      by: by, toast: toast, ask: ask
+    };
+  }
+  function applySet(set) {
+    var SLib = window.ConsultSetsLib;
+    if (!SLib || !S.draft || !can('consult')) return;
+    absorbInputs();
+    var r = SLib.setToOrders(set, { newId: G('_uid'), procs: G('_procCache') || [], displayName: procName });
+    r.orders.forEach(function (o) { orders().push(o); });
+    if (r.texts.length) {
+      S.draft.consultSection.consultNote = SLib.appendNoteText(S.draft.consultSection.consultNote, r.texts);
+      if ($('ccNote')) $('ccNote').value = S.draft.consultSection.consultNote;
+    }
+    if (r.tags.length && can('doctor')) {
+      r.tags.forEach(function (tg) { S.draft.doctorSection.diagnosis = Lib.addDiagTag(S.draft.doctorSection.diagnosis, tg); });
+      renderTags();
+    }
+    renderOrders(); markDirty();
+    toast('📦 ' + (set.name || '세트') + ' · 오더 ' + r.orders.length + '건' + (r.pending ? ' (가격 확인 ' + r.pending + ')' : ''));
   }
   function renderBadges() {
     var sb = $('ccSaveBadge'), pb = $('ccPayBadge');
@@ -651,6 +683,8 @@
     if (!String(d.chartNo).trim() && !String(d.patientName).trim()) { alert('차트번호나 환자 이름 중 하나는 입력해주세요.'); return; }
     var canD = can('doctor'), canC = can('consult'), canSt = can('staff');
     if (S.currentId && paymentStatus !== undefined && !canD && !canC) { alert('수납 상태는 원장·상담 권한이 있어야 바꿀 수 있어요.'); return; }
+    var pendN = Lib.computePayment(orders(), {}).pendingCount;
+    if (pendN) { alert('가격 확인 필요 오더 ' + pendN + '건 — 단가를 입력한 뒤 저장해 주세요. (0원 매출로 저장되지 않게 막았어요)'); return; }
     var rec = G('_reconcilePrepCards');
     if (rec) rec(d);                         // 확정 오더 → 준비 카드(재고 엔진 연동)
     var comp = G('_chartComputeStatus');
