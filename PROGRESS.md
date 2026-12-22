@@ -1,3 +1,18 @@
+# PROGRESS — 📞 예약판 재예약 콜백 요청·통화 로그 + 공지 @멘션 공백 이름 (2026-12-22)
+
+원장님 사전 승인 12/22 22:25 "좋아" — 방침 22:24 "기록을 통합앱에 해서 모든 예약관련을 한곳으로".
+
+- [x] A. `booking-callback-lib.js`(신규, 순수) + `booking-board-tab.js` 드로어 `#bbCbBox` — 상태 5종(요청대기·통화완료(변경희망)·부재중·보류·취소완료),
+  appointments 추가 필드 `callback`·`callbackLogs[]`(트랜잭션 append, 최신순 표시) · 칩/모바일 카드/예약대기 📞 배지 · 요약 `📞 콜백 진행 N`.
+  예약 status·STATUS_LABELS·history 불변, firestore.rules 변경 없음(appointments update = isBookingEditor 그대로). 안내 문구 + 📋 복사, 민감정보 안내, 주민번호 형태 메모 거부.
+- [x] B. `notice-mention-lib.js` — buildDirectory 공백 이름 허용(연속 공백 1칸) · isMentionedTo 이름 fallback 공백 허용 · autocompleteQuery(text, cursor, dir) 공백 이어 친 검색어 유지.
+  `@KIMURA AYANO` = 토큰 1개 · 배지 · computeMentions → synlee8024@naver.com.
+- [x] 테스트: test/booking 47/47 · test/ui 포함 122/122 · 전체 557 중 548 통과(실패 9 = test/rules 에뮬레이터 없음, 기준선 547 중 538 과 같음) · node --check 4파일 OK.
+- [x] 배포 확인(f8b29eb): staff.html HTTP 200 · 라이브 md5 = origin/main · booking-callback-lib/booking-board-tab/notice-mention-lib 200·md5 일치 ·
+  태그 booking-callback-lib.js?v=20261222a · booking-board-tab.js?v=20261222c · notice-mention-lib.js?v=20261222b · 헤드리스 Chrome 390×844 콘솔 오류 0 ·
+  라이브 `NoticeLib.bodyHtml('@KIMURA AYANO 확인')` → 배지 span.
+- [ ] 남은 것: 실기기에서 콜백 기록 1건(운영 쓰기라 미실시) · 12/23 공지(IM9CyDAggxFpBr08wB15) 본문이 `@KIMURA AYANO` 그대로면 자동 배지, 다른 표기면 공지 수정에서 칩 재선택 · 규칙 에뮬레이터 테스트 미실행(규칙 변경 없음).
+
 # PROGRESS — 🗂 상담 차트 Phase 2 (1/2) 저장소 리전 감사 + 데스크 현황판 (2026-12-22)
 
 원장님 결정 12/22 20:43~44 "의료정보는 외국 저장소로 가면 안된다" → "1+2 같이".
