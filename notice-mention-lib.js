@@ -3,18 +3,21 @@
 //    key = 소문자 이메일, 이메일이 없으면 employees 문서 id. notices.mentions[] 에 이 key 만 저장한다.
 //  · 토큰: '@' 앞이 문자열 시작·공백·문장부호일 때만, 뒤에 아는 직원 이름이 그대로 이어질 때만(가장 긴 이름 우선).
 //    a@b.com · x@y · 모르는 이름(@아야노 — 디렉터리에 없을 때)은 일반 텍스트.
+//  · 12/22 공백 이름 지원(KIMURA AYANO): 이름 안 연속 공백은 1칸으로 정리해 그대로 쓴다. '@KIMURA AYANO' = 토큰 1개.
+//    자동완성은 디렉터리를 넘겨 주면 공백을 이어 친 검색어(@KIMURA A)도 어떤 이름의 앞부분일 때만 유지한다.
 (function (root) {
   'use strict';
 
   const WORD_RE = /[0-9A-Za-z_\u00C0-\u024F\u1100-\u11FF\u3130-\u318F\uAC00-\uD7A3\u3040-\u30FF\u4E00-\u9FFF]/;
-  const AC_MAX_QUERY = 8;
+  const AC_MAX_QUERY = 8;        // 공백 없는 검색어 최대 길이(예전과 같음)
+  const AC_MAX_SPACED = 40;      // 공백 포함 이름 검색어 최대 길이
 
   function isBoundary(text, i) {
     if (i <= 0) return true;
     return !WORD_RE.test(text[i - 1]) && text[i - 1] !== '@';
   }
 
-  function cleanName(s) { return String(s == null ? '' : s).trim(); }
+  function cleanName(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
 
   function buildDirectory(employees, adminEmails) {
     const list = Array.isArray(employees) ? employees : [];
@@ -22,7 +25,7 @@
     const seen = new Set();
     const push = (e) => {
       const name = cleanName(e && e.name);
-      if (!name || /\s/.test(name)) return;
+      if (!name) return;
       const email = String((e && e.email) || '').trim().toLowerCase();
       const key = email || String((e && e.id) || '');
       if (!key || seen.has(key)) return;
@@ -113,7 +116,7 @@
     if (email && ms.some((m) => m.toLowerCase() === email)) return true;
     if (id && ms.includes(id)) return true;
     const name = cleanName(me.name);
-    if (name && !/\s/.test(name)) return mentionedNames(n.text, [name]).length > 0;
+    if (name) return mentionedNames(n.text, [name]).length > 0;
     return false;
   }
 
@@ -149,16 +152,22 @@
     return out;
   }
 
-  // 자동완성: 커서 앞의 '@검색어' (경계 규칙 동일, 공백 없음, 0~8자) → {start, query} | null
-  function autocompleteQuery(text, cursor) {
+  // 자동완성: 커서 앞의 '@검색어' (경계 규칙 동일) → {start, query} | null
+  //  · 공백 없는 검색어 0~8자(예전과 같음)
+  //  · 공백이 낀 검색어(@KIMURA A)는 directory(또는 이름 배열)를 넘겼을 때만, 어떤 이름의 앞부분과 같을 때(대소문자 무시)만 유지
+  function autocompleteQuery(text, cursor, directory) {
     const str = String(text == null ? '' : text);
     const c = (typeof cursor === 'number') ? cursor : str.length;
     const before = str.slice(0, c);
     const at = before.lastIndexOf('@');
     if (at < 0 || !isBoundary(str, at)) return null;
     const q = before.slice(at + 1);
-    if (/[\s@]/.test(q) || q.length > AC_MAX_QUERY) return null;
-    return { start: at, query: q };
+    if (/[@\n\r\t]/.test(q)) return null;
+    if (!/\s/.test(q)) return q.length > AC_MAX_QUERY ? null : { start: at, query: q };
+    if (!Array.isArray(directory) || q.length > AC_MAX_SPACED || /^\s/.test(q)) return null;
+    const ql = q.replace(/\s+/g, ' ').toLowerCase();
+    const ok = namesOf(directory).some((n) => n.indexOf(' ') >= 0 && n.toLowerCase().startsWith(ql));
+    return ok ? { start: at, query: q } : null;
   }
 
   function filterCandidates(directory, query, limit) {

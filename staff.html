@@ -14428,7 +14428,7 @@
             const ta=document.getElementById(c.ta); if(!ta) return;
             _nmRenderChips(ctx);
             const dir=_noticeDir||[];
-            const aq=NoticeLib.autocompleteQuery(ta.value, ta.selectionStart);
+            const aq=NoticeLib.autocompleteQuery(ta.value, ta.selectionStart, dir);
             if(!aq||!dir.length){ _nmAcClose(ctx); return; }
             const items=NoticeLib.filterCandidates(dir, aq.query, 8);
             if(!items.length){ _nmAcClose(ctx); return; }
@@ -26748,7 +26748,7 @@
     <script src="erp-roi.js?v=20261220g"></script>
     <script src="erp-dashboard-tab.js?v=20261220g"></script>
     <script src="erp-admin.js?v=20261219a"></script>
-    <script src="notice-mention-lib.js?v=20261222a"></script>
+    <script src="notice-mention-lib.js?v=20261222b"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261222b"></script>
@@ -26760,7 +26760,8 @@
     <script src="consult-chart-tab.js?v=20261222d"></script>
     <script src="booking-lib.js?v=20261222b"></script>
     <script src="booking-sync-lib.js?v=20261222b"></script>
-    <script src="booking-board-tab.js?v=20261222b"></script>
+    <script src="booking-callback-lib.js?v=20261222a"></script>
+    <script src="booking-board-tab.js?v=20261222c"></script>
     <script src="consult-board-lib.js?v=20261222e"></script>
     <script src="consult-board-tab.js?v=20261222e"></script>
     <script>

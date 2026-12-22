@@ -638,3 +638,17 @@
   같은 계정 재로그인은 Firebase 가 이벤트를 안 보내므로 attemptLogin 이 `_handleAuthState` 를 직접 부른다.
 - `showApp` 은 첫 화면(홈·탭바·아바타)을 다 세팅한 뒤 로그인 화면을 걷고, 공용계정 재고 로딩은 그 뒤. `checkAuth()` 는 외부 JS(mobile-ui.js 등) 뒤 별도 스크립트에서 호출.
 - 테스트: `node --test test/ui` (`staff-login-transition.test.mjs`).
+
+## 📞 예약판 재예약 콜백 요청 · 통화 결과 로그 (2026-12-22)
+
+- 원장님 방침(12/22 22:24): 예약 관련 기록은 통합앱 📅 예약판 한 곳으로 — Slack #예약슬롯보고 한 줄+스레드 대신 예약 카드에 남긴다.
+- 위치: 예약판 → 예약 칩/모바일 카드/예약대기 → 상세 드로어 `#bbCbBox` (통화 안내 문구 + 📋 복사 · 메모 · 다음 연락 · 📞 재예약 콜백 요청 / 통화 결과 저장 · 통화 로그 최신순).
+  칩·모바일 카드·예약대기 줄에 `📞 요청대기` 같은 배지, 요약 줄에 `📞 콜백 진행 N`(취소완료 제외).
+- 순수 로직 **`booking-callback-lib.js`**(`window.BookingCallbackLib`) — 상태 5종 `pending 요청대기 · changed 통화완료(변경희망) · no_answer 부재중 · hold 보류 · closed 취소완료`,
+  전이(없음→pending만, closed→pending만, 그 밖은 5종 모두·같은 상태 = 추가 통화 기록), `planCallback`, `logsNewestFirst`, `openCount`, 안내 문구 `CALL_SCRIPT`(일방적·취소 단어 금지), `SENSITIVE_NOTE`.
+- 저장: 예약 문서의 **추가 필드만** — `callback{status, requestedAt, requestedBy(email), requestedByName, memo, nextAt, updatedAt, updatedBy, updatedByName}` +
+  `callbackLogs[{id, at, by, byName, from, status, memo, nextAt}]`(append, 최근 100개). 트랜잭션으로 다시 읽고 append. 예약 `status`·`STATUS_LABELS`·`history` 는 건드리지 않는다.
+  메모 300자, 주민등록번호 형태 숫자가 있으면 저장 거부.
+- 권한: 보기 signedIn, 기록은 `canEdit()`(= 규칙 `isBookingEditor()`) — appointments update 규칙이 필드 제한이 없어 **규칙 변경 없음**.
+- 스크립트 순서 `booking-lib.js` → `booking-sync-lib.js` → **`booking-callback-lib.js`** → `booking-board-tab.js`(lib 가 없으면 콜백 영역만 안 그림).
+- 테스트: `node --test test/booking` (`booking-board.test.mjs` 콜백 6건 + 렌더 스모크).

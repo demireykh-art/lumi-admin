@@ -112,3 +112,56 @@ test('staff.html 마커: 배지 2곳·필터 칩·mentions 저장·칩·자동�
   assert.ok(!/async function editNotice[\s\S]{0,200}prompt\(/.test(html));
   assert.match(rules, /match \/notices\/\{id\}\s+\{ allow read, write: if signedIn\(\); \}/);
 });
+
+// ── 12/22 공백 이름 직원(KIMURA AYANO) ─────────────────────────
+const EMPS_SP = EMPS.concat([{ id: 'ayano', name: '  KIMURA   AYANO ', role: '간호사', email: 'synlee8024@naver.com' }, { id: 'e9', name: 'KIMURA', role: '테스트' }]);
+const DIR_SP = L.buildDirectory(EMPS_SP, []);
+const NAMES_SP = L.namesOf(DIR_SP);
+
+test('공백 이름: 디렉터리 포함(연속 공백 정리) · 빈 이름만 제외', () => {
+  const d = DIR_SP.find((x) => x.id === 'ayano');
+  assert.ok(d, 'KIMURA AYANO 포함');
+  assert.equal(d.name, 'KIMURA AYANO');
+  assert.equal(d.key, 'synlee8024@naver.com');
+  assert.equal(L.buildDirectory([{ id: 'x', name: '   ', email: 'x@x.kr' }], []).length, 0);
+  assert.equal(NAMES_SP[0], 'KIMURA AYANO', '가장 긴 이름 우선');
+});
+
+test('공백 이름: @KIMURA AYANO 는 토큰 1개, 짧은 이름(KIMURA)보다 긴 이름 우선, 배지·mentions', () => {
+  const segs = L.tokenize('@KIMURA AYANO 샘 확인', NAMES_SP);
+  assert.deepEqual(segs[0], { t: 'mention', s: '@KIMURA AYANO', name: 'KIMURA AYANO' });
+  assert.equal(segs.filter((x) => x.t === 'mention').length, 1);
+  const h = L.bodyHtml('12/23 공지 @KIMURA AYANO 확인', NAMES_SP);
+  assert.ok(h.includes('<span class="notice-mention">@KIMURA AYANO</span>'));
+  assert.deepEqual(L.computeMentions('@KIMURA AYANO 확인 @김리윤', DIR_SP), ['synlee8024@naver.com', 'riyun@lumi.kr']);
+  assert.deepEqual(L.computeMentions('@KIMURA 만', DIR_SP), ['e9']);
+  assert.ok(!L.bodyHtml('a@KIMURA AYANO', NAMES_SP).includes('notice-mention'), '앞 글자에 붙으면 일반 텍스트');
+  assert.ok(!L.bodyHtml('@아야노 확인', NAMES_SP).includes('notice-mention'), '모르는 이름은 일반 텍스트');
+});
+
+test('공백 이름: 내 멘션 판정(mentions 키·본문 이름 fallback)', () => {
+  const me = { email: 'synlee8024@naver.com', id: 'ayano', name: 'KIMURA AYANO' };
+  assert.equal(L.isMentionedTo({ text: 'x', mentions: ['synlee8024@naver.com'] }, me), true);
+  assert.equal(L.isMentionedTo({ text: '@KIMURA AYANO 확인' }, { name: 'KIMURA AYANO' }), true);
+  assert.equal(L.isMentionedTo({ text: 'KIMURA AYANO 확인' }, { name: 'KIMURA AYANO' }), false);
+  assert.equal(L.countMyOpenMentions([{ text: '@KIMURA AYANO', done: false }], me), 1);
+});
+
+test('공백 이름: 칩 삽입·제거·자동완성(@KIMURA / @KIMURA A)', () => {
+  const ins = L.insertMention('확인', 2, 'KIMURA AYANO');
+  assert.deepEqual(ins, { text: '확인 @KIMURA AYANO ', cursor: 17 });
+  assert.equal(L.removeMention('@KIMURA AYANO @김리윤 확인', 'KIMURA AYANO', NAMES_SP), '@김리윤 확인');
+  assert.equal(L.removeMention('@KIMURA AYANO 확인', 'KIMURA', NAMES_SP), '@KIMURA AYANO 확인', '짧은 이름 제거가 긴 이름을 깨지 않음');
+  assert.deepEqual(L.autocompleteQuery('확인 @KIMURA', 10, DIR_SP), { start: 3, query: 'KIMURA' });
+  assert.deepEqual(L.autocompleteQuery('확인 @KIMURA A', 12, DIR_SP), { start: 3, query: 'KIMURA A' });
+  assert.deepEqual(L.autocompleteQuery('@kimura ', 8, DIR_SP), { start: 0, query: 'kimura ' });
+  assert.equal(L.autocompleteQuery('@KIMURA A', 9), null, '디렉터리 없으면 예전처럼 공백에서 끊음');
+  assert.equal(L.autocompleteQuery('@KIMURA AYANO 확인', 16, DIR_SP), null, '이름 뒤 다른 글자면 닫힘');
+  assert.equal(L.autocompleteQuery('@김 리', 4, DIR_SP), null);
+  assert.deepEqual(L.filterCandidates(DIR_SP, 'KIMURA A', 8).map((d) => d.name), ['KIMURA AYANO']);
+  assert.deepEqual(L.filterCandidates(DIR_SP, 'kimura', 8).map((d) => d.name).sort(), ['KIMURA', 'KIMURA AYANO']);
+  const r = L.applyCandidate('확인 @KIMURA A 끝', 3, 12, 'KIMURA AYANO');
+  assert.deepEqual(r, { text: '확인 @KIMURA AYANO 끝', cursor: 17 });
+  assert.deepEqual(L.computeMentions(r.text, DIR_SP), ['synlee8024@naver.com']);
+  assert.ok(html.includes('NoticeLib.autocompleteQuery(ta.value, ta.selectionStart, dir)'));
+});

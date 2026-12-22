@@ -34,6 +34,7 @@
         case '_uiPrompt': return typeof _uiPrompt === 'function' ? _uiPrompt : null;
         case 'ConsultChartTab': return window.ConsultChartTab || null;
         case 'BookingSyncLib': return window.BookingSyncLib || null;
+        case 'BookingCallbackLib': return window.BookingCallbackLib || null;
       }
     } catch (_) {}
     return null;
@@ -71,6 +72,8 @@
     showPhone: {},
     nextCache: {},
     formAppts: {},
+    cbSel: {},
+    cbBusy: false,
     busy: false
   };
   S.form = blankForm();
@@ -124,6 +127,13 @@
     return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
   function fmtWon(n) { return (Math.round(Number(n) || 0)).toLocaleString('ko-KR') + '원'; }
+  /** 📞 콜백 상태 배지(칩·모바일 카드·예약대기 목록) — 라이브러리가 없거나 콜백이 없으면 빈 문자열 */
+  function cbBadge(a) {
+    var CB = G('BookingCallbackLib');
+    if (!CB || !a || !a.callback) return '';
+    var t = CB.badgeText(a.callback);
+    return t ? '<span class="bb-cb' + (a.callback.status === 'closed' ? ' closed' : '') + '" title="재예약 콜백: ' + esc(CB.label(a.callback.status)) + '">' + esc(t) + '</span>' : '';
+  }
 
   // ── 진료일정(clinicSchedule) ──────────────────────────────
   function schedFor(date) {
@@ -243,6 +253,12 @@
       + R + '.bb-slots{margin:6px 0 4px}'
       + R + '.bb-slot{min-height:36px;min-width:4.2em;border:1px solid var(--border);border-radius:8px;background:#fff;font-family:inherit;font-size:.8rem;cursor:pointer;color:var(--text);font-variant-numeric:tabular-nums}'
       + R + '.bb-slot.on{background:var(--bb-confirmed);border-color:var(--bb-confirmed);color:#fff}'
+      // 📞 재예약 콜백 (booking-callback-lib.js)
+      + R + '.bb-cb{display:inline-block;padding:.05rem .4rem;border-radius:999px;font-size:.64rem;font-weight:700;background:#ede9fe;color:#5b21b6;white-space:nowrap}'
+      + R + '.bb-cb.closed{background:#f3f4f6;color:#6b7280}'
+      + R + '.bb-cbbox{border:1px solid #ddd6fe;border-radius:10px;background:#faf5ff;padding:var(--sp-1,8px) var(--sp-2,16px) var(--sp-2,16px)}'
+      + R + '.bb-cbscript{font-size:.8rem;line-height:1.5;background:#fff;border:1px dashed #c4b5fd;border-radius:8px;padding:.5rem .6rem;margin:6px 0}'
+      + R + '.bb-cblog{font-size:.74rem;color:#4b5563;padding:.35rem 0;border-top:1px solid #ede9fe;word-break:break-all}'
       + '@media (max-width:767.98px){'
       +   R + '.bb-desk{display:none}'
       +   R + '.bb-mobile{display:block}'
@@ -258,6 +274,8 @@
       +   R + '.bb-in{min-height:var(--tap-min,48px);font-size:16px}'
       +   R + '.bb-check{min-height:var(--tap-min,48px)}'
       +   R + '.bb-check input{width:22px;height:22px}'
+      +   R + '.bb-cbbox .bb-btn{flex:1 1 calc(50% - 8px)}'
+      +   R + '.bb-cbbox{padding:var(--sp-2,16px)}'
       + '}';
     var st = document.createElement('style');
     st.id = 'bbStyle';
@@ -409,6 +427,7 @@
       + '<span class="tr">' + esc(a.treatment || '') + '</span>'
       + (dep ? '<span title="입금 확인">💰</span>' : '')
       + (a.conflict ? '<span title="충돌">⚠</span>' : '')
+      + cbBadge(a)
       + '</button>';
   }
 
@@ -474,7 +493,7 @@
       + '<span class="bb-row" style="gap:6px"><span class="nm" style="font-weight:700">' + esc(a.name || '(이름 없음)') + '</span>'
       + '<span class="bb-stc">' + esc(stLabel(a.status)) + '</span>'
       + '<span class="bb-ch" title="' + esc(chLabel(a.channel)) + '">' + esc(chBadge(a.channel)) + '</span>'
-      + (dep ? '<span>💰</span>' : '') + (a.conflict ? '<span>⚠</span>' : '') + '</span>'
+      + (dep ? '<span>💰</span>' : '') + (a.conflict ? '<span>⚠</span>' : '') + cbBadge(a) + '</span>'
       + '<span class="bb-muted">' + esc(trackName(a.track)) + (a.treatment ? ' · ' + esc(a.treatment) : '') + '</span>'
       + '</button>';
   }
@@ -534,10 +553,14 @@
         + '<button type="button" class="bb-btn" data-act="openAppt" data-id="' + esc(a.id) + '" style="font-weight:700">' + esc(a.name || '(이름 없음)') + '</button>'
         + '<span class="bb-muted">' + esc(mmdd(a.date)) + (a.start ? ' ' + esc(a.start) : ' 시간 미정') + ' · ' + esc(trackName(a.track) || '트랙 미정') + ' (' + esc(chLabel(a.channel)) + ')'
         + (a.treatment ? ' · ' + esc(a.treatment) : '') + '</span>'
+        + cbBadge(a)
         + '<span style="flex:1"></span>'
         + (edit ? '<button type="button" class="bb-btn ok" data-act="assign" data-id="' + esc(a.id) + '">예약 잡기</button>' : '')
         + '</div>';
     }).join('') : '<div class="bb-muted" style="padding:.3rem 0">예약대기가 없습니다.</div>';
+    var CBL = G('BookingCallbackLib');
+    var cbOpen = CBL ? CBL.openCount(S.appts) : 0;
+    if (cbOpen) parts += '<span><span class="bb-cb">📞 콜백 진행</span> <b>' + cbOpen + '</b></span>';
     return '<div class="bb-sum">' + parts + '</div>'
       + '<details class="bb-box" open><summary>▼ 예약대기(슬롯 미점유) ' + reqs.length + '건</summary>' + list + '</details>';
   }
@@ -768,6 +791,102 @@
     }
   }
 
+  /* ── 📞 재예약 콜백 요청 · 통화 결과 로그 (2026-12-22) ─────────────
+     예약 문서의 추가 필드 callback·callbackLogs 만 쓴다(status·history 는 그대로). 규칙 = appointments update(isBookingEditor) 그대로. */
+  function cbShell(id, edit) {
+    var CB = G('BookingCallbackLib');
+    if (!CB) return '';
+    return '<div class="bb-sec bb-cbbox" id="bbCbBox" data-id="' + esc(id) + '">'
+      + '<div class="bb-row" style="margin:6px 0"><b style="font-size:.85rem">📞 재예약 콜백</b><span id="bbCbHead"></span></div>'
+      + '<div class="bb-lbl">통화 안내 문구</div>'
+      + '<div class="bb-cbscript" id="bbCbScript">' + esc(CB.CALL_SCRIPT) + '</div>'
+      + '<div class="bb-row" style="justify-content:flex-end"><button type="button" class="bb-btn" data-act="cbCopy">📋 안내 문구 복사</button></div>'
+      + (edit
+        ? '<label class="bb-lbl" for="bbCbMemo">통화 메모(선택 · ' + CB.MEMO_MAX + '자)</label>'
+          + '<textarea id="bbCbMemo" class="bb-in" rows="2" maxlength="' + CB.MEMO_MAX + '" style="width:100%" placeholder="예: 12/29 10:30 변경 희망 · 원래 12/24 15:00 유경훈"></textarea>'
+          + '<label class="bb-lbl" for="bbCbNext">다음 연락(선택)</label>'
+          + '<input type="datetime-local" id="bbCbNext" class="bb-in" style="width:100%">'
+          + '<div class="bb-muted" style="margin-top:4px">' + esc(CB.SENSITIVE_NOTE) + '</div>'
+          + '<div class="bb-acts" id="bbCbActs"></div>'
+        : '<div class="bb-muted" style="margin-top:4px">보기 전용 — 기록은 예약판 편집 권한이 있는 계정만 남길 수 있어요.</div>')
+      + '<div id="bbCbLogs" style="margin-top:var(--sp-1,8px)"></div>'
+      + '</div>';
+  }
+  function renderCallback(a) {
+    var CB = G('BookingCallbackLib');
+    if (!CB || !a) return;
+    var cb = a.callback && CB.isStatus(a.callback.status) ? a.callback : null;
+    var head = $('bbCbHead');
+    if (head) head.innerHTML = cb
+      ? cbBadge(a) + ' <span class="bb-muted">요청 ' + esc(fmtAt(cb.requestedAt)) + ' ' + esc(cb.requestedByName || '') + (cb.nextAt ? ' · 다음 연락 ' + esc(String(cb.nextAt).replace('T', ' ')) : '') + '</span>'
+      : '<span class="bb-muted">요청 전</span>';
+    var acts = $('bbCbActs');
+    if (acts && canEdit()) {
+      var from = cb ? cb.status : '';
+      if (!cb || from === 'closed') {
+        acts.innerHTML = '<button type="button" class="bb-btn warn" data-act="cbRequest" data-id="' + esc(a.id) + '"' + (S.cbBusy ? ' disabled' : '') + '>📞 재예약 콜백 요청</button>';
+      } else {
+        var opts = CB.nextOptions(from);
+        var sel = S.cbSel[a.id] && opts.indexOf(S.cbSel[a.id]) >= 0 ? S.cbSel[a.id] : (opts.indexOf('changed') >= 0 && from === 'pending' ? 'changed' : from);
+        S.cbSel[a.id] = sel;
+        acts.innerHTML = '<select class="bb-in" id="bbCbSel" data-cbsel="' + esc(a.id) + '" aria-label="통화 결과" style="flex:1 1 100%">'
+          + opts.map(function (s) { return '<option value="' + s + '"' + (s === sel ? ' selected' : '') + '>' + esc(CB.label(s)) + '</option>'; }).join('')
+          + '</select>'
+          + '<button type="button" class="bb-btn pri" data-act="cbSave" data-id="' + esc(a.id) + '"' + (S.cbBusy ? ' disabled' : '') + '>' + (S.cbBusy ? '저장 중...' : '통화 결과 저장') + '</button>';
+      }
+    } else if (acts) acts.innerHTML = '';
+    var logsBox = $('bbCbLogs');
+    if (logsBox) {
+      var logs = CB.logsNewestFirst(a);
+      logsBox.innerHTML = '<b style="font-size:.78rem">통화 로그 ' + logs.length + '건</b>' + (logs.length ? logs.map(function (l) {
+        return '<div class="bb-cblog">' + esc(fmtAt(l.at)) + ' ' + esc(l.byName || l.by || '') + ' · <b>' + esc(CB.label(l.status)) + '</b>'
+          + (l.nextAt ? ' · 다음 ' + esc(String(l.nextAt).replace('T', ' ')) : '')
+          + (l.memo ? '<br>' + esc(l.memo) : '') + '</div>';
+      }).join('') : '<div class="bb-muted">아직 기록이 없습니다.</div>');
+    }
+  }
+  /** 콜백 상태 기록 — 트랜잭션으로 다시 읽고 append(동시 기록이 서로 덮지 않게) */
+  async function saveCallback(apptId, status, memo, nextAt) {
+    var CB = G('BookingCallbackLib'), d = G('db');
+    if (!CB) return false;
+    if (!canEdit()) { alert('예약 편집 권한이 없습니다.'); return false; }
+    if (!d) { alert('Firestore 연결 없음'); return false; }
+    var u = me();
+    try {
+      await d.runTransaction(async function (tx) {
+        var ref = d.collection('appointments').doc(apptId);
+        var snap = await tx.get(ref);
+        if (!snap.exists) throw bbErr('NOT_FOUND', '예약을 찾을 수 없습니다.');
+        var plan = CB.planCallback(snap.data() || {}, { status: status, memo: memo, nextAt: nextAt }, { now: new Date().toISOString(), email: u.email, name: u.name });
+        if (!plan.ok) throw bbErr(plan.code, plan.message);
+        tx.update(ref, plan.patch);
+      });
+      toast('📞 ' + CB.label(status) + ' 기록');
+      return true;
+    } catch (e) {
+      console.warn('[booking-board] 콜백 기록 실패:', e && (e.bbCode || e.code || e.message));
+      alert('콜백 기록 실패: ' + errText(e));
+      return false;
+    }
+  }
+  async function cbSubmit(apptId, status) {
+    if (S.cbBusy) return;
+    var memoEl = $('bbCbMemo'), nextEl = $('bbCbNext');
+    S.cbBusy = true; renderCallback(apptById(apptId));
+    var ok = await saveCallback(apptId, status, memoEl ? memoEl.value : '', nextEl ? nextEl.value : '');
+    S.cbBusy = false;
+    if (ok) { if (memoEl) memoEl.value = ''; if (nextEl) nextEl.value = ''; delete S.cbSel[apptId]; }
+    if (S.selectedId === apptId) renderCallback(apptById(apptId));
+  }
+  async function cbCopy() {
+    var CB = G('BookingCallbackLib');
+    if (!CB) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(CB.CALL_SCRIPT); toast('📋 안내 문구 복사됨'); return; }
+    } catch (_) {}
+    alert(CB.CALL_SCRIPT);
+  }
+
   /** 다음 예약 — chartNo 단일 where(합성 색인 불필요) → 클라이언트 필터 */
   async function loadNext(a) {
     if (!a || !a.chartNo || S.nextCache[a.id] !== undefined) return;
@@ -839,6 +958,7 @@
       +     '<textarea id="bbNote" class="bb-in" rows="3" style="width:100%" data-note="' + esc(id) + '"' + (edit ? '' : ' readonly') + '>' + esc(noteVal) + '</textarea>'
       +     (edit ? '<div class="bb-row" style="justify-content:flex-end;margin-top:6px"><button type="button" class="bb-btn" data-act="saveNote" data-id="' + esc(id) + '">메모 저장</button></div>' : '')
       +   '</div>'
+      +   cbShell(id, edit)
       +   '<div class="bb-sec" id="bbDrHist"></div>'
       + '</aside>';
   }
@@ -891,6 +1011,7 @@
     var ccOk = typeof window._consultAllowed !== 'function' || window._consultAllowed() !== false;
     if (ccOk) html += '<div class="bb-acts"><button type="button" class="bb-btn pri" data-act="consult" data-id="' + esc(a.id) + '">🩺 상담 차트 열기</button></div>';
     box.innerHTML = html;
+    renderCallback(a);
     var ta = $('bbNote');
     if (ta && document.activeElement !== ta && S.noteDraft[a.id] == null) ta.value = a.note || '';
     if (hist) {
@@ -1020,6 +1141,9 @@
       case 'close': closeOverlay(); break;
       case 'togglePhone': if (canEdit()) { S.showPhone[id] = !S.showPhone[id]; renderDrawerBody(); } break;
       case 'saveNote': saveNote(id); break;
+      case 'cbRequest': cbSubmit(id, 'pending'); break;
+      case 'cbSave': cbSubmit(id, S.cbSel[id] || ''); break;
+      case 'cbCopy': cbCopy(); break;
       case 'consult': { var a = apptById(id); if (a) openConsultChart(a); break; }
       case 'status': {
         var to = el.getAttribute('data-to'), note = '';
@@ -1080,6 +1204,7 @@
   };
   onChange2 = function (ev) {
     var el = ev.target;
+    if (el && el.getAttribute && el.getAttribute('data-cbsel')) { S.cbSel[el.getAttribute('data-cbsel')] = el.value; return; }
     if (!S.formOpen || !el.getAttribute || !el.getAttribute('data-f')) return;
     var k = readField(el);
     if (k === 'depositRequired') {
@@ -1131,6 +1256,6 @@
   window.BookingBoardTab = {
     open: open,
     _state: S,
-    _tx: { createAppt: createAppt, changeStatus: changeStatus, assignSlot: assignSlot, moveAppt: moveAppt }   // 테스트용
+    _tx: { createAppt: createAppt, changeStatus: changeStatus, assignSlot: assignSlot, moveAppt: moveAppt, saveCallback: saveCallback }   // 테스트용
   };
 })();
