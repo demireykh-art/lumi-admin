@@ -101,7 +101,7 @@ test('2/2: 오늘 진료일정 칩 갱신 때 퀵 카드도 다시 그림 · 새
   const i = html.indexOf('function _renderHomeTodayStatus(){');
   assert.ok(i > 0);
   assert.ok(html.slice(i, i + 400).includes('MobileUi.renderQuick()'));
-  assert.ok(html.includes('mobile-nav.js?v=20261221d') && html.includes('mobile-ui.js?v=20261221d'));
+  assert.ok(html.includes('mobile-nav.js?v=20261221d') && html.includes('mobile-ui.js?v=20261222a'));
   const ui = readFileSync(join(ROOT, 'mobile-ui.js'), 'utf8');
   assert.ok(ui.includes("runAction(r.action, 'more')"), '더 보기 행 → origin more');
   assert.ok(ui.includes('window._renderHomeBadges = refreshBadges'));
@@ -113,7 +113,7 @@ test('🩺 상담 차트 마커: 홈 행 · 탭 · 마운트 · 라우터 · 스
   assert.ok(html.includes(`onclick="showTop('consultChart')"`));
   assert.ok(html.includes('id="tab-consultChart"') && html.includes('id="consultChartBody"'));
   assert.ok(/view==='consultChart'\)\{\s*if\(window\.ConsultChartTab\) ConsultChartTab\.open\(\);/.test(html));
-  assert.ok(html.includes("consultChartBtn.style.display=_chartVisible?'flex':'none'"));
+  assert.ok(html.includes("consultChartBtn.style.display=(_chartVisible && _consultAllowed())?'flex':'none'"));
   const order = ['crm-tab.js', 'mobile-nav.js', 'mobile-ui.js', 'consult-chart-lib.js', 'consult-chart-tab.js', 'version-check.js'].map(f => html.indexOf('<script src="' + f));
   order.forEach((i, k) => assert.ok(i > 0, 'script ' + k));
   for (let k = 1; k < order.length; k++) assert.ok(order[k] > order[k - 1], 'order ' + k);

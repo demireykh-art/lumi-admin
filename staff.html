@@ -946,18 +946,21 @@
         <div class="content">
             <!-- 출퇴근 탭 v2.1 -->
             <div class="tab-content active" id="tab-attendance">
-                <!-- 📢 오늘 공지 (개인계정 출퇴근 탭 최상단 — 공용계정 홈 공지와 동일) -->
-                <section class="home-sec home-sec-notice" id="attNoticeSection" style="display:none;margin-bottom:.75rem">
-                    <button type="button" class="home-notice-head" onclick="showTop('notice')">
-                        <span class="home-row-icon">📢</span>
-                        <span class="home-notice-title">공지 <span id="attHomeNoticeToday" class="home-notice-date"></span> <span id="attHomeNoticeMentionBadge" class="notice-mention-badge" style="display:none"></span></span>
-                        <span class="home-row-arrow">→</span>
-                    </button>
-                    <div id="attHomeTodayStatus" class="home-notice-status"></div>
-                    <div id="attHomeNoticeInline" class="home-notice-body"></div>
-                </section>
                 <div class="gps-status loading" id="gpsStatus">📍 위치 확인 중...</div>
-                
+                <!-- v2.1: 좌우 큰 버튼 항상 표시 · 12/22 개인계정 메인 — 첫 화면에서 스크롤 없이 보이도록 탭 맨 위로 -->
+                <div style="display:flex;gap:.75rem;margin-bottom:.5rem">
+                    <button class="att-v2-btn" id="checkInBtn" onclick="checkIn()">
+                        <span class="att-v2-icon">🟢</span>
+                        <span class="att-v2-label">출근</span>
+                    </button>
+                    <button class="att-v2-btn" id="checkOutBtn" onclick="checkOut()">
+                        <span class="att-v2-icon">🔴</span>
+                        <span class="att-v2-label">퇴근</span>
+                    </button>
+                </div>
+                <div id="attBtnHint" style="text-align:center;font-size:.8rem;color:var(--text-muted);margin-bottom:.75rem"></div>
+                <!-- 🌙 퇴근 마감 체크리스트 (퇴근 버튼 바로 아래) -->
+                <div class="card" id="closingChecklistCard" style="display:none"></div>
                 <!-- 퇴근 누락 → 수동 입력 + 관리자 승인 요청 (오늘 포함 최근 기록) -->
                 <div id="missedClockOutAlert" style="display:none;background:#FFF3CD;border:1px solid #FFEEBA;padding:1rem;margin-bottom:1rem;border-radius:var(--r-sm)">
                     <div style="font-weight:600;color:#856404;margin-bottom:.5rem">⚠️ 퇴근 기록이 없는 날이 있어요</div>
@@ -970,7 +973,22 @@
                         <button onclick="dismissMissedAlert()" style="padding:.4rem .8rem;background:transparent;border:1px solid #FFEEBA;color:#856404;font-size:.8rem;cursor:pointer;border-radius:var(--r-sm)">닫기</button>
                     </div>
                 </div>
-
+                <!-- 📢 오늘 공지 (개인계정 출퇴근 탭 최상단 — 공용계정 홈 공지와 동일) -->
+                <section class="home-sec home-sec-notice" id="attNoticeSection" style="display:none;margin-bottom:.75rem">
+                    <button type="button" class="home-notice-head" onclick="showTop('notice')">
+                        <span class="home-row-icon">📢</span>
+                        <span class="home-notice-title">공지 <span id="attHomeNoticeToday" class="home-notice-date"></span> <span id="attHomeNoticeMentionBadge" class="notice-mention-badge" style="display:none"></span></span>
+                        <span class="home-row-arrow">→</span>
+                    </button>
+                    <div id="attHomeTodayStatus" class="home-notice-status"></div>
+                    <div id="attHomeNoticeInline" class="home-notice-body"></div>
+                </section>
+                <div class="card">
+                    <div class="card-title">오늘 근무</div>
+                    <div class="info-row"><span class="info-label">출근</span><span class="info-value" id="todayCheckIn">-</span></div>
+                    <div class="info-row"><span class="info-label">퇴근</span><span class="info-value" id="todayCheckOut">-</span></div>
+                    <div class="info-row"><span class="info-label">상태</span><span class="info-value" id="todayStatus">-</span></div>
+                </div>
                 <!-- 출근 시간 정정 요청 (버튼 늦게 누른 경우 등) -->
                 <div style="margin-bottom:1rem">
                     <button onclick="toggleCheckinFix()" id="checkinFixToggle" style="width:100%;padding:.55rem;background:#eef2ff;border:1px solid #c7d2fe;color:#3730a3;font-size:.85rem;font-weight:600;cursor:pointer;border-radius:var(--r-sm)">🕘 출근 시간 정정 요청</button>
@@ -981,7 +999,6 @@
                         <div id="checkinFixBody"></div>
                     </div>
                 </div>
-
                 <!-- 출퇴근 누락 신청 (지난 날짜에 기록이 아예 없을 때 — 로그인 오류 등) -->
                 <div style="margin-bottom:1rem">
                     <button onclick="toggleMissingDay()" id="missingDayToggle" style="width:100%;padding:.55rem;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:.85rem;font-weight:600;cursor:pointer;border-radius:var(--r-sm)">📝 출퇴근 누락 신청 (지난 날짜)</button>
@@ -992,32 +1009,11 @@
                         <div id="missingDayBody"></div>
                     </div>
                 </div>
-
                 <div class="stats-grid">
                     <div class="stat-card"><div class="stat-value" id="attWorkDays">0</div><div class="stat-label">출근일</div></div>
                     <div class="stat-card orange"><div class="stat-value" id="attLate">0</div><div class="stat-label">지각</div></div>
                     <div class="stat-card green"><div class="stat-value" id="attEarly">0</div><div class="stat-label">조퇴</div></div>
                 </div>
-                <div class="card">
-                    <div class="card-title">오늘 근무</div>
-                    <div class="info-row"><span class="info-label">출근</span><span class="info-value" id="todayCheckIn">-</span></div>
-                    <div class="info-row"><span class="info-label">퇴근</span><span class="info-value" id="todayCheckOut">-</span></div>
-                    <div class="info-row"><span class="info-label">상태</span><span class="info-value" id="todayStatus">-</span></div>
-                </div>
-                <!-- 🌙 퇴근 마감 체크리스트 (퇴근 버튼 위) -->
-                <div class="card" id="closingChecklistCard" style="display:none"></div>
-                <!-- v2.1: 좌우 큰 버튼 항상 표시 -->
-                <div style="display:flex;gap:.75rem;margin-bottom:.5rem">
-                    <button class="att-v2-btn" id="checkInBtn" onclick="checkIn()">
-                        <span class="att-v2-icon">🟢</span>
-                        <span class="att-v2-label">출근</span>
-                    </button>
-                    <button class="att-v2-btn" id="checkOutBtn" onclick="checkOut()">
-                        <span class="att-v2-icon">🔴</span>
-                        <span class="att-v2-label">퇴근</span>
-                    </button>
-                </div>
-                <div id="attBtnHint" style="text-align:center;font-size:.8rem;color:var(--text-muted);margin-bottom:.75rem"></div>
             </div>
             
             <!-- OT 탭 -->
@@ -4078,6 +4074,17 @@
         // 개인(employee) 화이트리스트: settings/employees.emails
         const SHARED_ACCOUNT_ID='lumistaff';
         function isSharedAccount(){return currentUser?.role==='shared';}
+        // 👤 일반 직원 개인계정 (2026-12-22 원장님 지시: 공지·출퇴근 메인 + 상담 탭 숨김)
+        //   = 로그인함 · 공용계정 아님(settings/staff 명단 밖) · 관리자 아님(bizAdmins·adminHigh) · CRM 권한(crmAccess) 없음.
+        //   원장·데스크·공용계정(ceo@·desk@·staff@·clinic.lumi@ 등 settings/staff)과 관리자 개인계정은 여기 들지 않아 예전 그대로다.
+        function _isPersonalStaff(){
+            return !!currentUser && currentUser.role!=='shared' && !isBizAdmin && !isAdminHigh && !canCrm;
+        }
+        // 💬 개인계정에서 숨기는 상담 화면 (홈 행·더 보기·탭바·퀵카드·딥링크 모두 showTop 가드로 막힌다)
+        //   유지: charting(📋 상담 차팅 — 시술 준비카드·재고 차감), booking(📅 예약판), chat(🗨️ 고객 채팅)
+        const _CONSULT_VIEWS=['crm','consult','consultChart','survey'];
+        function _consultAllowed(){ return !_isPersonalStaff(); }
+        window._isPersonalStaff=_isPersonalStaff; window._consultAllowed=_consultAllowed;
 
         // ===== 경영관리자(bizAdmins) 판별 & ⚙ 버튼 노출 =====
         let isBizAdmin=false;
@@ -5547,15 +5554,15 @@
             if(chartBtn) chartBtn.style.display=_chartVisible?'flex':'none';
             // 🩺 상담 차트(consult-chart-tab.js): 상담 차팅과 같은 대상
             const consultChartBtn=document.getElementById('topHomeConsultChartBtn');
-            if(consultChartBtn) consultChartBtn.style.display=_chartVisible?'flex':'none';
+            if(consultChartBtn) consultChartBtn.style.display=(_chartVisible && _consultAllowed())?'flex':'none';
             // 📅 예약판(booking-board-tab.js): 로그인한 모든 직원에게 노출(읽기) — 등록·수정은 탭 안에서 권한 확인
             const bookingBtn=document.getElementById('topHomeBookingBtn');
             if(bookingBtn) bookingBtn.style.display='flex';
             // 만족도 설문: 상담 응대하는 계정(개인계정·관리자)에 노출. 공용 재고계정은 숨김
             const surveyBtn=document.getElementById('topHomeSurveyBtn');
-            if(surveyBtn) surveyBtn.style.display=_chartVisible?'flex':'none';
-            // 💬 상담 CRM(lumi-crm): 상담 차팅과 같은 대상. 배포 주소 미설정이면 crm-tab.js 가 계속 숨긴다
-            if(window.CrmTab) CrmTab.syncButtons(_chartVisible || canCrm);
+            if(surveyBtn) surveyBtn.style.display=(_chartVisible && _consultAllowed())?'flex':'none';
+            // 💬 상담 CRM(lumi-crm): 관리자 ∥ crmAccess (CrmTab.lib.canSee — 12/22 일반 직원 개인계정 제외). 배포 주소 미설정이면 crm-tab.js 가 계속 숨긴다
+            if(window.CrmTab) CrmTab.syncButtons(CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm));
             // 이전 태그 캐시 로드 (자동완성용)
             _chartingLoadRecentTags();
             // 고객채팅: 개인계정에만 노출 + 실시간 스레드 구독
@@ -5567,6 +5574,11 @@
             if(isAdminHigh) _initStaffAdminBadge();
 
             const shared=isSharedAccount();
+            // 👤 일반 직원 개인계정: 첫 화면 = 출퇴근 탭(공지 + 출퇴근 버튼). visibleTabs 순서와 상관없이 출퇴근을 앞에 둔다.
+            const _personalMain=(list)=>{
+                if(!_isPersonalStaff() || list.indexOf('attendance')<0) return list;
+                return ['attendance'].concat(list.filter(t=>t!=='attendance'));
+            };
             
             // ═══ 계정별 탭 노출 ═══
             if(shared){
@@ -5575,12 +5587,12 @@
             }else{
                 // 개인계정: visibleTabs 우선, 없으면 기본값
                 if(currentUser.visibleTabs&&currentUser.visibleTabs.length>0){
-                    displayTabs(currentUser.visibleTabs);
+                    displayTabs(_personalMain(currentUser.visibleTabs.slice()));
                 }else{
                     // 기본: 출퇴근, 식사, OT, 연차, 인센티브(대상자만), 내정보
                     const tabs=['attendance','meal','ot','leave','info'];
                     if(currentUser.isIncentiveTarget) tabs.splice(2,0,'incentive');
-                    displayTabs(tabs);
+                    displayTabs(_personalMain(tabs));
                 }
             }
 
@@ -7130,9 +7142,9 @@
                 if(_myItems.length){
                     const _joined=_myItems.map(i=>i.label).join('/');
                     const _msg='🚨 '+_joined+' 마감하고 가요!!\n\n'+_myItems.map(i=>'· '+i.label).join('\n')
-                        +'\n\n당신이 이 파트의 마지막 퇴근자예요.\n\n[확인] 관리자에게 위임(사유 입력)하고 퇴근\n[취소] 먼저 위 "🌙 오늘 마감 체크리스트"에서 직접 마감';
+                        +'\n\n당신이 이 파트의 마지막 퇴근자예요.\n\n[확인] 관리자에게 위임(사유 입력)하고 퇴근\n[취소] 먼저 퇴근 버튼 아래 "🌙 오늘 마감 체크리스트"에서 직접 마감';
                     if(!confirm(_msg)){
-                        alert('퇴근 버튼 위 "🌙 오늘 마감 체크리스트"에서 항목을 체크한 뒤 다시 퇴근을 눌러주세요.');
+                        alert('퇴근 버튼 아래 "🌙 오늘 마감 체크리스트"에서 항목을 체크한 뒤 다시 퇴근을 눌러주세요.');
                         return;
                     }
                     const _reason=prompt('관리자에게 위임할 사유/메모를 남겨주세요.\n(예: 6층 에어컨 리모컨 고장으로 실장님께 인계)','');
@@ -10070,6 +10082,12 @@
         // ===== 최상위 홈 (로고 클릭) =====
         // 💬 상담 CRM 몰입(풀블리드) 모드 — CRM 탭이 활성일 때만 body.crm-focus (헤더·탭바·카드 여백 숨김)
         function _crmFocus(on){ try{ document.body.classList.toggle('crm-focus', !!on); }catch(_){} }
+        // 👤 개인계정 메인(출퇴근 탭) — 출퇴근 탭이 없는 계정은 홈
+        function _showPersonalMain(){
+            const nav=document.querySelector('.nav-item[data-tab="attendance"]');
+            if(nav && nav.style.display!=='none' && !isSharedAccount()){ nav.click(); return; }
+            showTopHome();
+        }
         function showTopHome(){
             _crmFocus(false);
             // 파인샷 전용 계정은 공용 홈 대신 파인샷 화면으로
@@ -12221,7 +12239,14 @@
             //    (데이터 자체는 firestore.rules 의 snsSeries 규칙이 서버에서 차단한다)
             if(view==='sns' && !isSnsAdmin()){ alert('SNS 탭 권한이 없는 계정입니다.'); showTopHome(); return; }
             // 💬 상담 CRM — 공용 재고계정은 홈 버튼만 숨겨진 게 아니라 라우터에서도 막는다 (서버 권한은 lumi-crm 이 다시 판정)
-            if(view==='crm' && !(window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm))){ alert('상담 CRM 권한이 없는 계정입니다.'); showTopHome(); return; }
+            // 👤 일반 직원 개인계정은 상담 화면(CRM·상담·상담 차트·만족도 설문)을 열지 않는다 — 홈 행·더 보기·탭바·딥링크(?open=crm)·
+            //    예약판 [상담 차트] 등 어디서 불려도 여기서 막고 메인(출퇴근)으로 보낸다. alert 대신 콘솔 기록(iOS 대화상자 차단 대비).
+            if(_CONSULT_VIEWS.indexOf(view)>=0 && !_consultAllowed()){
+                console.warn('[상담 숨김] 개인계정에서 상담 화면 요청 차단:', view);
+                _showPersonalMain();
+                return false;
+            }
+            if(view==='crm' && !(window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm))){ alert('상담 CRM 권한이 없는 계정입니다.'); showTopHome(); return false; }
             // 🚨 비정상 재고 알림 — 원장 전용 (실제 차단은 ERP 3-4 stockAlerts 규칙)
             if(view==='stockAlerts' && !_isStockAdminUser()){ alert('비정상 재고 알림은 원장·관리자 계정만 볼 수 있어요.'); showTopHome(); return; }
             // 📊 경영 대시보드 — 권한 없는 계정은 탭이 열려도 데이터를 읽지 않고 안내만 그린다(ErpDashTab.init 이 판정 · alert 없음)
@@ -26503,13 +26528,13 @@
     <script src="notice-mention-lib.js?v=20261222a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
-    <script src="crm-tab.js?v=20261222a"></script>
+    <script src="crm-tab.js?v=20261222b"></script>
     <script src="mobile-nav.js?v=20261221d"></script>
-    <script src="mobile-ui.js?v=20261221d"></script>
+    <script src="mobile-ui.js?v=20261222a"></script>
     <script src="consult-chart-lib.js?v=20261221b"></script>
     <script src="consult-chart-tab.js?v=20261221b"></script>
     <script src="booking-lib.js?v=20261221a"></script>
-    <script src="booking-board-tab.js?v=20261221a"></script>
+    <script src="booking-board-tab.js?v=20261222a"></script>
     <script>
         // 🔐 세션 복원 시작 — 반드시 mobile-ui.js 뒤. 앞에서 부르면 복원이 빠를 때 showApp 이 window.MobileUi 생성 전에 돌아
         //   탭바 구성(setTabs)·모바일 홈 착지(afterLogin)가 빠진다.

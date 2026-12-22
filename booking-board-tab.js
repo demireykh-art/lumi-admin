@@ -774,7 +774,9 @@
   async function openConsultChart(a) {
     var cc = G('ConsultChartTab');
     if (!cc || typeof cc.open !== 'function') { alert('상담 차트 화면을 찾을 수 없습니다.'); return; }
-    try { if (typeof window.showTop === 'function') await window.showTop('consultChart'); } catch (_) {}
+    var routed;
+    try { if (typeof window.showTop === 'function') routed = await window.showTop('consultChart'); } catch (_) {}
+    if (routed === false) return;   // 12/22 일반 직원 개인계정 — 상담 차트 차단(라우터가 메인으로 보냄)
     cc.open({ chartNo: a.chartNo || '', name: a.name || '', appointmentId: a.id });
   }
 
@@ -869,7 +871,9 @@
         + (blocking ? '<button type="button" class="bb-btn" data-act="move" data-id="' + esc(a.id) + '">🕘 시간 변경</button>' : '')
         + '</div>';
     }
-    html += '<div class="bb-acts"><button type="button" class="bb-btn pri" data-act="consult" data-id="' + esc(a.id) + '">🩺 상담 차트 열기</button></div>';
+    // 12/22 일반 직원 개인계정은 상담 차트 버튼을 숨긴다 (staff.html _consultAllowed — 없으면 예전처럼 보임)
+    var ccOk = typeof window._consultAllowed !== 'function' || window._consultAllowed() !== false;
+    if (ccOk) html += '<div class="bb-acts"><button type="button" class="bb-btn pri" data-act="consult" data-id="' + esc(a.id) + '">🩺 상담 차트 열기</button></div>';
     box.innerHTML = html;
     var ta = $('bbNote');
     if (ta && document.activeElement !== ta && S.noteDraft[a.id] == null) ta.value = a.note || '';

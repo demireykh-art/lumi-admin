@@ -48,7 +48,7 @@ test('CRM 헤더 줄에 ⌂ 홈 버튼', () => {
 test('로그아웃·showApp 에서 CrmTab.reset() · 스크립트 캐시 버전', () => {
   assert.ok(fnBody('async function logout(){').includes('CrmTab.reset()'));
   assert.ok(fnBody('async function showApp(){').includes('CrmTab.reset()'));
-  assert.ok(html.includes('<script src="crm-tab.js?v=20261222a"></script>'));
+  assert.ok(html.includes('<script src="crm-tab.js?v=20261222b"></script>'));
   assert.ok(!html.includes('crm-tab.js?v=20261221a'));
 });
 

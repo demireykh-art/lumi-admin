@@ -68,6 +68,8 @@
   }
   function crmOriginReady() { try { return !!(window.CrmTab && CrmTab.origin()); } catch (_) { return false; } }
   function hasInv() { return isShared() || state.tabs.indexOf('inventory') >= 0; }
+  /** 일반 직원 개인계정 + 출퇴근 탭 보유 → 첫 화면 = 출퇴근 (staff.html _isPersonalStaff) */
+  function personalMain() { return call('_isPersonalStaff') === true && state.tabs[0] === 'attendance'; }
 
   // ── 하단 알약 탭바 ─────────────────────────────────────────────
   function computeTabs() {
@@ -381,7 +383,9 @@
     var av = $('muiAvatarText');
     if (av) av.textContent = Nav.avatarInitial(u && (u.name || u.id));
     renderTabbar();
-    // 모바일 개인계정 첫 화면 = 홈 (공용계정은 원래 홈, 파인샷 계정은 파인샷 유지). PC 는 예전 첫 탭 그대로.
+    // 모바일 관리자 개인계정 첫 화면 = 홈 (공용계정은 원래 홈, 파인샷 계정은 파인샷 유지). PC 는 예전 첫 탭 그대로.
+    // 👤 일반 직원 개인계정(12/22)은 displayTabs 가 이미 켠 출퇴근 탭(공지 + 출퇴근 버튼)에 그대로 둔다 — 홈으로 덮지 않는다.
+    if (personalMain()) { syncActive('attendance'); return; }
     if (isMobile() && u && !isShared() && !fsOnly() && !fsSolo() && state.mobileTabs.length) call('showTopHome');
   }
   function onHome() { state.origin = null; syncActive('tophome'); renderQuick(); applyCollapsed(); }

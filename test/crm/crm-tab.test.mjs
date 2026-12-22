@@ -46,8 +46,12 @@ test('토큰 응답 조건: 출처·발신 창·메시지 타입 모두 일치',
   assert.equal(lib.shouldAnswer(ok, O, null), false);
 });
 
-test('노출 대상 = 상담 차팅과 같음 (개인계정 ∥ 관리자)', () => {
-  assert.equal(lib.canSee({ role: 'employee' }, false, false), true);
+test('노출 대상 = 관리자 ∥ crmAccess (12/22 — 일반 직원 개인계정은 숨김)', () => {
+  assert.equal(lib.canSee({ role: 'employee' }, false, false), false);
+  assert.equal(lib.canSee({ role: 'nurse' }, false, false, false), false);
+  assert.equal(lib.canSee({ role: 'doctor' }, true, false), true);    // 관리자 개인계정은 그대로
+  assert.equal(lib.canSee({ role: 'employee' }, false, true), true);
+  assert.equal(lib.canSee({ role: 'employee' }, false, false, true), true);
   assert.equal(lib.canSee({ role: 'shared' }, false, false), false);
   assert.equal(lib.canSee({ role: 'shared' }, true, false), true);
   assert.equal(lib.canSee({ role: 'shared' }, false, true), true);

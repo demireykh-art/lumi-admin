@@ -156,3 +156,14 @@ main 0215679 기준 · 백업 `backups/mobile-ui-20261221-0721/`·`-0800/`(gitig
   실패 5건은 모두 test/rules/* — Firestore 에뮬레이터 미실행(ECONNREFUSED 127.0.0.1:8080), 이번 변경과 무관.
 - CU 사고 영수증: 26줄 입력·대조군·단어 좌표 입력 모두 총액 5,500 · high, 품목 3,900 + 1,600, warnings 없음.
 - 남은 수동 단계: push/PR·병합 → Functions 배포(Actions Deploy Cloud Functions, only: ocrReceipt) + Vercel 재배포(staff.html).
+
+---
+
+# PROGRESS — 개인계정 공지·출퇴근 메인 · 상담 탭 숨김 1/2 (2026-12-22)
+
+- [x] 이전 통합 작업(601초 타임아웃) 미커밋 변경 확인 → 그대로 활용(staff.html·mobile-ui.js·crm-tab.js·booking-board-tab.js·테스트 4)
+- [x] 판정 `_isPersonalStaff()` = 공용 아님 ∧ bizAdmins·adminHigh·crmAccess 아님 (관리자 판정은 showApp 전에 await)
+- [x] 첫 화면 = 출퇴근 탭(출근/퇴근 버튼 맨 위 → 공지 → 오늘 근무), 모바일도 홈으로 덮지 않음
+- [x] 상담 숨김 crm·consult·consultChart·survey (홈 행·탭바·퀵카드·더 보기·?open=crm·예약판 버튼 + showTop 가드)
+- [x] 테스트 전체 464 중 455 통과, 실패 9 = test/rules 기준선 · 신규 test/ui/staff-personal-main 5/5
+- [ ] 2/2: 출퇴근 오류(5회 재진입) 진단·수정

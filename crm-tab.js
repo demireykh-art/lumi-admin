@@ -68,10 +68,13 @@
     if (!isFinite(n) || n < 0) return null;
     return Math.floor(n);
   }
-  /** 개인계정 ∥ 관리자 ∥ ⚙ 관리자 설정에서 CRM 을 켠 계정(settings/crmAccess — 데스크·간호·피부 공용계정 등) */
+  /**
+   * 관리자(bizAdmins·adminHigh) ∥ ⚙ 관리자 설정에서 CRM 을 켠 계정(settings/crmAccess — 데스크·간호·피부 공용계정 등).
+   * 2026-12-22 원장님 지시: 일반 직원 개인계정(관리자 아님·crmAccess 없음)은 상담 탭을 보지 않는다 — 예전엔 개인계정 전원이 true 였다.
+   */
   function canSee(user, isBizAdmin, isAdminHigh, canCrm) {
     if (!user) return false;
-    return user.role !== 'shared' || !!isBizAdmin || !!isAdminHigh || !!canCrm;
+    return !!isBizAdmin || !!isAdminHigh || !!canCrm;
   }
 
   var lib = {
