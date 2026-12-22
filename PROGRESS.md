@@ -21,3 +21,7 @@ main 3a60126 기준. 원장님 지시(12/22 15:33 "출퇴근 오류 많이나서
 - [x] 전체 node --test 484 통과 / 실패 9 = test/rules 에뮬레이터 기준선(맥에 Java 없음 → 규칙 Q1~Q3 미실행)
 - [ ] 다음: 실연동 1건 검증(1년 초과 테스트일 · 4466706 · 저장→재조회→원복) · 네이버 휴무일 목록 읽기 · 공휴일 표 공유 · close_day 경로
 - 배포 확인(6e618f2): staff.html HTTP 200 · 라이브 md5 = main(e0917ebe…) · booking-lib/booking-sync-lib/booking-board-tab md5 일치 · 외부 JS 22개 200 · 헤드리스 390×844 콘솔 오류 0 · BookingSyncLib 로드·naverSync 기본 {enqueue:false, mode:dry_run} · GitHub Actions 'Deploy Firestore & Storage Rules' success(규칙 컴파일·배포 OK)
+
+## 출퇴근 위치 미확인 → 사유·승인요청 전환 (2026-12-22, 원장님 결정 19:38 "1. 차단 (사유 적고 승인요청)")
+- [x] checkIn 위치 실패(권한 거부·시간 초과·신호 없음·오차 초과·범위 밖) → 즉시 출근 확정 없이 화면 안 사유 창 → att_{직원}_{날짜} 에 checkinStatus:'pending' (locationRequest·원인·사유) · 관리자 기존 ✓ 출근 승인/반려로 처리
+- [x] node --test 495 통과(test/rules 제외 — 이 맥에 firebase CLI·에뮬레이터 없음, firestore.rules 변경 없음)

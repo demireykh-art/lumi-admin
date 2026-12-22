@@ -232,7 +232,12 @@
 - `checkIn`/`checkOut` 은 **누르는 즉시** `_checkInBusy` 잠금(위치 확인 9초 전에). 확인창은 `_attAsk`(=_uiConfirm).
   출근 문서는 고정 ID **`att_{employeeId}_{YYYY-MM-DD}`** 를 트랜잭션으로 만든다(예전 자동 ID 문서가 있으면 그걸로 판정 · 기록 없는 오늘 문서는 갱신) — `_attPlanCheckIn`.
   퇴근은 트랜잭션으로 다시 읽어 이미 퇴근이면 안 덮고, 대기 중 퇴근 정정(`pendingCheckOut`·`checkoutStatus` pending/rejected)을 지운다 — `_attCheckOutUpdate`.
-- 위치를 못 받으면(권한 거부·신호 없음·시간 초과) 화면 안 창으로 "위치 확인 없이 출근" → `locationUnverified:true, locationNote`. **범위 밖은 예전처럼 차단.**
+- ⛔ **위치 확인 실패 시 즉시 출근 확정 금지**(원장님 12/22 19:38 "1. 차단 (사유 적고 승인요청)") — 위치 못 받음(권한 거부·시간 초과·신호 없음)·범위 밖·오차 초과(±1km 초과)면
+  화면 안 사유 창(`_attAskLocReason`, confirm/prompt 금지, 빈 사유는 창이 안 닫힘 `_attValidateLocReason` 2~300자) → `_attSubmitLocRequest` 가 고정 ID 문서에 트랜잭션으로
+  `pendingCheckIn(=출근 누른 시각), checkinStatus:'pending', checkinNote:'위치 미확인(원인) — 사유: …', checkinRequestedBy/At, checkinRequestedClientAt, locationRequest:true,
+  locationReason, locationFailKind(denied|timeout|no_signal|accuracy|out_of_range), locationFailReason, locationDist/Acc` (계획 `_attPlanLocRequest` — 대기 중이면 dup, 반려면 같은 문서 재요청).
+  취소하면 기록 없음. 승인은 STAFF 관리 근태의 기존 ✓ 출근 승인(`_staffApproveCheckin` — checkIn 없는 문서도 확정·지각 계산)·반려, 행 태그 `📍 위치 미확인 출근 승인대기` + 원인·사유 표시.
+  승인 대기 중 퇴근은 막고, 그 뒤 위치가 확인돼 정상 출근하면 대기 요청 필드를 지운다. 예전 `locationUnverified` 즉시 출근 경로는 제거.
 - 테스트: `node --test test/attendance`.
 
 ## 💡 수정요청사항 (홈 공지 아래, 2026-12-17 ~)

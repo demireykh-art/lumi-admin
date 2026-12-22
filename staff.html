@@ -4052,14 +4052,20 @@
             if(currentUser?.locationExempt) return {ok:true};
             const _st=document.getElementById('gpsStatus');
             if(_st){ _st.style.display=''; _st.className='gps-status loading'; _st.textContent='📍 위치 확인 중... (잠시만요)'; }
-            let loc=null;
-            try{ loc=await _getFreshPosition(9000); }catch(_){ loc=userLocation||null; }
-            if(!loc){ return {ok:false, reason:'위치를 확인할 수 없습니다. (위치 권한/GPS 신호 없음)', noLoc:true}; }
+            let loc=null, geoErr=null;
+            try{ loc=await _getFreshPosition(9000); }catch(e){ geoErr=e; loc=userLocation||null; }
+            if(!loc){
+                // failKind: denied(권한 거부) · timeout(시간 초과) · no_signal(신호 없음/미지원) — 출근 승인요청에 같이 저장
+                const c=geoErr&&geoErr.code, msg=String(geoErr&&geoErr.message||'');
+                const failKind=(c===1)?'denied':(c===3||/timeout/i.test(msg))?'timeout':'no_signal';
+                return {ok:false, reason:'위치를 확인할 수 없습니다. (위치 권한/GPS 신호 없음)', noLoc:true, failKind};
+            }
             userLocation={lat:loc.lat,lng:loc.lng,accuracy:loc.accuracy};
             const dist=getDistance(loc.lat,loc.lng,CLINIC_LAT,CLINIC_LNG);
             const acc=loc.accuracy||0;
             if(dist-acc<=CLINIC_RADIUS) return {ok:true, loc};
-            return {ok:false, reason:`클리닉 범위 밖입니다.\n(약 ${Math.round(dist)}m · GPS 오차 ±${Math.round(acc)}m)\n${CLINIC_RADIUS}m 이내에서 다시 시도해주세요.`, dist:Math.round(dist), acc:Math.round(acc)};
+            // 오차가 1km 를 넘으면 GPS 가 아니라 Wi-Fi/IP 추정값 — '오차 초과' 로 구분(차단은 같다)
+            return {ok:false, reason:`클리닉 범위 밖입니다.\n(약 ${Math.round(dist)}m · GPS 오차 ±${Math.round(acc)}m)\n${CLINIC_RADIUS}m 이내에서 다시 시도해주세요.`, dist:Math.round(dist), acc:Math.round(acc), failKind:(acc>1000?'accuracy':'out_of_range')};
         }
 
         function getDistance(lat1,lng1,lat2,lng2){
@@ -6342,7 +6348,14 @@
                 document.getElementById('todayCheckOut').textContent=todayAtt.checkOut||'-';
                 const statusText=todayAtt.status==='late'?'지각':todayAtt.status==='early'?'조퇴':todayAtt.status==='manual_correction'?'수동보정':'정상';
                 const statusBadge=todayAtt.status==='late'?'badge-orange':todayAtt.status==='early'?'badge-red':'badge-green';
-                document.getElementById('todayStatus').innerHTML=`<span class="badge ${statusBadge}">${statusText}</span>`;
+                if(!todayAtt.checkIn && todayAtt.checkinStatus==='pending'){
+                    document.getElementById('todayStatus').innerHTML='<span class="badge badge-orange">📋 출근 승인 대기 (요청 '+String(todayAtt.pendingCheckIn||'-').replace(/[^\d:]/g,'')+')</span>';
+                }else if(!todayAtt.checkIn && todayAtt.checkinStatus==='rejected'){
+                    const _r=String(todayAtt.checkinRejectReason||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+                    document.getElementById('todayStatus').innerHTML='<span class="badge badge-red">⛔ 출근 요청 반려'+(_r?(' · '+_r):'')+'</span>';
+                }else{
+                    document.getElementById('todayStatus').innerHTML=`<span class="badge ${statusBadge}">${statusText}</span>`;
+                }
             }else{
                 document.getElementById('todayCheckIn').textContent='-';
                 document.getElementById('todayCheckOut').textContent='-';
@@ -7107,10 +7120,113 @@
             const hit=docs.find(d=>d.data.checkIn);
             if(hit) return {skip:true, checkIn:hit.data.checkIn};
             const base={employeeId:ctx.employeeId, employeeName:ctx.employeeName, date:ctx.date, checkIn:ctx.time, status:ctx.status, location:ctx.location||null};
-            if(ctx.locationUnverified){ base.locationUnverified=true; base.locationNote=ctx.locationNote||''; }
             const open=docs.find(d=>!d.data.checkIn);
-            if(open) return {op:'update', id:open.id, data:base};
+            if(open){
+                // 위치 미확인 출근 승인요청(대기·반려)이 있던 문서에서 위치가 확인돼 정상 출근하면 요청은 실제 출근으로 대체 — 나중 승인이 덮지 않게 지운다
+                const od=open.data;
+                if(ctx.del!==undefined && (od.pendingCheckIn!=null || od.checkinStatus==='pending' || od.checkinStatus==='rejected')){
+                    base.pendingCheckIn=ctx.del; base.checkinStatus=ctx.del; base.checkinRejectReason=ctx.del;
+                }
+                return {op:'update', id:open.id, data:base};
+            }
             return {op:'create', id:_attDocId(ctx.employeeId, ctx.date), data:base};
+        }
+        // 📍 위치 미확인 출근 → 사유 + 출근 승인요청 (2026-12-22 원장님 결정 "1. 차단 (사유 적고 승인요청)")
+        //   위치를 못 받거나(권한 거부·시간 초과·신호 없음) 범위 밖·오차 초과면 출근을 확정하지 않는다.
+        //   같은 날 문서(att_{직원}_{날짜})에 pendingCheckIn + checkinStatus:'pending' 으로 남기고
+        //   STAFF 관리 근태의 기존 ✓ 출근 승인(_staffApproveCheckin)·반려로 처리한다(출근 정정 요청과 같은 필드).
+        const ATT_LOC_FAIL_LABEL={denied:'위치 권한 거부', timeout:'위치 확인 시간 초과', no_signal:'GPS 신호 없음', accuracy:'GPS 오차 초과', out_of_range:'클리닉 범위 밖'};
+        const ATT_LOC_REASON_MAX=300;
+        function _attValidateLocReason(text){
+            const v=String(text==null?'':text).replace(/\s+/g,' ').trim();
+            if(!v) return {ok:false, error:'사유를 입력해 주세요.'};
+            if(v.length<2) return {ok:false, error:'사유를 2글자 이상 적어 주세요.'};
+            if(v.length>ATT_LOC_REASON_MAX) return {ok:false, error:'사유는 '+ATT_LOC_REASON_MAX+'자 이내로 적어 주세요.'};
+            return {ok:true, value:v};
+        }
+        // 승인요청 계획 (순수) — 이미 출근 기록이 있으면 skip, 대기 중 요청이 있으면 dup, 반려된 요청이 있으면 그 문서를 갱신
+        function _attPlanLocRequest(existingDocs, ctx){
+            const docs=(existingDocs||[]).filter(d=>d && d.data);
+            const hit=docs.find(d=>d.data.checkIn);
+            if(hit) return {skip:true, checkIn:hit.data.checkIn};
+            const open=docs.find(d=>!d.data.checkIn);
+            if(open && open.data.checkinStatus==='pending') return {dup:true, id:open.id, pendingCheckIn:open.data.pendingCheckIn||''};
+            const kind=ctx.failKind||'no_signal';
+            const label=ATT_LOC_FAIL_LABEL[kind]||kind;
+            const data={employeeId:ctx.employeeId, employeeName:ctx.employeeName, date:ctx.date,
+                pendingCheckIn:ctx.time, checkinStatus:'pending',
+                checkinNote:'위치 미확인('+label+') — 사유: '+ctx.reason,
+                checkinRequestedBy:ctx.requestedBy||'',
+                checkinRequestedClientAt:ctx.requestedAtIso||'',
+                locationRequest:true, locationReason:ctx.reason,
+                locationFailKind:kind, locationFailReason:String(ctx.failReason||'').replace(/\s*\n\s*/g,' '),
+                location:ctx.location||null};
+            if(typeof ctx.dist==='number') data.locationDist=ctx.dist;
+            if(typeof ctx.acc==='number') data.locationAcc=ctx.acc;
+            if(open){
+                if(ctx.del!==undefined) data.checkinRejectReason=ctx.del;
+                return {op:'update', id:open.id, data};
+            }
+            return {op:'create', id:_attDocId(ctx.employeeId, ctx.date), data};
+        }
+        // 사유 입력 창 (화면 안 · confirm/prompt 금지) → 사유 문자열 | null(취소)
+        function _attAskLocReason(chk){
+            return new Promise(resolve=>{
+                const kind=(chk&&chk.failKind)||'no_signal';
+                const ov=document.createElement('div');
+                ov.id='attLocReasonModal';
+                ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100000;display:flex;align-items:flex-end;justify-content:center;padding:1rem;padding-bottom:calc(1rem + env(safe-area-inset-bottom))';
+                ov.innerHTML=`<div role="dialog" aria-modal="true" style="background:#fff;border-radius:14px;max-width:440px;width:100%;padding:1rem;box-shadow:0 10px 30px rgba(0,0,0,.25);max-height:90vh;overflow:auto">
+                    <div style="font-weight:800;font-size:1rem;color:#b91c1c;margin-bottom:.4rem">📍 위치 확인 실패 — 바로 출근할 수 없어요</div>
+                    <div data-a="why" style="white-space:pre-wrap;font-size:.82rem;color:#7f1d1d;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:.5rem .6rem;margin-bottom:.6rem"></div>
+                    <div style="font-size:.84rem;color:#111827;line-height:1.5;margin-bottom:.5rem">사유를 적어 <b>출근 승인 요청</b>을 보내면 관리자가 확인한 뒤 출근으로 반영합니다.<br><span style="color:#6b7280;font-size:.76rem">(요청 시각 = 지금 출근을 누른 시각)</span></div>
+                    <textarea data-a="reason" rows="3" maxlength="${ATT_LOC_REASON_MAX}" placeholder="예: 건물 안이라 GPS 가 안 잡힘 · 위치 권한을 꺼 둠" style="width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #d1d5db;border-radius:8px;font-size:16px;resize:vertical"></textarea>
+                    <div data-a="err" style="display:none;color:#dc2626;font-size:.8rem;margin:.3rem 0 0"></div>
+                    <div style="display:flex;gap:.5rem;margin-top:.75rem"><button type="button" data-a="no" style="flex:1;min-height:48px;padding:.65rem;border:1px solid #d1d5db;background:#fff;border-radius:8px;font-weight:600;font-size:.95rem">취소</button><button type="button" data-a="ok" style="flex:2;min-height:48px;padding:.65rem;border:none;background:#4f46e5;color:#fff;border-radius:8px;font-weight:700;font-size:.95rem">승인 요청</button></div></div>`;
+                ov.querySelector('[data-a="why"]').textContent=(ATT_LOC_FAIL_LABEL[kind]||'위치 확인 실패')+'\n'+String((chk&&chk.reason)||'');
+                const ta=ov.querySelector('[data-a="reason"]'), err=ov.querySelector('[data-a="err"]');
+                const done=v=>{ ov.remove(); resolve(v); };
+                ov.querySelector('[data-a="no"]').onclick=()=>done(null);
+                ov.querySelector('[data-a="ok"]').onclick=()=>{
+                    const r=_attValidateLocReason(ta.value);
+                    if(!r.ok){ err.textContent=r.error; err.style.display='block'; ta.focus(); return; }   // 비어 있으면 창을 닫지 않는다
+                    done(r.value);
+                };
+                document.body.appendChild(ov);
+                setTimeout(()=>{ try{ ta.focus(); }catch(_){ } },50);
+            });
+        }
+        async function _attSubmitLocRequest(chk, today, pressedAt, inBtn){
+            const reason=await _attAskLocReason(chk);
+            if(reason==null){ checkLocation(); return {cancelled:true}; }   // 취소 → 아무 기록도 만들지 않음
+            const v=_attValidateLocReason(reason);
+            if(!v.ok){ alert(v.error); return {invalid:true}; }
+            _attBtnLabel(inBtn,'요청 중...');
+            const time=pressedAt.toTimeString().substring(0,5);
+            const D=firebase.firestore.FieldValue.delete(), TS=firebase.firestore.FieldValue.serverTimestamp();
+            const ctx={employeeId:currentUser.id, employeeName:currentUser.name, date:today, time, reason:v.value,
+                failKind:chk.failKind||(chk.noLoc?'no_signal':'out_of_range'), failReason:chk.reason, dist:chk.dist, acc:chk.acc,
+                location:userLocation?{lat:userLocation.lat,lng:userLocation.lng}:null,
+                requestedBy:(currentUser&&(currentUser.name||currentUser.id))||'', requestedAtIso:pressedAt.toISOString(), del:D};
+            const existing=await _attWithTimeout(db.collection('attendance')
+                .where('employeeId','==',currentUser.id).where('date','==',today).get(), ATT_NET_TIMEOUT_MS, '출근 확인');
+            const fixedRef=db.collection('attendance').doc(_attDocId(currentUser.id, today));
+            const plan=await _attWithTimeout(db.runTransaction(async tx=>{
+                const fixed=await tx.get(fixedRef);
+                const docs=existing.docs.map(d=>({id:d.id, data:d.data()}));
+                if(fixed.exists && !docs.some(d=>d.id===fixed.id)) docs.push({id:fixed.id, data:fixed.data()});
+                const p=_attPlanLocRequest(docs, ctx);
+                if(p.skip||p.dup) return p;
+                const ref=db.collection('attendance').doc(p.id);
+                if(p.op==='create') tx.set(ref, {...p.data, checkinRequestedAt:TS, createdAt:TS});
+                else tx.update(ref, {...p.data, checkinRequestedAt:TS, updatedAt:TS});
+                return p;
+            }), ATT_NET_TIMEOUT_MS, '출근 승인요청 저장');
+            if(plan.skip) alert('이미 출근 처리되었습니다. ('+(plan.checkIn||'')+')');
+            else if(plan.dup) alert('이미 출근 승인 요청을 보냈습니다. (요청 '+(plan.pendingCheckIn||'-')+')\n관리자 승인 후 출근으로 반영됩니다.');
+            else alert('출근 승인 요청을 보냈습니다. (요청 '+time+')\n관리자 승인 후 출근으로 반영됩니다.');
+            await loadAttendance();
+            return plan;
         }
         // 퇴근 갱신 필드 (순수) — 대기 중이던 퇴근 정정 요청은 실제 퇴근으로 대체되므로 지운다(나중에 승인돼도 덮어쓰지 않게).
         function _attCheckOutUpdate(att, time, newStatus, del){
@@ -7134,22 +7250,17 @@
                     alert('이미 출근 처리되었습니다. ('+todayAtt.checkIn+')');
                     return;
                 }
-                let locUnverified=false, locNote='';
+                const pressedAt=new Date();   // 승인요청 시각 = 출근을 누른 시각(위치 확인 대기 전)
                 if(!currentUser?.locationExempt){
                     _attBtnLabel(inBtn,'위치 확인 중...');
                     const chk=await _ensureWithinClinic();
                     if(!chk.ok){
-                        if(chk.noLoc){
-                            // 위치를 못 받았을 때(권한 거부·신호 없음·시간 초과) 출근이 막히지 않게 — 관리자 확인 표시를 남기고 기록
-                            const go=await _attAsk('📍 '+chk.reason+'\n\n위치 확인 없이 출근을 기록할까요?\n(관리자 화면에 "위치 미확인" 으로 표시됩니다)\n\n[확인] 출근 기록   [취소] 위치 다시 확인');
-                            if(!go){ checkLocation(); return; }
-                            locUnverified=true; locNote=String(chk.reason||'').replace(/\s*\n\s*/g,' ');
-                        }else{
-                            alert(chk.reason); checkLocation(); return;
-                        }
+                        // ⛔ 위치 미확인(권한 거부·시간 초과·신호 없음)·범위 밖·오차 초과 → 즉시 출근 확정하지 않고 사유 + 승인요청
+                        await _attSubmitLocRequest(chk, today, pressedAt, inBtn);
+                        return;
                     }
                 }
-                if(!locUnverified && !(await _attAsk('출근하시겠습니까?'))) return;
+                if(!(await _attAsk('출근하시겠습니까?'))) return;
                 _attBtnLabel(inBtn,'처리 중...');
 
                 const now=new Date();
@@ -7157,7 +7268,7 @@
                 const h=now.getHours(),m=now.getMinutes();
                 const status=(h*60+m > ATT_LATE_H*60+ATT_LATE_M)?'late':'normal';
                 const ctx={employeeId:currentUser.id, employeeName:currentUser.name, date:today, time, status,
-                    location:userLocation?{lat:userLocation.lat,lng:userLocation.lng}:null, locationUnverified:locUnverified, locationNote:locNote};
+                    location:userLocation?{lat:userLocation.lat,lng:userLocation.lng}:null, del:firebase.firestore.FieldValue.delete()};
 
                 // 서버 재확인: 예전 자동 ID 문서 조회 + 고정 ID 문서 트랜잭션 (연타·두 기기 동시 출근 → 1건)
                 const existing=await _attWithTimeout(db.collection('attendance')
@@ -7177,7 +7288,7 @@
                 if(result.skip){
                     alert('이미 출근 처리되었습니다. ('+(result.checkIn||'')+')');
                 }else{
-                    alert('출근 완료: '+time+(status==='late'?' (지각)':'')+(locUnverified?' · 위치 미확인':''));
+                    alert('출근 완료: '+time+(status==='late'?' (지각)':''));
                 }
                 await loadAttendance();
                 try{ await loadMealAttendance(); renderMeal(); }catch(e){ console.warn('[att] 식대 갱신 실패:',e); }   // 오늘 1일 지급액 즉시 적립 반영
@@ -7202,6 +7313,10 @@
             try{
                 const today=getToday();
                 const todayAtt=attendance.find(a=>a.date===today && a.checkIn) || attendance.find(a=>a.date===today);
+                if(todayAtt && !todayAtt.checkIn && todayAtt.checkinStatus==='pending'){
+                    alert('출근 승인 대기 중입니다. (요청 '+(todayAtt.pendingCheckIn||'-')+')\n관리자 승인 후 퇴근할 수 있습니다.\n급하면 원장님·실장님께 승인을 요청해 주세요.');
+                    return;
+                }
                 if(!todayAtt || !todayAtt.checkIn){
                     alert(_attLoadState.ok ? '오늘 출근 기록이 없습니다.' : '출퇴근 기록을 불러오지 못했습니다.\n화면 위 [다시 시도] 를 눌러 주세요.');
                     return;
@@ -19105,7 +19220,9 @@
                     let rows='';
                     if(ciPending){
                         const who=a.checkinRequestedBy?(' · 요청자 '+_esc(a.checkinRequestedBy)):'';
-                        rows+=`<div style="font-size:.75rem;color:#374151;margin-top:.15rem">🕘 출근 정정: 현재 ${_esc(cin)} → 요청 <b>${_esc(a.pendingCheckIn||'-')}</b>${who}</div>
+                        const locRsn=a.locationRequest?`<div style="font-size:.7rem;color:#b91c1c;margin-top:.1rem">📍 위치 미확인(${_esc(ATT_LOC_FAIL_LABEL[a.locationFailKind]||a.locationFailKind||'-')})${(typeof a.locationDist==='number')?(' · 약 '+a.locationDist+'m·오차±'+(a.locationAcc!=null?a.locationAcc:'?')+'m'):''}</div>
+                        <div style="font-size:.74rem;color:#7f1d1d;margin-top:.1rem">사유: <b>${_esc(a.locationReason||'-')}</b></div>`:'';
+                        rows+=`<div style="font-size:.75rem;color:#374151;margin-top:.15rem">${a.locationRequest?'📍 위치 미확인 출근':'🕘 출근 정정'}: 현재 ${_esc(cin)} → 요청 <b>${_esc(a.pendingCheckIn||'-')}</b>${who}</div>${locRsn}
                         <div style="display:flex;gap:.3rem;margin-top:.35rem;justify-content:flex-end">
                             <button onclick="_staffRejectCheckin('${a.id}')" style="background:#fff;border:1px solid #ef4444;color:#dc2626;padding:.3rem .7rem;font-size:.72rem;border-radius:var(--r-sm);cursor:pointer">반려</button>
                             <button onclick="_staffApproveCheckin('${a.id}')" style="background:#4338ca;border:1px solid #4338ca;color:#fff;padding:.3rem .8rem;font-size:.72rem;border-radius:var(--r-sm);cursor:pointer;font-weight:600">✓ 출근 승인</button>
@@ -19120,7 +19237,7 @@
                             <button onclick="_staffApproveCheckout('${a.id}')" style="background:#4338ca;border:1px solid #4338ca;color:#fff;padding:.3rem .8rem;font-size:.72rem;border-radius:var(--r-sm);cursor:pointer;font-weight:600">✓ 퇴근 승인</button>
                         </div>`;
                     }
-                    const tag=a.missingDay?'📝 출퇴근 누락 신청':((ciPending&&coPending)?'출근·퇴근 정정 승인대기':(ciPending?'출근 정정 승인대기':'퇴근 정정 승인대기'));
+                    const tag=a.missingDay?'📝 출퇴근 누락 신청':(a.locationRequest&&ciPending&&!coPending)?'📍 위치 미확인 출근 승인대기':((ciPending&&coPending)?'출근·퇴근 정정 승인대기':(ciPending?'출근 정정 승인대기':'퇴근 정정 승인대기'));
                     if(a.missingDay && ciPending && coPending){
                         rows=`<div style="font-size:.75rem;color:#374151;margin-top:.15rem">기록 없음 → 요청 출근 <b>${_esc(a.pendingCheckIn||'-')}</b> · 퇴근 <b>${_esc(a.pendingCheckOut||'-')}</b>${a.checkinRequestedBy?(' · 요청자 '+_esc(a.checkinRequestedBy)):''}</div>
                         ${a.missingReason?`<div style="font-size:.7rem;color:#b45309;margin-top:.1rem">사유: ${_esc(a.missingReason)}</div>`:''}
@@ -19247,7 +19364,7 @@
                 else if(att.checkOut){ const [eh,em]=String(att.checkOut).split(':').map(Number); if((eh*60+em) < getWorkEndMin(att.date)-10) newStatus='early'; }
                 await db.collection('attendance').doc(id).update({
                     checkIn:t, status:newStatus,
-                    manualCorrection:true, correctionNote:'출근 정정 - 승인됨',
+                    manualCorrection:true, correctionNote:att.locationRequest?'위치 미확인 출근 - 승인됨':'출근 정정 - 승인됨',
                     checkinStatus:'approved',
                     checkinApprovedBy:(currentUser&&(currentUser.name||currentUser.id))||'',
                     checkinApprovedAt:firebase.firestore.FieldValue.serverTimestamp(),

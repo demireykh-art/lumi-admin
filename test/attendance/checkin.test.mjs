@@ -45,7 +45,7 @@ function makeEnv(fakeDb, extra = {}) {
     .replace(/\blet _attLoadState=/, 'var _attLoadState=');
   const actions = html.slice(html.indexOf('        // Actions v2.2'), html.indexOf("        function openModal(id){"))
     .replace(/\blet _checkInBusy=false, _checkOutBusy=false;/, 'var _checkInBusy=false, _checkOutBusy=false;');
-  vm.runInContext(block + '\n' + actions + '\n;globalThis.__api={checkIn,checkOut,loadAttendance,_attPlanCheckIn,_attCheckOutUpdate,_attErrKind,get state(){return _attLoadState}};', ctx);
+  vm.runInContext(block + '\n' + actions + '\n;globalThis.__api={checkIn,checkOut,loadAttendance,_attPlanCheckIn,_attPlanLocRequest,_attValidateLocReason,_attCheckOutUpdate,_attErrKind,get state(){return _attLoadState}};', ctx);
   return { ctx, api: ctx.__api, alerts, asks, els };
 }
 
@@ -145,26 +145,169 @@ test('오류 종류 구분: offline / permission / timeout / server', () => {
   assert.equal(api._attErrKind({ code: 'internal' }), 'offline');
 });
 
-test('위치를 못 받아도(권한 거부·시간 초과) 출근 기록 가능 + 위치 미확인 표시', async () => {
+// ── 📍 위치 미확인 → 사유 + 출근 승인요청 (2026-12-22 원장님 결정 "1. 차단 (사유 적고 승인요청)") ──
+const NOLOC = async () => ({ ok: false, noLoc: true, failKind: 'timeout', reason: '위치를 확인할 수 없습니다.' });
+const OUT = async () => ({ ok: false, failKind: 'out_of_range', dist: 850, acc: 20, reason: '클리닉 범위 밖입니다.' });
+function locEnv(db, chkFn, reason) {
+  const env = makeEnv(db, { currentUser: { id: 'e1', name: '테스트', locationExempt: false }, _ensureWithinClinic: chkFn });
+  env.formCalls = [];
+  env.ctx._attAskLocReason = async (chk) => { env.formCalls.push(chk); return typeof reason === 'function' ? reason() : reason; };
+  return env;
+}
+
+test('위치 실패(시간 초과): 출근 확정 문서를 만들지 않고 사유 창 → pending 저장', async () => {
   const db = fakeDb();
-  const { api } = makeEnv(db, {
-    currentUser: { id: 'e1', name: 't', locationExempt: false },
-    _ensureWithinClinic: async () => ({ ok: false, noLoc: true, reason: '위치를 확인할 수 없습니다.' }),
-  });
-  await api.checkIn();
+  const env = locEnv(db, NOLOC, '건물 안이라 GPS 가 안 잡힘');
+  await env.api.checkIn();
+  assert.equal(env.formCalls.length, 1, '사유 창이 떴다');
+  assert.ok(!env.asks.some((m) => m.includes('위치 확인 없이')), '"위치 확인 없이 출근" 선택지 없음');
   const d = db.store['att_e1_2026-12-22'];
-  assert.ok(d && d.checkIn);
-  assert.equal(d.locationUnverified, true);
+  assert.ok(d, '고정 ID 문서');
+  assert.equal(d.checkIn, undefined, 'checkIn 확정 안 됨');
+  assert.equal(d.locationUnverified, undefined);
+  assert.equal(d.checkinStatus, 'pending');
+  assert.match(d.pendingCheckIn, /^\d{2}:\d{2}$/);
+  assert.equal(d.locationRequest, true);
+  assert.equal(d.locationReason, '건물 안이라 GPS 가 안 잡힘');
+  assert.equal(d.locationFailKind, 'timeout');
+  assert.match(d.checkinNote, /위치 미확인\(위치 확인 시간 초과\) — 사유: 건물 안/);
+  assert.equal(d.checkinRequestedBy, '테스트');
+  assert.equal(d.checkinRequestedAt, 'TS');
+  assert.ok(d.checkinRequestedClientAt);
+  assert.ok(env.alerts.some((m) => m.includes('승인 요청을 보냈습니다')));
+  assert.equal(env.els.checkInBtn.disabled, false, 'finally 재활성화');
 });
 
-test('범위 밖이면 기록하지 않는다(정책 유지)', async () => {
+test('범위 밖: 즉시 출근은 계속 차단 · 거리·오차와 원인 저장', async () => {
   const db = fakeDb();
-  const { api } = makeEnv(db, {
-    currentUser: { id: 'e1', name: 't', locationExempt: false },
-    _ensureWithinClinic: async () => ({ ok: false, reason: '클리닉 범위 밖입니다.' }),
-  });
-  await api.checkIn();
+  const env = locEnv(db, OUT, '외부 미팅 후 바로 들어옴');
+  await env.api.checkIn();
+  const d = db.store['att_e1_2026-12-22'];
+  assert.equal(d.checkIn, undefined);
+  assert.equal(d.locationFailKind, 'out_of_range');
+  assert.equal(d.locationDist, 850);
+  assert.equal(d.locationAcc, 20);
+});
+
+test('사유 창 취소: 아무 기록도 만들지 않는다', async () => {
+  const db = fakeDb();
+  const env = locEnv(db, NOLOC, null);
+  await env.api.checkIn();
   assert.equal(Object.keys(db.store).length, 0);
+});
+
+test('사유 필수 검증: 빈값·공백·1글자·초과 거부, 정상은 정리해서 통과', () => {
+  const { api } = makeEnv(fakeDb());
+  assert.equal(api._attValidateLocReason('').ok, false);
+  assert.equal(api._attValidateLocReason('   \n ').ok, false);
+  assert.equal(api._attValidateLocReason(null).ok, false);
+  assert.equal(api._attValidateLocReason('a').ok, false);
+  assert.equal(api._attValidateLocReason('x'.repeat(301)).ok, false);
+  const r = api._attValidateLocReason('  GPS   안 잡힘 ');
+  assert.deepEqual({ ok: r.ok, value: r.value }, { ok: true, value: 'GPS 안 잡힘' });
+});
+
+test('사유가 비어 넘어오면(창 우회) 저장하지 않는다', async () => {
+  const db = fakeDb();
+  const env = locEnv(db, NOLOC, '   ');
+  await env.api.checkIn();
+  assert.equal(Object.keys(db.store).length, 0);
+  assert.ok(env.alerts.some((m) => m.includes('사유')));
+});
+
+test('승인 대기 중 다시 눌러도 요청이 겹치지 않는다(dup) · 연타도 1건', async () => {
+  const db = fakeDb();
+  const env = locEnv(db, NOLOC, '실내 GPS 불가');
+  await Promise.all([env.api.checkIn(), env.api.checkIn()]);
+  assert.equal(Object.keys(db.store).length, 1);
+  const first = db.store['att_e1_2026-12-22'].pendingCheckIn;
+  const env2 = locEnv(db, NOLOC, '두 번째 사유');
+  await env2.api.checkIn();
+  assert.equal(db.store['att_e1_2026-12-22'].locationReason, '실내 GPS 불가');
+  assert.equal(db.store['att_e1_2026-12-22'].pendingCheckIn, first);
+  assert.ok(env2.alerts.some((m) => m.includes('이미 출근 승인 요청')));
+});
+
+test('반려된 요청이 있으면 같은 문서에 다시 요청(반려 사유 지움)', async () => {
+  const db = fakeDb({ docs: { 'att_e1_2026-12-22': { employeeId: 'e1', date: '2026-12-22', pendingCheckIn: '08:50', checkinStatus: 'rejected', checkinRejectReason: '확인 필요', locationRequest: true } } });
+  const env = locEnv(db, NOLOC, '다시 요청합니다');
+  await env.api.checkIn();
+  const d = db.store['att_e1_2026-12-22'];
+  assert.equal(Object.keys(db.store).length, 1);
+  assert.equal(d.checkinStatus, 'pending');
+  assert.equal(d.checkinRejectReason, undefined);
+  assert.equal(d.locationReason, '다시 요청합니다');
+});
+
+test('승인 대기 뒤 위치가 확인되면 정상 출근 확정 + 대기 요청 정리', async () => {
+  const db = fakeDb({ docs: { 'att_e1_2026-12-22': { employeeId: 'e1', date: '2026-12-22', pendingCheckIn: '08:50', checkinStatus: 'pending', locationRequest: true } } });
+  const { api } = makeEnv(db, { currentUser: { id: 'e1', name: 't', locationExempt: false }, _ensureWithinClinic: async () => ({ ok: true }) });
+  await api.checkIn();
+  const d = db.store['att_e1_2026-12-22'];
+  assert.ok(d.checkIn);
+  assert.equal(d.checkinStatus, undefined);
+  assert.equal(d.pendingCheckIn, undefined);
+});
+
+test('정상 위치 출근은 즉시 확정(승인요청 필드 없음)', async () => {
+  const db = fakeDb();
+  const env = locEnv(db, async () => ({ ok: true }), 'unused');
+  await env.api.checkIn();
+  const d = db.store['att_e1_2026-12-22'];
+  assert.ok(d.checkIn);
+  assert.equal(d.checkinStatus, undefined);
+  assert.equal(env.formCalls.length, 0);
+});
+
+test('승인 대기 중 퇴근은 막고 안내', async () => {
+  const doc = { employeeId: 'e1', date: '2026-12-22', pendingCheckIn: '08:50', checkinStatus: 'pending' };
+  const db = fakeDb({ docs: { 'att_e1_2026-12-22': doc } });
+  const { api, ctx, alerts } = makeEnv(db);
+  ctx.attendance = [{ id: 'att_e1_2026-12-22', ...doc }];
+  await api.checkOut();
+  assert.equal(db.store['att_e1_2026-12-22'].checkOut, undefined);
+  assert.ok(alerts.some((m) => m.includes('승인 대기')));
+});
+
+test('_attPlanLocRequest: 이미 출근 기록이 있으면 skip', () => {
+  const { api } = makeEnv(fakeDb());
+  const p = api._attPlanLocRequest([{ id: 'x', data: { checkIn: '09:00' } }], { employeeId: 'e1', date: '2026-12-22', time: '09:01', reason: 'ab' });
+  assert.equal(p.skip, true);
+});
+
+// 관리자 승인: 실제 _staffApproveCheckin 소스를 잘라 checkIn 없는 위치 미확인 요청을 승인
+test('관리자 승인: checkIn 비어 있는 위치 미확인 요청 → checkIn 확정 · 지각 계산', async () => {
+  const src = fnSrc('        async function _staffApproveCheckin(id){');
+  const updates = [];
+  const att = { id: 'a1', employeeId: 'e1', date: '2026-12-22', pendingCheckIn: '09:12', checkinStatus: 'pending', locationRequest: true };
+  const ctx = {
+    _staffAdminAttendance: [att], _staffAdminEmployees: [{ id: 'e1', name: '테스트' }],
+    confirm: () => true, alert: (m) => { throw new Error(m); }, currentUser: { name: '원장' },
+    ATT_LATE_H: 9, ATT_LATE_M: 0, getWorkEndMin: () => 18 * 60, _renderStaffAdminBody() {},
+    firebase: { firestore: { FieldValue: { serverTimestamp: () => 'TS', delete: () => '__DEL__' } } },
+    db: { collection: () => ({ doc: (id) => ({ update: async (d) => updates.push([id, d]) }) }) },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src + '\n;globalThis.__f=_staffApproveCheckin;', ctx);
+  await ctx.__f('a1');
+  assert.equal(updates.length, 1);
+  const [, u] = updates[0];
+  assert.equal(u.checkIn, '09:12');
+  assert.equal(u.status, 'late');
+  assert.equal(u.checkinStatus, 'approved');
+  assert.equal(u.pendingCheckIn, '__DEL__');
+  assert.equal(u.correctionNote, '위치 미확인 출근 - 승인됨');
+});
+
+test('마크업: 위치 미확인 즉시 출근 경로 제거 · 관리자 화면 사유 표시', () => {
+  const ci = fnSrc('        async function checkIn(){');
+  assert.ok(!ci.includes('locUnverified'));
+  assert.ok(!html.includes('위치 확인 없이 출근을 기록할까요'));
+  assert.ok(ci.includes('_attSubmitLocRequest'));
+  assert.ok(html.includes("'📍 위치 미확인 출근 승인대기'"));
+  assert.ok(html.includes('사유: <b>${_esc(a.locationReason'));
+  const form = fnSrc('        function _attAskLocReason(chk){');
+  assert.ok(!/[^.\w](confirm|prompt)\(/.test(form), '사유 창은 native 대화상자 금지');
 });
 
 test('퇴근: 대기 중 퇴근 정정 요청(pending)을 지워 나중 승인이 실제 퇴근을 덮지 않게', async () => {
