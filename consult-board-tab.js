@@ -38,7 +38,7 @@
   }
   /* eslint-enable no-undef */
 
-  var S = { date: '', track: 'all', col: 'reserve', appts: [], visits: [], unsubA: null, unsubV: null, timer: null, busy: false, err: '' };
+  var S = { date: '', track: 'all', col: 'reserve', counter: '', appts: [], visits: [], unsubA: null, unsubV: null, timer: null, busy: false, err: '' };
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -74,6 +74,8 @@
       + R + '.cb-cnt{border:1px solid var(--border);border-radius:10px;background:#fff;padding:.5rem .4rem;text-align:center;cursor:pointer;font-family:inherit;color:var(--text)}'
       + R + '.cb-cnt b{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums;line-height:1.2}'
       + R + '.cb-cnt span{font-size:.72rem;color:var(--text-secondary,#6b7280)}'
+      + R + '.cb-cnt.on{background:#111827;border-color:#111827;color:#fff}' + R + '.cb-cnt.on span{color:#e5e7eb}'
+      + R + '.cb-phone{font-variant-numeric:tabular-nums}'
       + R + '.cb-seg{display:none}'
       + R + '.cb-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}'
       + R + '.cb-col{background:#f9fafb;border:1px solid var(--border);border-radius:12px;padding:8px;min-height:200px}'
@@ -129,6 +131,7 @@
       + '<div id="cbErr"></div>'
       + '<div class="cb-counters" id="cbCounters"></div>'
       + '<div class="cb-seg" id="cbSeg"></div>'
+      + '<div id="cbCf"></div>'
       + '<div class="cb-cols" id="cbCols"></div>'
       + '<div class="cb-muted" style="margin-top:.5rem">카드를 누르면 🩺 상담 차트로 이동해요. 금액은 상담 차트 수납 정보(visits.payment) 기준 · 실제 결제는 베가스.</div>'
       + '</div>';
@@ -178,7 +181,7 @@
       return '<button type="button" class="cb-chipf' + (S.track === f.id ? ' on' : '') + '" data-act="track" data-id="' + f.id + '">' + dot + esc(f.label) + '</button>';
     }).join('');
     $('cbCounters').innerHTML = Lib.COUNTERS.map(function (c) {
-      return '<button type="button" class="cb-cnt" data-act="col" data-col="' + c.col + '" data-counter="' + c.key + '"><b>' + (b.counts[c.key] || 0) + '</b><span>' + esc(c.label) + '</span></button>';
+      return '<button type="button" class="cb-cnt' + (S.counter === c.key ? ' on' : '') + '" data-act="counter" data-col="' + c.col + '" data-counter="' + c.key + '" aria-pressed="' + (S.counter === c.key) + '"><b>' + (b.counts[c.key] || 0) + '</b><span>' + esc(c.label) + '</span></button>';
     }).join('');
     var cols = [
       { id: 'reserve', title: '📅 예약', n: b.reserve.length },
@@ -188,13 +191,18 @@
     $('cbSeg').innerHTML = cols.map(function (c) {
       return '<button type="button" class="cb-btn' + (S.col === c.id ? ' on' : '') + '" data-act="col" data-col="' + c.id + '">' + esc(c.title.replace(/^\S+\s/, '')) + ' ' + c.n + '</button>';
     }).join('');
+    var cf = S.counter, keep = function (arr) { return cf ? arr.filter(function (it) { return Lib.counterMatch(it, cf); }) : arr; };
+    var cLabel = '';
+    Lib.COUNTERS.forEach(function (c) { if (c.key === cf) cLabel = c.label; });
+    var cfBar = cf ? '<div class="cb-row" style="margin:-.2rem 0 .5rem"><span class="cb-muted">필터: <b>' + esc(cLabel) + '</b></span><button type="button" class="cb-chipf" data-act="counter" data-counter="">✕ 필터 해제</button></div>' : '';
     var colHtml = {
-      reserve: list(b.reserve, cardReserve, '오늘 남은 예약이 없어요.'),
-      progress: list(b.progress, cardProgress, '접수한 환자가 없어요.'),
+      reserve: list(keep(b.reserve), cardReserve, '오늘 남은 예약이 없어요.'),
+      progress: list(keep(b.progress), cardProgress, '접수한 환자가 없어요.'),
       pay: moneyHtml(b.money)
-        + '<div class="cb-sub">수납대기 ' + b.payWaiting.length + '</div>' + list(b.payWaiting, cardPay, '수납대기 없음')
-        + '<div class="cb-sub">수납완료 ' + b.paid.length + '</div>' + list(b.paid, cardPay, '수납완료 없음')
+        + (cf === 'paid' ? '' : '<div class="cb-sub">수납대기 ' + b.payWaiting.length + '</div>' + list(keep(b.payWaiting), cardPay, '수납대기 없음'))
+        + (cf === 'payWaiting' ? '' : '<div class="cb-sub">수납완료 ' + b.paid.length + '</div>' + list(keep(b.paid), cardPay, '수납완료 없음'))
     };
+    if ($('cbCf')) $('cbCf').innerHTML = cfBar;
     $('cbCols').innerHTML = cols.map(function (c) {
       return '<section class="cb-col' + (S.col === c.id ? ' on focus' : '') + '" id="cbCol-' + c.id + '" data-col="' + c.id + '">'
         + '<div class="cb-colh"><span>' + esc(c.title) + '</span><span class="cb-muted">' + c.n + '건</span></div>' + colHtml[c.id] + '</section>';
@@ -215,6 +223,7 @@
       +   (tl ? '<span class="cb-tchip" style="--tc:' + Lib.trackColor(it.track) + '">' + esc(tl) + '</span>' : '')
       +   (it.apptLabel ? '<span class="cb-badge ' + esc(it.apptStatus) + '">' + esc(it.apptLabel) + '</span>' : '')
       + '</div>'
+      + (it.phoneMasked ? '<div class="cb-muted cb-phone" style="margin-top:2px">📞 ' + esc(it.phoneMasked) + '</div>' : '')
       + (it.treatment || it.note ? '<div class="cb-muted" style="margin-top:2px">' + esc(it.treatment) + (it.note ? ' · ' + esc(it.note) : '') + '</div>' : '')
       + '</div>';
   }
@@ -370,6 +379,14 @@
       case 'col': {
         S.col = el.getAttribute('data-col') || 'reserve'; render();
         var c = $('cbCol-' + S.col); if (c && c.scrollIntoView && window.innerWidth >= 768) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        break;
+      }
+      case 'counter': {
+        var ck = el.getAttribute('data-counter') || '';
+        S.counter = (ck && S.counter !== ck) ? ck : '';
+        if (S.counter) S.col = Lib.counterCol(S.counter) || S.col;
+        render();
+        var cc2 = $('cbCol-' + S.col); if (S.counter && cc2 && cc2.scrollIntoView && window.innerWidth >= 768) cc2.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         break;
       }
       case 'refresh': S.err = ''; subscribe(); break;

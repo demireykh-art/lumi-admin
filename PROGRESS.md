@@ -10,6 +10,8 @@
 - [x] 1/2-A 재실측(12/22 22:25 재등록분) → `docs/data-residency-audit.md` — 초안 값 전부 일치 확인 + 추가: Cloud Logging `_Default`·`_Required` = **global**,
   Google Drive 「오더별환자」 원본 xlsx(차트번호·이름·오더·금액, 위치 지정 불가), Artifact Registry·Scheduler·Pub/Sub = asia-northeast3, Secret Manager automatic, BigQuery 0 · 웹훅 missing fields 로그에 body 전체(후속 후보)
 - [x] 4. push · 배포 확인 — 2e6c55a·20e4df3 는 이전 실행이 push 완료(운영 staff.html 200 · x-vercel-id icn1). 1/2-A 보고서 커밋 push 후 다시 200 확인
+- [x] 1/2-B 재실행(12/22 22:25 재등록분) — 요구사항 대조 후 빠진 2가지만 보완: ① 카드에 `📞 phoneMasked`(원번호 미표시) ② 상단 카운터 탭 = 해당 열 포커스 + 카드 필터(`ConsultBoardLib.counterMatch`·`counterCol`, 다시 누르거나 ✕ 필터 해제로 해제, `#cbCf`).
+  캐시 버전 consult-board-*.js?v=20261222e · firestore.rules 변경 없음 · 테스트 +2(consult-board 17) · test/consult+ui 127/127 · 전체 547 중 538(실패 9 = test/rules 에뮬레이터 기준선) · 헤드리스 하네스 390px 렌더·카운터 필터 확인
 
 # PROGRESS — 🩺 상담 차트 Phase 2 (2/2) 세트 마스터·시드·파서 (2026-12-22)
 

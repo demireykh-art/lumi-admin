@@ -300,3 +300,61 @@ test('카드 → 상담 차트: showTop 후 open(chartNo·name·appointmentId·v
   await T._ops.openChart('a:a2');   // _uiConfirm → true
   assert.deepEqual(opened.at(-1), { chartNo: '', name: '김신규', appointmentId: 'a2' });
 });
+
+test('counterMatch: 카운터 탭 → 열·묶음 필터 (예약·접수 대기·상담/마취·수납대기·수납완료) · 빈 키는 전부', () => {
+  const b = L.buildBoard({ date: D, appointments: [appt({ id: 'r1' })], visits: [
+    visit({ id: 'w', chartNo: '1', deskStatus: 'waiting' }), visit({ id: 'c', chartNo: '2', deskStatus: 'consulting' }),
+    visit({ id: 'an', chartNo: '3', deskStatus: 'anesthesia' }), visit({ id: 'p', chartNo: '4', deskStatus: 'procedure' }),
+    visit({ id: 'pw', chartNo: '5', deskStatus: 'procedure', payment: { status: 'waiting', amountDue: 1000 } }),
+    visit({ id: 'pd', chartNo: '6', deskStatus: 'procedure', payment: { status: 'paid', amountDue: 1000, paid: 1000 } })] });
+  const all = b.reserve.concat(b.progress, b.payWaiting, b.paid);
+  const pick = (k) => all.filter((it) => L.counterMatch(it, k)).map((it) => it.key).sort();
+  assert.deepEqual(pick('reserve'), ['a:r1']);
+  assert.deepEqual(pick('received'), ['v:w']);
+  assert.deepEqual(pick('inCare'), ['v:an', 'v:c']);
+  assert.deepEqual(pick('payWaiting'), ['v:pw']);
+  assert.deepEqual(pick('paid'), ['v:pd']);
+  assert.equal(pick('').length, all.length);
+  // 카운터 숫자 = 필터 결과 건수
+  for (const c of L.COUNTERS) assert.equal(pick(c.key).length, b.counts[c.key], c.key);
+  assert.equal(L.counterCol('inCare'), 'progress');
+  assert.equal(L.counterCol('paid'), 'pay');
+  assert.equal(L.counterCol('x'), '');
+});
+
+test('화면 렌더: phoneMasked 만 표시 · 카운터 탭 → 필터·열 포커스 · 다시 누르면 해제', () => {
+  const els = {};
+  let handler = null;
+  const el = (id) => (els[id] ||= { id, innerHTML: '', textContent: '', offsetParent: {}, contains: () => true, scrollIntoView() {},
+    addEventListener: (_, fn) => { if (id === 'consultBoardBody') handler = fn; } });
+  const { T, ctx, sync } = load({
+    'appointments/a1': appt({ phone: '01012345678' }),
+    'visits/v1': visit({ id: undefined, chartNo: '9', patientName: '이상담', deskStatus: 'consulting', arrivedAt: '2099-12-22T01:00:00Z' }),
+    'visits/v2': visit({ id: undefined, chartNo: '8', patientName: '박대기', deskStatus: 'waiting', arrivedAt: '2099-12-22T01:10:00Z' })
+  });
+  // 마운트 전엔 #cbCols 없음 → open() 이 본문을 그리고 클릭 핸들러를 붙인다
+  ctx.document.getElementById = (id) => (id === 'cbCols' && !el('consultBoardBody').innerHTML) ? null : el(id);
+  ctx.innerWidth = 390;
+  T.open();
+  sync(); T._render();
+  assert.equal(typeof handler, 'function', '클릭 핸들러');
+  const html = () => els.cbCols.innerHTML;
+  assert.ok(html().includes('010-****-0000'));
+  assert.ok(!html().includes('01012345678'), '원번호 표시 금지');
+  assert.ok(html().includes('이상담') && html().includes('박대기'));
+  assert.ok(html().includes('접수 10:00'), '도착·접수 시각');
+  const tap = (attrs) => handler({ target: { closest: () => ({ getAttribute: (k) => attrs[k] ?? null }) } });
+  tap({ 'data-act': 'counter', 'data-counter': 'inCare', 'data-col': 'progress' });
+  assert.equal(T._state.counter, 'inCare');
+  assert.equal(T._state.col, 'progress');
+  assert.ok(html().includes('이상담'));
+  assert.ok(!html().includes('박대기'), '대기 카드는 상담/마취 필터에서 빠짐');
+  assert.ok(els.cbCf.innerHTML.includes('필터 해제'));
+  assert.ok(els.cbCounters.innerHTML.includes('cb-cnt on'));
+  tap({ 'data-act': 'counter', 'data-counter': 'inCare' });
+  assert.equal(T._state.counter, '');
+  assert.ok(html().includes('박대기'));
+  assert.equal(els.cbCf.innerHTML, '');
+  tap({ 'data-act': 'counter', 'data-counter': 'paid' });
+  assert.equal(T._state.col, 'pay');
+});

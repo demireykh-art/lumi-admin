@@ -173,6 +173,23 @@
     });
     return { total: total, paid: paid, unpaid: Math.max(0, total - paid), pendingVisits: pending };
   }
+  /**
+   * 상단 카운터 탭 → 그 카운터에 해당하는 카드만 (같은 키를 다시 누르면 화면이 해제).
+   * reserve·payWaiting·paid 는 열/묶음 자체 · received = 대기(+예약만 내원) · inCare = 상담중·마취중.
+   * 알 수 없는 키·빈 키 → 전부 true.
+   */
+  function counterMatch(item, key) {
+    if (!item || !key) return true;
+    switch (key) {
+      case 'reserve': return item.stage === 'reserve';
+      case 'received': return item.stage === 'progress' && item.deskStatus !== 'consulting' && item.deskStatus !== 'anesthesia' && item.deskStatus !== 'procedure';
+      case 'inCare': return item.stage === 'progress' && (item.deskStatus === 'consulting' || item.deskStatus === 'anesthesia');
+      case 'payWaiting': return item.stage === 'payWaiting';
+      case 'paid': return item.stage === 'paid';
+    }
+    return true;
+  }
+  function counterCol(key) { for (var i = 0; i < COUNTERS.length; i++) if (COUNTERS[i].key === key) return COUNTERS[i].col; return ''; }
   function fmtWon(n) { return (Math.round(Number(n) || 0)).toLocaleString('ko-KR'); }
 
   // ── 상태 전환 ───────────────────────────────────────────────
@@ -298,7 +315,7 @@
     TRACKS: TRACKS, FILTERS: FILTERS, COUNTERS: COUNTERS, PAY_MESSAGES: PAY_MESSAGES, ARRIVE_MESSAGES: ARRIVE_MESSAGES,
     kstToday: kstToday, kstHm: kstHm, minutesOf: minutesOf, trackById: trackById, trackColor: trackColor, trackLabel: trackLabel,
     trackOfVisit: trackOfVisit, deskStatusOf: deskStatusOf, stageOfVisit: stageOfVisit, moneyOf: moneyOf, moneySummary: moneySummary, fmtWon: fmtWon,
-    buildBoard: buildBoard, canDeskTransit: canDeskTransit, deskPatch: deskPatch, paymentPatch: paymentPatch,
+    buildBoard: buildBoard, counterMatch: counterMatch, counterCol: counterCol, canDeskTransit: canDeskTransit, deskPatch: deskPatch, paymentPatch: paymentPatch,
     deskVisitId: deskVisitId, findTodayVisit: findTodayVisit, canArrive: canArrive, arrivalPlan: arrivalPlan, chartTarget: chartTarget
   };
 });
