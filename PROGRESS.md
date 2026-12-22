@@ -20,3 +20,4 @@ main 3a60126 기준. 원장님 지시(12/22 15:33 "출퇴근 오류 많이나서
 - [x] 순수 로직 booking-sync-lib.js + 테스트 13건(test/booking/booking-sync) · 워커 골격 scripts/naver-booking-worker(dry-run, 테스트 4건) · 예약판 큐 훅(기본 꺼짐) · 규칙 bookingSyncQueue · docs/booking-sync.md
 - [x] 전체 node --test 484 통과 / 실패 9 = test/rules 에뮬레이터 기준선(맥에 Java 없음 → 규칙 Q1~Q3 미실행)
 - [ ] 다음: 실연동 1건 검증(1년 초과 테스트일 · 4466706 · 저장→재조회→원복) · 네이버 휴무일 목록 읽기 · 공휴일 표 공유 · close_day 경로
+- 배포 확인(6e618f2): staff.html HTTP 200 · 라이브 md5 = main(e0917ebe…) · booking-lib/booking-sync-lib/booking-board-tab md5 일치 · 외부 JS 22개 200 · 헤드리스 390×844 콘솔 오류 0 · BookingSyncLib 로드·naverSync 기본 {enqueue:false, mode:dry_run} · GitHub Actions 'Deploy Firestore & Storage Rules' success(규칙 컴파일·배포 OK)
