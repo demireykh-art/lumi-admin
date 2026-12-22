@@ -109,6 +109,12 @@
     };
   }
   function orderQty(o) { var q = toInt(o && o.qty); return q >= 1 ? q : 1; }
+  /** 세트 오더의 단가 미입력(Phase 2) — price:null 은 0원이 아니라 '가격 확인 필요' */
+  function isPricePending(o) {
+    if (!o) return false;
+    if (o.pricePending === true) return true;
+    return o.price === null && (o.unitPrice === null || o.unitPrice === undefined);
+  }
   /** 단가: unitPrice 가 있으면 그 값, 없으면(예전 오더) price ÷ qty */
   function orderUnitPrice(o) {
     if (!o) return 0;
@@ -118,25 +124,31 @@
   /** 수량 변경 → price = unitPrice × qty (입력 불변) */
   function setOrderQty(o, qty) {
     var q = Math.max(1, Math.floor(Number(qty) || 1));
+    if (isPricePending(o)) return Object.assign({}, o, { qty: q, unitPrice: null, price: null, pricePending: true });
     var unit = orderUnitPrice(o);
     var out = Object.assign({}, o, { qty: q, unitPrice: unit, price: unit * q });
     return out;
   }
   function setOrderUnitPrice(o, unitPrice) {
+    if (isPricePending(o) && String(unitPrice == null ? '' : unitPrice).trim() === '') return o;   // 빈칸 → 계속 가격 확인 필요
     var unit = toInt(unitPrice);
-    return Object.assign({}, o, { qty: orderQty(o), unitPrice: unit, price: unit * orderQty(o) });
+    var out = Object.assign({}, o, { qty: orderQty(o), unitPrice: unit, price: unit * orderQty(o) });
+    delete out.pricePending;
+    return out;
   }
 
   // ── 금액 ──────────────────────────────────────────────────
   /**
    * 합계 = 오더 price 합 · 잔금 = max(0, 합계 − 할인 − 예약금).
    * vat 참고값 = 부가세 포함(과세) 오더마다 (금액 − round(금액/1.1)) 합.
+   * 단가 미입력(isPricePending) 오더는 합계에서 빼고 pendingCount 로 센다(0원으로 합산하지 않음).
    */
   function computePayment(orders, opts) {
     opts = opts || {};
-    var subtotal = 0, taxable = 0, nonTaxable = 0, vat = 0;
+    var subtotal = 0, taxable = 0, nonTaxable = 0, vat = 0, pendingCount = 0;
     (orders || []).forEach(function (o) {
       if (!o) return;
+      if (isPricePending(o)) { pendingCount++; return; }
       var p = Math.max(0, Math.round(Number(o.price) || 0));
       subtotal += p;
       if (o.vatIncluded === false) nonTaxable += p;
@@ -145,7 +157,7 @@
     var discount = toInt(opts.discount);
     var deposit = toInt(opts.deposit);
     var amountDue = Math.max(0, subtotal - discount - deposit);
-    return { subtotal: subtotal, taxable: taxable, nonTaxable: nonTaxable, vat: vat, discount: discount, deposit: deposit, amountDue: amountDue };
+    return { subtotal: subtotal, taxable: taxable, nonTaxable: nonTaxable, vat: vat, discount: discount, deposit: deposit, amountDue: amountDue, pendingCount: pendingCount };
   }
   /**
    * 저장용 payment 객체. status: 'waiting' | 'paid' | ''(미수납).
@@ -352,7 +364,10 @@
     var d = draft || {};
     var now = opts.now, by = opts.by;
     var orders = ((d.consultSection && d.consultSection.confirmedOrders) || []).map(function (o) {
-      var q = orderQty(o), unit = orderUnitPrice(o);
+      var q = orderQty(o);
+      // 단가 미입력은 숫자로 바꾸지 않는다(0원 매출 방지) — 화면 save() 가 저장 전에 막는다
+      if (isPricePending(o)) return Object.assign({}, o, { qty: q, unitPrice: null, price: null, pricePending: true, vatIncluded: o.vatIncluded !== false, depositApplied: toInt(o.depositApplied) });
+      var unit = orderUnitPrice(o);
       return Object.assign({}, o, { qty: q, unitPrice: unit, price: unit * q, vatIncluded: o.vatIncluded !== false,
         depositApplied: toInt(o.depositApplied) });
     });
@@ -453,7 +468,7 @@
     CATEGORIES: CATEGORIES, VISIT_TYPES: VISIT_TYPES,
     applyAppointmentPrefill: applyAppointmentPrefill, appointmentNoteLine: appointmentNoteLine, inferCategoryLocal: inferCategoryLocal,
     toInt: toInt, won: won, esc: esc, norm: norm, ymd: ymd, hm: hm, dateWithDay: dateWithDay, stripUndefined: stripUndefined,
-    searchProcs: searchProcs, orderFromProc: orderFromProc, orderQty: orderQty, orderUnitPrice: orderUnitPrice,
+    searchProcs: searchProcs, orderFromProc: orderFromProc, orderQty: orderQty, isPricePending: isPricePending, orderUnitPrice: orderUnitPrice,
     setOrderQty: setOrderQty, setOrderUnitPrice: setOrderUnitPrice,
     computePayment: computePayment, applyPaymentStatus: applyPaymentStatus, visitMoney: visitMoney,
     visitNote: visitNote, visitDoctor: visitDoctor, visitTypeOf: visitTypeOf, visitTags: visitTags,

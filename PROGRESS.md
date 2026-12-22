@@ -1,3 +1,13 @@
+# PROGRESS — 🩺 상담 차트 Phase 2 (2/2) 세트 마스터·시드·파서 (2026-12-22)
+
+원장님 결정 12/22 20:48~49 "1+2 같이". 1/2(현황판·리전 감사)와 파일 분리 — 새 파일 위주.
+
+- [x] 1. consult-sets-master.json · consult-sets-lib.js · test/consult/consult-sets.test.mjs
+- [ ] 2. scripts/seed-consult-sets.mjs(dry-run 기본) · firestore.rules consultSets · 규칙 테스트
+- [ ] 3. 세트 미리보기 UI(consult-sets-tab.js) + consult-chart-tab.js 연결점 · 가격 확인(pricePending) 저장 차단
+- [ ] 4. 베가스 코드 CSV/TSV 파서 + 붙여넣기 모달
+- [ ] 5. CLAUDE.md · 검증 · push · 배포 확인
+
 # PROGRESS — 🕘 출퇴근 5회 재진입 오류 진단·수정 2/2 (2026-12-22)
 
 main 3a60126 기준. 원장님 지시(12/22 15:33 "출퇴근 오류 많이나서 5번이상 들어가야된대").
