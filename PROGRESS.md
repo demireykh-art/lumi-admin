@@ -14,3 +14,4 @@ main 3a60126 기준. 원장님 지시(12/22 15:33 "출퇴근 오류 많이나서
   위치 못 받으면 "위치 확인 없이 출근"(문서에 `locationUnverified:true, locationNote`), 범위 밖은 예전처럼 차단 · 끝나면 renderAttendance 로 버튼 상태 재계산(예전엔 finally 가 DONE 상태 버튼을 다시 켰다).
 - [x] 테스트: 신규 `test/attendance/checkin.test.mjs` 12건 · 전체 476 중 467 통과(실패 9 = test/rules 에뮬레이터 없음 기준선). 헤드리스 R1·R3·R4b·R6b·R7·P1 통과, 정상 흐름 콘솔 오류 0.
 - [ ] 미수정·후속: 월 요약표 r.late/r.earlyLeave/r.otMinutes 필드 불일치 · firestore.rules attendance `signedIn()` 전체 쓰기 구멍 · 관리자 화면 `locationUnverified` 표시.
+- 배포 확인(e54acbe): Vercel "Deployment has completed" · staff.html HTTP 200 · 라이브 md5 = main(becaf884…) · 외부 JS 5개 200 · 운영 로그인 화면 헤드리스(390×844) 콘솔 오류 0 · 새 코드(attErrBanner·_attPlanCheckIn) 로드됨. 운영 로그인 후 실제 출퇴근은 미실시(운영 Firestore 쓰기 금지).
