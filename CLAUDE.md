@@ -571,6 +571,16 @@
   저장: visits 에 `appointmentId`(있을 때만 — 없는 방문엔 필드 안 생김) + 신규 저장 직후 `appointments/{id}.visitId` update — 규칙에 막혀도(상담 권한만 있는 직원) `console.warn` 만 하고 방문 저장은 성공.
 - 테스트: `node --test test/booking test/consult test/ui`.
 
+## 🔄 네이버 예약 슬롯 동기화 Phase 2 · 1단계 (2026-12-22 · dry-run 전용)
+
+- 설계 **`docs/booking-sync.md`**. 순수 로직 **`booking-sync-lib.js`**(`window.BookingSyncLib`) — 열린 30분 슬롯 → 네이버 임시 운영 구간(끝 = 마지막 시작 슬롯, 단일 슬롯 `10:00~10:00`),
+  맞닿은 구간 병합 정규화(`normalizeRanges`), 현재↔목표 계획 `planNaverSync`(none·upsert_temp·delete_temp·close_day).
+- 큐 `bookingSyncQueue/{track}_{YYYYMMDD}`: `settings/bookingConfig.naverSync.enqueue === true` 일 때만 예약판 트랜잭션(`enqueueSync`)이 덮어쓴다(**기본 꺼짐**).
+  클라이언트 문서는 항상 `dryRun:true · allowApply:false`(규칙 강제) · 환자 정보 없음.
+- 워커 `scripts/naver-booking-worker/worker.mjs`(`--fixture` 오프라인 · `--service-account` 운영 큐) — **1단계에는 네이버 저장 코드가 없다**(`--apply` 도 `APPLY_NOT_IMPLEMENTED`), `chrome.mjs` 는 읽기 전용.
+- ⛔ 실운영 상품(4466706·7381072·7033917) 자동 변경은 실연동 1건 검증(docs 7절) 전까지 금지.
+- 스크립트 순서: `booking-lib.js` → **`booking-sync-lib.js`** → `booking-board-tab.js`. 테스트 `node --test test/booking` · 규칙 Q1~Q3 는 `test/rules/appointments.rules.test.mjs`.
+
 ## 🔐 통합앱 로그인 전환 (2026-12-22)
 
 - `#loginScreen data-auth="checking"` 으로 시작 — 첫 onAuthStateChanged 판정(`_handleAuthState`)이 끝나면 `_setLoginGate('ready')` 로 폼을 푼다(15초 안전 해제).

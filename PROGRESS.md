@@ -15,3 +15,8 @@ main 3a60126 기준. 원장님 지시(12/22 15:33 "출퇴근 오류 많이나서
 - [x] 테스트: 신규 `test/attendance/checkin.test.mjs` 12건 · 전체 476 중 467 통과(실패 9 = test/rules 에뮬레이터 없음 기준선). 헤드리스 R1·R3·R4b·R6b·R7·P1 통과, 정상 흐름 콘솔 오류 0.
 - [ ] 미수정·후속: 월 요약표 r.late/r.earlyLeave/r.otMinutes 필드 불일치 · firestore.rules attendance `signedIn()` 전체 쓰기 구멍 · 관리자 화면 `locationUnverified` 표시.
 - 배포 확인(e54acbe): Vercel "Deployment has completed" · staff.html HTTP 200 · 라이브 md5 = main(becaf884…) · 외부 JS 5개 200 · 운영 로그인 화면 헤드리스(390×844) 콘솔 오류 0 · 새 코드(attErrBanner·_attPlanCheckIn) 로드됨. 운영 로그인 후 실제 출퇴근은 미실시(운영 Firestore 쓰기 금지).
+
+## 네이버 예약 Phase 2 · 1단계 (2026-12-22, 원장님 승인 19:38 "2. 진행")
+- [x] 순수 로직 booking-sync-lib.js + 테스트 13건(test/booking/booking-sync) · 워커 골격 scripts/naver-booking-worker(dry-run, 테스트 4건) · 예약판 큐 훅(기본 꺼짐) · 규칙 bookingSyncQueue · docs/booking-sync.md
+- [x] 전체 node --test 484 통과 / 실패 9 = test/rules 에뮬레이터 기준선(맥에 Java 없음 → 규칙 Q1~Q3 미실행)
+- [ ] 다음: 실연동 1건 검증(1년 초과 테스트일 · 4466706 · 저장→재조회→원복) · 네이버 휴무일 목록 읽기 · 공휴일 표 공유 · close_day 경로

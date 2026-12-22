@@ -1,0 +1,25 @@
+{
+  "_comment": "오프라인 dry-run 목 데이터 (가짜 예약 · 2099년 날짜). days 키 = track|date. naverTempText = 파트너센터 임시 운영 목록 글자",
+  "config": null,
+  "queue": [
+    { "id": "yoo_20991222", "track": "yoo", "date": "2099-12-22", "naverItemId": "4466706", "reason": "create", "status": "pending", "dryRun": true, "allowApply": false },
+    { "id": "kim_20991222", "track": "kim", "date": "2099-12-22", "naverItemId": "7381072", "reason": "status:cancelled", "status": "pending", "dryRun": true, "allowApply": false },
+    { "id": "care_20991223", "track": "care", "date": "2099-12-23", "naverItemId": "7033917", "reason": "create", "status": "pending", "dryRun": true, "allowApply": false }
+  ],
+  "days": {
+    "yoo|2099-12-22": {
+      "appointments": [{ "date": "2099-12-22", "track": "yoo", "start": "10:00", "status": "confirmed" }],
+      "slotLocks": [{ "date": "2099-12-22", "track": "yoo", "start": "10:00" }],
+      "naverTempText": ""
+    },
+    "kim|2099-12-22": {
+      "appointments": [],
+      "naverTempText": "99.12.22(화) 09:00 ~ 09:30 10:30 ~ 11:30 14:00 ~ 17:30 수정 삭제"
+    },
+    "care|2099-12-23": {
+      "clinicSchedule": { "type": "work", "label": "수요일 진료" },
+      "appointments": [{ "date": "2099-12-23", "track": "care", "start": "14:00", "status": "deposit_waiting" }],
+      "naverTempText": ""
+    }
+  }
+}

@@ -244,6 +244,10 @@
 
     var bs = Array.isArray(cfg.blockingStatuses) ? cfg.blockingStatuses.filter(function (s) { return STATUS_ORDER.indexOf(s) >= 0; }) : null;
     out.blockingStatuses = bs && bs.length ? bs : base.blockingStatuses;
+
+    // naverSync (Phase 2, 2026-12-22): 네이버 슬롯 자동 동기화 — 기본 꺼짐 · dry-run. 'apply' 는 문자열 정확히 일치할 때만
+    var ns = isPlainObj(cfg.naverSync) ? cfg.naverSync : {};
+    out.naverSync = { enqueue: ns.enqueue === true, mode: ns.mode === 'apply' ? 'apply' : 'dry_run' };
     return out;
   }
   function cfgOf(config) { return normalizeConfig(config); }   // 멱등 — 정규화된 설정을 다시 넣어도 같다

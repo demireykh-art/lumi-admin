@@ -33,6 +33,7 @@
         case '_uiConfirm': return typeof _uiConfirm === 'function' ? _uiConfirm : null;
         case '_uiPrompt': return typeof _uiPrompt === 'function' ? _uiPrompt : null;
         case 'ConsultChartTab': return window.ConsultChartTab || null;
+        case 'BookingSyncLib': return window.BookingSyncLib || null;
       }
     } catch (_) {}
     return null;
@@ -582,6 +583,16 @@
     return locks;
   }
 
+  /** 🔄 네이버 동기화 큐(Phase 2, docs/booking-sync.md) — settings/bookingConfig.naverSync.enqueue 가 true 일 때만,
+   *  같은 트랜잭션에서 bookingSyncQueue/{track}_{YYYYMMDD} 를 덮어쓴다(항상 dryRun:true · allowApply:false · 환자 정보 없음).
+   *  꺼져 있으면(기본) 아무것도 쓰지 않는다. 쓰기는 반드시 트랜잭션의 모든 읽기 뒤에서 부른다. */
+  function enqueueSync(tx, track, date, reason, apptId, ctx) {
+    var SL = G('BookingSyncLib');
+    if (!SL || !track || !date || !SL.syncOptions(S.config).enqueue) return;
+    var ref = G('db').collection(SL.QUEUE_COLLECTION).doc(SL.syncQueueId(track, date));
+    tx.set(ref, SL.buildQueueDoc({ trackId: track, date: date, reason: reason, appointmentId: apptId }, ctx));
+  }
+
   async function createAppt() {
     var f = S.form, d = G('db');
     if (!canEdit()) { alert('예약 편집 권한이 없습니다.'); return; }
@@ -611,6 +622,7 @@
         input.lockId = pick.lock.id;
         tx.set(apptRef, Lib.newAppointment(input, ctx));
         tx.set(pick.lock.ref, lockDoc(apptRef.id, f.track, f.date, f.start, ctx.now));
+        enqueueSync(tx, f.track, f.date, 'create', apptRef.id, ctx);
       });
       toast('✅ 예약 저장');
       var goDate = f.date;
@@ -658,6 +670,7 @@
         };
         if ((to === 'cancelled' || to === 'noshow') && note) patch.cancelReason = note;
         tx.update(ref, patch);
+        if (cur.track && cur.date && cur.start) enqueueSync(tx, cur.track, cur.date, 'status:' + to, apptId, ctx);
       });
       toast('✅ 상태 변경');
       return true;
@@ -691,6 +704,7 @@
           history: (cur.history || []).concat([Lib.historyEntry({ from: cur.status, to: to, note: '예약 잡기: ' + slotText(date, start) + ' ' + trackName(track) }, ctx)]),
           updatedAt: ctx.now, updatedBy: byObj(ctx)
         });
+        enqueueSync(tx, track, date, 'assign', apptId, ctx);
       });
       toast('✅ 예약 잡기 완료');
       return true;
@@ -726,6 +740,8 @@
             note: '시간 변경: ' + slotText(cur.date, cur.start) + ' → ' + slotText(date, start) }, ctx)]),
           updatedAt: ctx.now, updatedBy: byObj(ctx)
         });
+        enqueueSync(tx, cur.track, cur.date, 'move', apptId, ctx);
+        if (date !== cur.date) enqueueSync(tx, cur.track, date, 'move', apptId, ctx);
       });
       toast('✅ 시간 변경');
       return true;

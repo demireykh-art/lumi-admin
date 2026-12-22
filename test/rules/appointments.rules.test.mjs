@@ -5,6 +5,7 @@
  *   · appointments: 직원 읽기, 편집(isBookingEditor = 관리자 ∪ crmAccess)만 create·update, delete 는 누구도 불가
  *   · slotLocks: 직원 읽기, 편집자 create·delete, update 불가
  *   · bookingSyncLogs · bookingSync: 직원 읽기만, 쓰기 불가(서버 서비스 계정 전용)
+ *   · bookingSyncQueue(Phase 2 1단계): 편집자 create·update 는 dryRun:true·allowApply:false·본인 이메일·키 화이트리스트만, delete 불가
  *   · settings/bookingConfig: 쓰기 관리자만, 읽기 직원
  *   · 옛 bookings 컬렉션은 기본 거부 그대로
  *
@@ -125,6 +126,29 @@ await T('13) editor create · update → 거부', async () => {
 await T('14) anon read → 거부', async () => {
     await assertFails(getDoc(doc(anon, 'bookingSyncLogs', 'log1')));
     await assertFails(getDoc(doc(anon, 'bookingSync', 'naver')));
+});
+
+console.log('[bookingSyncQueue — Phase 2 1단계]');
+const Q = (o = {}) => ({ track: 'yoo', date: '2099-12-22', naverItemId: '4466706', reason: 'create', appointmentId: 'a1',
+    status: 'pending', dryRun: true, allowApply: false, requestedAt: '2026-12-22T00:00:00Z', requestedByEmail: 'editor@lumi.test', ...o });
+await T('Q1) editor 큐 create · update(dryRun·본인 이메일) → 허용, plain read 허용', async () => {
+    await assertSucceeds(setDoc(doc(editor, 'bookingSyncQueue', 'yoo_20991222'), Q()));
+    await assertSucceeds(setDoc(doc(editor, 'bookingSyncQueue', 'yoo_20991222'), Q({ reason: 'move' })));
+    await assertSucceeds(getDoc(doc(plain, 'bookingSyncQueue', 'yoo_20991222')));
+});
+await T('Q2) dryRun:false · allowApply:true · 다른 상태 · 남의 이메일 · 추가 필드 · 엉뚱한 id → 거부', async () => {
+    await assertFails(setDoc(doc(editor, 'bookingSyncQueue', 'yoo_20991222'), Q({ dryRun: false })));
+    await assertFails(setDoc(doc(editor, 'bookingSyncQueue', 'yoo_20991222'), Q({ allowApply: true })));
+    await assertFails(setDoc(doc(editor, 'bookingSyncQueue', 'yoo_20991222'), Q({ status: 'done' })));
+    await assertFails(setDoc(doc(editor, 'bookingSyncQueue', 'yoo_20991222'), Q({ requestedByEmail: 'owner@lumi.test' })));
+    await assertFails(setDoc(doc(editor, 'bookingSyncQueue', 'yoo_20991222'), Q({ name: '홍길동' })));
+    await assertFails(setDoc(doc(editor, 'bookingSyncQueue', 'kim_20991222'), Q()));
+    await assertFails(setDoc(doc(editor, 'bookingSyncQueue', 'x_20991222'), Q({ track: 'x' })));
+});
+await T('Q3) plain 쓰기 · editor 삭제 · anon 읽기 → 거부', async () => {
+    await assertFails(setDoc(doc(plain, 'bookingSyncQueue', 'yoo_20991223'), Q({ date: '2099-12-23', requestedByEmail: 'plain@lumi.test' })));
+    await assertFails(deleteDoc(doc(editor, 'bookingSyncQueue', 'yoo_20991222')));
+    await assertFails(getDoc(doc(anon, 'bookingSyncQueue', 'yoo_20991222')));
 });
 
 console.log('[settings/bookingConfig]');
