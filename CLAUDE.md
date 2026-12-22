@@ -225,6 +225,16 @@
   반려하면 기록이 남아 직원 화면에 사유가 보이고 직원이 '지우기'.
 - 기록이 이미 있는 날은 이 신청이 막힌다 → 기존 '출근 시간 정정 요청' / 퇴근 누락 정정을 쓴다.
 
+## 🕘 출퇴근 안정화 (2026-12-22 · "5번 이상 들어가야 된다")
+
+- `loadAttendance` 는 타임아웃 12초(`_attWithTimeout`) + 1회 자동 재시도. **실패해도 `attendance` 를 빈 배열로 덮지 않는다**(덮으면 근무 중인데 '출근 전' 화면 → 중복 출근).
+  실패는 `_attLoadState` + 출퇴근 탭 맨 위 `#attErrBanner`(오프라인/권한/시간 초과/서버 `_attErrKind` · [다시 시도] `retryAttendanceLoad`).
+- `checkIn`/`checkOut` 은 **누르는 즉시** `_checkInBusy` 잠금(위치 확인 9초 전에). 확인창은 `_attAsk`(=_uiConfirm).
+  출근 문서는 고정 ID **`att_{employeeId}_{YYYY-MM-DD}`** 를 트랜잭션으로 만든다(예전 자동 ID 문서가 있으면 그걸로 판정 · 기록 없는 오늘 문서는 갱신) — `_attPlanCheckIn`.
+  퇴근은 트랜잭션으로 다시 읽어 이미 퇴근이면 안 덮고, 대기 중 퇴근 정정(`pendingCheckOut`·`checkoutStatus` pending/rejected)을 지운다 — `_attCheckOutUpdate`.
+- 위치를 못 받으면(권한 거부·신호 없음·시간 초과) 화면 안 창으로 "위치 확인 없이 출근" → `locationUnverified:true, locationNote`. **범위 밖은 예전처럼 차단.**
+- 테스트: `node --test test/attendance`.
+
 ## 💡 수정요청사항 (홈 공지 아래, 2026-12-17 ~)
 
 - 홈 공지 카드 바로 아래 파란 카드 **💡 수정요청사항** → `#tab-request`(`showTop('request')`). 공지(notices)와 별개 컬렉션 **`staffRequests`**.
