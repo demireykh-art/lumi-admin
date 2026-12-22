@@ -1,3 +1,14 @@
+# PROGRESS — 🗂 상담 차트 Phase 2 (1/2) 저장소 리전 감사 + 데스크 현황판 (2026-12-22)
+
+원장님 결정 12/22 20:43~44 "의료정보는 외국 저장소로 가면 안된다" → "1+2 같이".
+
+- [x] 1. 리전 실측 감사(읽기 전용, `~/google-cloud-sdk/bin/gcloud` · clinic.lumi@) → `docs/region-audit-2026-12-22.md`
+  · Firestore (default)·lumiclinic-db = asia-northeast3 · Storage firebasestorage.app·crm-media·gcf = ASIA-NORTHEAST3 · Functions 19 / Cloud Run 20 = asia-northeast3 · Vercel = 정적 CDN(icn1 엣지)
+  · 국외(US multi-region): `901456209944-global-cloudbuild-logs`(빌드 로그) · `lumiclinic-c1a95_cloudbuild`(lumi-crm 배포 소스 tgz) — 환자 데이터 아님
+- [x] 2. 현황판 consult-board-lib.js · consult-board-tab.js · staff.html 행/탭/라우터 · mobile-nav/ui · consult-chart-tab open({visitId})
+- [x] 3. 테스트 node --test(crm consult erp inventory leave receipt surveys treatprep ui booking attendance) 531/531 · 헤드리스 하네스(/tmp/cbh, 가짜 db) 1280px·374px 렌더 확인
+- [ ] 4. push · 배포 확인 (아래 기록)
+
 # PROGRESS — 🩺 상담 차트 Phase 2 (2/2) 세트 마스터·시드·파서 (2026-12-22)
 
 원장님 결정 12/22 20:48~49 "1+2 같이". 1/2(현황판·리전 감사)와 파일 분리 — 새 파일 위주.

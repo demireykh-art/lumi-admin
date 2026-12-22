@@ -548,6 +548,24 @@
 - Phase 1 에서 뺀 것: 바우처 차감·세트(consultSets, Phase 2)·현황판(Phase 3)·KCD 사전(진단은 자유 태그, `kcd:''` 자리만)·CRM 예약금 자동매칭. 예전 `tab-consult`/`settings/consultTree` 는 폐기 예정이지만 그대로 둔다.
 - 테스트: `node --test test/consult` · `test/ui`(마커·더 보기 행) · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/consult.rules.test.mjs"`(9케이스).
 
+## 🗂 상담 차트 Phase 2 (1/2) — 데스크 현황판 3단 보드 (2026-12-22)
+
+- 위치: 홈 `업무` → **🗂 데스크 현황판**(`topHomeConsultBoardBtn`, 📅 예약판 행 바로 위) → `#tab-consultBoard`(`showTop('consultBoard')`, 마운트 `#consultBoardBody`) · 더 보기 업무 `s.consultBoard`. 하단 탭은 늘리지 않음(`VIEW_GROUP.consultBoard='home'`).
+  노출 = `(isBizAdmin || isAdminHigh || canCrm) && _consultAllowed()` — 예약판 편집 권한(규칙 `isBookingEditor`)과 같은 대상(데스크 공용계정은 crmAccess 로). `_CONSULT_VIEWS` 에 포함(개인계정 라우터 차단).
+- 코드: **`consult-board-lib.js`**(`window.ConsultBoardLib`, 순수 — `buildBoard`·`deskPatch`·`paymentPatch`·`arrivalPlan`·`chartTarget`·트랙 색 `TRACKS`) + **`consult-board-tab.js`**(`window.ConsultBoardTab`, 스타일 `#cbStyle` cb- 접두사, 모바일 규칙은 767.98px 안).
+  스크립트 순서 `booking-board-tab.js` → `consult-board-lib.js` → `consult-board-tab.js` → (checkAuth) → `version-check.js`.
+- 읽기: `appointments`(date == 오늘 KST, 예약판과 같은 문서) + `visits`(date == 오늘) onSnapshot — 탭이 안 보이면 60초 안에 구독을 끊고, 다시 열면 재구독.
+- 열: 예약 = requested·deposit_waiting·confirmed(시간순) / 접수·진행 = arrived 예약 + 데스크 필드가 있는 오늘 방문 / 수납 = `payment.status` waiting·paid(+ 오늘 금액|수납|미수 = 방문 amountDue·paid 합).
+  데스크 필드 없는 예전 상담 차팅 방문은 수납 단계일 때만 올린다. 카운터: 예약·접수(대기)·상담/마취·수납대기·수납완료.
+- 쓰기(새 컬렉션·규칙 변경 없음, 추가 필드만): `visits.deskStatus`(waiting|consulting|anesthesia|procedure)·`arrivedAt`·`deskUpdatedAt`·`deskUpdatedBy`(이름 문자열) · 접수 생성 방문은 `track` 도.
+  `visits.status` 는 기존 5값 그대로(접수 생성 = draft). 수납 = `ConsultChartLib.applyPaymentStatus`(상담 차트 save 와 같은 값) — 원장·상담 권한(`_chartCanEdit`)만, 단가 미입력이면 수납완료 거부.
+- 접수(트랜잭션): **확정(confirmed) 예약만** → `appointments.status 'arrived'`·`visitId`·history('현황판 접수'). 오늘 방문을 appointmentId → 예약 visitId → 같은 차트번호 순으로 찾아 연결,
+  없으면 결정적 ID **`desk_{YYYYMMDD}_c{차트번호}`**(차트번호 없으면 `_a{예약id}`)로 새 방문(상담 차트 newDraft + 예약 프리필 + buildVisitPayload 모양). 이미 있으면 덮지 않고 연결만. slotLocks 는 confirmed→arrived 둘 다 점유라 그대로.
+- 카드 → 상담 차트: `showTop('consultChart')` 후 `ConsultChartTab.open({chartNo, name, appointmentId, visitId})` — **`visitId` 가 있으면 새 초안 대신 그 방문을 연다**(같은 날 방문 중복 방지). 차트번호 없으면 확인창 후 이름으로.
+- 표시: 이름·차트번호·트랙 칩·시간·시술·예약 메모(40자)·상태. 원번호(phone)·주민번호 표시 없음. 트랙 색 yoo #2563eb · kim #db2777 · care #059669(예약판은 상태색만 있어 여기서 정함).
+- 테스트: `node --test test/consult` (`consult-board.test.mjs` 15) · `test/ui`(마커·더 보기 행·가드 목록).
+- 리전 감사(같은 날): `docs/region-audit-2026-12-22.md` — Firestore·Storage·Functions·Cloud Run 전부 asia-northeast3, US 는 Cloud Build 로그·소스 버킷 2개뿐.
+
 ## 📦 상담 차트 Phase 2 (2/2) — 비급여 세트 마스터 `consultSets` (2026-12-22)
 
 - 원장님 결정 12/22 "1+2 같이". 1/2(현황판·리전 감사)와 파일을 나눠 새 파일 위주로 만들었다.
