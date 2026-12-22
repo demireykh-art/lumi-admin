@@ -1,5 +1,5 @@
 /**
- * Firestore 보안 규칙 에뮬레이터 테스트 — 🩺 상담 차트 consultClients (2026-12-21 · Phase 1)
+ * Firestore 보안 규칙 에뮬레이터 테스트 — 🩺 상담 차트 consultClients (2026-12-21 · Phase 1) + consultSets (2026-12-22 · Phase 2)
  *
  * 확인하는 것
  *   · 로그인 직원은 환자 단위 주의·공유 메모(consultClients)를 만들고·읽고·고치고·지울 수 있다
@@ -78,6 +78,28 @@ await T('8) 비로그인 delete → 거부', async () => {
 console.log('[로그인 직원 — 삭제]');
 await T('9) 직원 delete → 허용', async () => {
     await assertSucceeds(deleteDoc(doc(staff, 'consultClients', 'name:이둘')));
+});
+
+console.log('[consultSets — 세트 마스터 (Phase 2)]');
+const setDoc1 = () => ({ cat: '시그니처', sub: '', name: '포인트콜라겐', code: 'LM110', order: 10, active: true,
+    price: null, vatIncluded: null, feeScheduleRef: '', items: [], memo: '', updatedAt: '2026-12-22T00:00:00Z', updatedBy: '유경훈' });
+await T('10) 직원 consultSets create · get · list → 허용', async () => {
+    await assertSucceeds(setDoc(doc(staff, 'consultSets', 'sig_lm110'), setDoc1()));
+    await assertSucceeds(getDoc(doc(staff, 'consultSets', 'sig_lm110')));
+    await assertSucceeds(getDocs(collection(staff, 'consultSets')));
+});
+await T('11) 직원 consultSets update(단가·메모) → 허용', async () => {
+    await assertSucceeds(updateDoc(doc(staff, 'consultSets', 'sig_lm110'), { price: 330000, vatIncluded: true, memo: '원장님 확인' }));
+});
+await T('12) 비로그인 consultSets get · list · create · update → 거부', async () => {
+    await assertFails(getDoc(doc(anon, 'consultSets', 'sig_lm110')));
+    await assertFails(getDocs(collection(anon, 'consultSets')));
+    await assertFails(setDoc(doc(anon, 'consultSets', 'x'), setDoc1()));
+    await assertFails(updateDoc(doc(anon, 'consultSets', 'sig_lm110'), { price: 1 }));
+});
+await T('13) 비로그인 consultSets delete → 거부 · 직원 delete → 허용', async () => {
+    await assertFails(deleteDoc(doc(anon, 'consultSets', 'sig_lm110')));
+    await assertSucceeds(deleteDoc(doc(staff, 'consultSets', 'sig_lm110')));
 });
 
 const pass = results.filter(r => r.pass).length;

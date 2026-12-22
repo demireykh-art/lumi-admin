@@ -212,3 +212,19 @@ test('feeItemToSet: 파서 결과 → 세트 문서 (단가 없음은 null 유�
   const s2 = L.feeItemToSet(r.items[1], '운영', '검사', 20);
   assert.equal(s2.price, null); assert.equal(s2.vatIncluded, null);
 });
+
+test('scripts/seed-consult-sets.mjs: 기본 dry-run(쓰기 0건) · --out 계획 JSON · 자격 없이 --apply 거부', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const script = new URL('../../scripts/seed-consult-sets.mjs', import.meta.url).pathname;
+  const env = { ...process.env }; delete env.GOOGLE_APPLICATION_CREDENTIALS; delete env.FIRESTORE_EMULATOR_HOST;
+  const out = join(mkdtempSync(join(tmpdir(), 'cs-')), 'plan.json');
+  const txt = execFileSync(process.execPath, [script, '--out=' + out], { env, encoding: 'utf8' });
+  assert.match(txt, /DRY-RUN/); assert.match(txt, /쓰기 0건/); assert.match(txt, /단가 미입력 11건/);
+  const plan = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(plan.apply, false); assert.equal(plan.summary.create, 11);
+  const r = spawnSync(process.execPath, [script, '--apply'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 1); assert.match(r.stderr, /--apply 에는/);
+});
