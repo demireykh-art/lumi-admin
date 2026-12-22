@@ -17361,10 +17361,10 @@
             }catch(_){ _chatSettings={}; }
             const s=_chatSettings||{};
             const el=document.getElementById('chatOffHoursEnabled'); if(el) el.checked=!!s.offHoursEnabled;
-            const st=document.getElementById('chatOffHoursStart'); if(st) st.value=s.offHoursStart||'18:00';
+            const st=document.getElementById('chatOffHoursStart'); if(st) st.value=s.offHoursStart||'18:30'; // 진료 마감: 월·화·금 18:30 / 수·목 18:00 / 토 15:00 — 기본값은 평일 가장 늦은 마감(18:30)
             const en=document.getElementById('chatOffHoursEnd'); if(en) en.value=s.offHoursEnd||'09:00';
             const msg=document.getElementById('chatOffHoursMessage');
-            if(msg) msg.value=s.offHoursMessage||'안녕하세요. 지금은 루미의원의 채팅 가능한 시간이 아닙니다. 진료 시간(09:00~18:00) 이후에 순차적으로 답변드리겠습니다.';
+            if(msg) msg.value=s.offHoursMessage||'안녕하세요. 지금은 루미의원의 채팅 가능한 시간이 아닙니다. 진료 시간(월·화·금 09:00~18:30 / 수·목 09:00~18:00 / 토 09:00~15:00)에 순차적으로 답변드리겠습니다.';
         }
         async function _saveChatSettings(){
             const payload={
