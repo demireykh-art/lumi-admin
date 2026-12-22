@@ -7,7 +7,9 @@
   · 국외(US multi-region): `901456209944-global-cloudbuild-logs`(빌드 로그) · `lumiclinic-c1a95_cloudbuild`(lumi-crm 배포 소스 tgz) — 환자 데이터 아님
 - [x] 2. 현황판 consult-board-lib.js · consult-board-tab.js · staff.html 행/탭/라우터 · mobile-nav/ui · consult-chart-tab open({visitId})
 - [x] 3. 테스트 node --test(crm consult erp inventory leave receipt surveys treatprep ui booking attendance) 531/531 · 헤드리스 하네스(/tmp/cbh, 가짜 db) 1280px·374px 렌더 확인
-- [ ] 4. push · 배포 확인 (아래 기록)
+- [x] 1/2-A 재실측(12/22 22:25 재등록분) → `docs/data-residency-audit.md` — 초안 값 전부 일치 확인 + 추가: Cloud Logging `_Default`·`_Required` = **global**,
+  Google Drive 「오더별환자」 원본 xlsx(차트번호·이름·오더·금액, 위치 지정 불가), Artifact Registry·Scheduler·Pub/Sub = asia-northeast3, Secret Manager automatic, BigQuery 0 · 웹훅 missing fields 로그에 body 전체(후속 후보)
+- [x] 4. push · 배포 확인 — 2e6c55a·20e4df3 는 이전 실행이 push 완료(운영 staff.html 200 · x-vercel-id icn1). 1/2-A 보고서 커밋 push 후 다시 200 확인
 
 # PROGRESS — 🩺 상담 차트 Phase 2 (2/2) 세트 마스터·시드·파서 (2026-12-22)
 

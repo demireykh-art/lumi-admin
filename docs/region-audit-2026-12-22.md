@@ -1,5 +1,7 @@
 # 저장소 리전(국내/국외) 실측 감사 — 2026-12-22
 
+> 재실측·보완본(Cloud Logging global · Drive 매출 원본 · 이관 옵션 비용/중단시간/난이도): [`data-residency-audit.md`](data-residency-audit.md)
+
 읽기 전용(list/describe/ls/du)만 실행. 계정 `clinic.lumi@gmail.com` · gcloud 프로젝트 `lumiclinic-c1a95`(`.firebaserc` default 와 일치).
 gcloud 경로: `~/google-cloud-sdk/bin/gcloud` (PATH 에 없음). firebase·vercel CLI 는 이 맥에 없음.
 
