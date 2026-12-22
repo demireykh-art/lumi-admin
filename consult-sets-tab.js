@@ -189,7 +189,8 @@
       var res = SL.searchSets(list, S.q, 30);
       return res.length ? res.map(function (s) { return '<div class="cs-muted" style="margin-top:4px">' + esc(s.cat) + (s.sub ? ' › ' + esc(s.sub) : '') + '</div>' + rowHtml(s); }).join('') : '<div class="cs-muted">검색 결과 없음</div>';
     }
-    return SL.buildAccordion(list, { includeInactive: S.manage }).map(groupHtml).join('');
+    var empty = !list.length ? '<div class="cs-muted" id="csEmpty" style="margin:4px 0 8px">세트가 아직 등록되지 않았습니다.' + (H().canEdit ? ' ⚙ 관리에서 추가하거나 베가스 코드를 붙여넣어 주세요.' : '') + '</div>' : '';
+    return empty + SL.buildAccordion(list, { includeInactive: S.manage }).map(groupHtml).join('');
   }
   function draw() {
     var el = S.el;
