@@ -4120,7 +4120,10 @@
         //   유지: charting(📋 상담 차팅 — 시술 준비카드·재고 차감), booking(📅 예약판), chat(🗨️ 고객 채팅)
         const _CONSULT_VIEWS=['crm','consult','consultChart','consultBoard','survey'];
         function _consultAllowed(){ return !_isPersonalStaff(); }
-        window._isPersonalStaff=_isPersonalStaff; window._consultAllowed=_consultAllowed;
+        // 🩺 상담 차트·📋 상담 차팅·📝 설문 노출 대상 = 개인계정 + 관리자(bizAdmin/adminHigh) + crmAccess 켠 공용계정(desk@ 등 — 원장님 12/23 #26395 "열어줘").
+        //    crmAccess 없는 공용계정(staff@·nurse@ 재고 PC 등)은 계속 숨김. 홈 행·?open=consult 바로 열기가 같은 판정을 쓴다.
+        function _chartVisibleNow(){ return !!currentUser && ((currentUser.role!=='shared') || isBizAdmin || isAdminHigh || canCrm); }
+        window._isPersonalStaff=_isPersonalStaff; window._consultAllowed=_consultAllowed; window._chartVisibleNow=_chartVisibleNow;
 
         // ===== 경영관리자(bizAdmins) 판별 & ⚙ 버튼 노출 =====
         let isBizAdmin=false;
@@ -5581,8 +5584,8 @@
             });
             // 시술시간 기록 실시간 동기화 (분당수익 집계 → 수가표 배지)
             _initProcTimeRealtime();
-            // 상담 차팅 노출 대상: 개인계정 + 관리자(bizAdmin/adminHigh) — 공용계정이어도 관리자면 노출
-            const _chartVisible=(currentUser?.role!=='shared') || isBizAdmin || isAdminHigh;
+            // 상담 차팅 노출 대상: 개인계정 + 관리자(bizAdmin/adminHigh) + crmAccess 공용계정(데스크) — _chartVisibleNow
+            const _chartVisible=_chartVisibleNow();
             // 시술 레시피 등 메타 로드 (준비 카드 자동 생성용)
             if(_chartVisible) _loadProcedureMeta().catch(()=>{});
             // 상담 차팅: 개인계정 또는 관리자 계정에 홈 버튼 노출
@@ -18249,7 +18252,7 @@
         document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && currentUser) refreshCrmBadge(); });
         // 알림 클릭으로 열린 ?open=crm — 로그인 후 한 번만 CRM 탭, 쿼리는 지운다 (권한 없으면 조용히 무시)
         // 🩺 ?open=consult&patient=<consultClients id> | &draft=<consultLinkDrafts threadId> (Phase 3 2/3, lumi-crm 🩺 차트 열기)
-        //    상담 차트 홈 행과 같은 노출 조건(_chartVisible && _consultAllowed)일 때만 연다 — 권한 확대 없음
+        //    상담 차트 홈 행과 같은 노출 조건(_chartVisibleNow && _consultAllowed)일 때만 연다
         let _openQueryHandled=false;
         function _openFromQueryOnce(){
             if(_openQueryHandled) return;
@@ -18265,7 +18268,7 @@
                 }
                 return;
             }
-            const chartOk=!!currentUser && ((currentUser.role!=='shared') || isBizAdmin || isAdminHigh) && _consultAllowed();
+            const chartOk=_chartVisibleNow() && _consultAllowed();
             if(!chartOk || !q || !window.ConsultChartTab || !ConsultChartTab.openFromLink) return;
             try{
                 showTop('consultChart');

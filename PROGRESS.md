@@ -1,3 +1,13 @@
+# PROGRESS — 🩺 desk@ 공용계정 상담 차트·상담 차팅·설문 개방 (2026-12-23)
+
+원장님 승인 12/23 #26395 "1. 열어줘" — 직전 desk 개방 (2/2) 의 [원장 확인 필요] 항목.
+
+- [x] staff.html: `_chartVisibleNow()` 신설 = 로그인 ∧ (개인계정 ∥ bizAdmins ∥ adminHigh ∥ **crmAccess**). 홈 📋 상담 차팅·🩺 상담 차트·📝 설문 행(`_chartVisible`)과
+  `?open=consult&patient=|draft=` 바로 열기(`chartOk`)가 같은 함수를 쓴다. crmAccess 없는 공용계정(staff@ 등)은 계속 숨김. 더 보기 행은 홈 행 노출을 따라간다.
+  라우터 가드(`_CONSULT_VIEWS`·`_isPersonalStaff`)·관리자 설정·권한 목록 미변경. 외부 JS 변경 없음 → ?v= 대상 없음(staff.html 은 version-check ETag 로 갱신).
+- [x] firestore.rules 점검: visits·consultClients·consultSets·consultLinkDrafts·surveys(read)·surveyLinks 모두 `signedIn()`, desk@ 는 signedIn 화이트리스트에 있음 → 규칙 변경 없음.
+- [x] 테스트 `test/ui/staff-chart-visible.test.mjs`(4) · 전체 578 중 568 통과(실패 10 = test/rules 에뮬레이터 ECONNREFUSED, 기준선 동일) · 인라인 스크립트 node --check OK.
+
 # PROGRESS — 🔕 desk 개방 (2/2) chatConfig 안내문구 · 권한 목록 5종 isAdmin() (2026-12-23)
 
 원장님 지시 12/23 #26246 "desk계정에서 안내문구 변경 가능하도록" · #26258 "다른 권한 제한도 확인해서 풀어줘".
