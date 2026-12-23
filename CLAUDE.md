@@ -668,3 +668,9 @@
 - 권한: 보기 signedIn, 기록은 `canEdit()`(= 규칙 `isBookingEditor()`) — appointments update 규칙이 필드 제한이 없어 **규칙 변경 없음**.
 - 스크립트 순서 `booking-lib.js` → `booking-sync-lib.js` → **`booking-callback-lib.js`** → `booking-board-tab.js`(lib 가 없으면 콜백 영역만 안 그림).
 - 테스트: `node --test test/booking` (`booking-board.test.mjs` 콜백 6건 + 렌더 스모크).
+
+## 🔕 desk 개방 2/2 — 채팅 안내문구 · 권한 목록 규칙 (2026-12-23)
+
+- 홈 **🔕 채팅 안내문구**(`topHomeChatNoticeBtn`) = 공용계정 중 crmAccess·관리자(`_canEditChatNotice`) → `tab-chatSettings`(연동·테스트 박스 숨김). 개인계정은 예전처럼 채팅 목록 ⚙.
+  `settings/chatConfig` 는 옛 통합앱 채팅용(lumi-crm 자동응답은 afterHours.ts 별도) — 오프타임 4필드 + updatedAt·updatedBy 만 merge.
+- firestore.rules `settings/{docId}`: 권한 목록 5종(bizAdmins·adminHigh·snsAccess·dailySales·crmAccess) 쓰기는 `isAdmin()`(bizAdmins)만. 테스트 `test/rules/settings-perms.rules.test.mjs`.

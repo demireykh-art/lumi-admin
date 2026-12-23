@@ -1282,6 +1282,14 @@
                             </span>
                             <span class="home-row-arrow">›</span>
                         </button>
+                        <button type="button" class="home-row" id="topHomeChatNoticeBtn" style="display:none" onclick="showTop('chatSettings')">
+                            <span class="home-row-icon">🔕</span>
+                            <span class="home-row-body">
+                                <span class="home-row-title">채팅 안내문구</span>
+                                <span class="home-row-desc">오프타임 자동응답 켜기·시간대·안내문구 수정</span>
+                            </span>
+                            <span class="home-row-arrow">›</span>
+                        </button>
                         <button type="button" class="home-row" id="topHomeChatBtn" style="display:none" onclick="showTop('chat')">
                             <span class="home-row-icon">💬</span>
                             <span class="home-row-body">
@@ -1974,11 +1982,11 @@
             <div class="tab-content" id="tab-chatSettings">
                 <div class="card" style="margin-bottom:0">
                     <div class="card-title view-head">
-                        <button class="view-btn" onclick="showTop('chat')">← 목록</button>
+                        <button class="view-btn" id="chatSettingsBackBtn" onclick="showTop('chat')">← 목록</button>
                         <span class="view-title">⚙ 채팅 설정</span>
                     </div>
                     <div style="margin-top:.75rem;font-size:.8rem;color:#666;line-height:1.6">
-                        <div style="padding:.7rem;background:#eef2ff;border:1px solid #c7d2fe;border-radius:var(--r-sm);margin-bottom:.6rem">
+                        <div id="chatSettingsLinkBox" style="padding:.7rem;background:#eef2ff;border:1px solid #c7d2fe;border-radius:var(--r-sm);margin-bottom:.6rem">
                             <div style="font-weight:600;color:#4338ca;margin-bottom:.35rem">📡 연동 상태</div>
                             <div>· 카카오 상담톡: <span id="chatKakaoStatus" style="color:#9ca3af">미연결</span></div>
                             <div>· 네이버 톡톡: <span id="chatNaverStatus" style="color:#9ca3af">미연결</span></div>
@@ -1998,8 +2006,10 @@
                             <textarea id="chatOffHoursMessage" rows="3" placeholder="안녕하세요. 지금은 루미의원의 채팅 가능한 시간이 아닙니다..."
                                 onchange="_saveChatSettings()"
                                 style="width:100%;padding:.5rem;font-size:.85rem;border:1px solid #d1d5db;border-radius:var(--r-sm);box-sizing:border-box;font-family:inherit;line-height:1.4;resize:vertical"></textarea>
+                            <div id="chatSettingsStatus" style="font-size:.72rem;margin-top:.3rem;min-height:1em"></div>
+                            <div style="font-size:.72rem;color:#6b7280;margin-top:.2rem">칸을 벗어나면 자동 저장됩니다. 문의 번호는 대표번호 02-419-1900.</div>
                         </div>
-                        <div style="padding:.7rem;background:#f9fafb;border:1px solid #e5e7eb;border-radius:var(--r-sm)">
+                        <div id="chatSettingsTestBox" style="padding:.7rem;background:#f9fafb;border:1px solid #e5e7eb;border-radius:var(--r-sm)">
                             <div style="font-weight:600;color:#111827;margin-bottom:.35rem">🧪 테스트</div>
                             <button onclick="_chatCreateMockThread()" style="background:#fff;border:1px solid #d1d5db;color:#374151;padding:.4rem .8rem;font-size:.8rem;border-radius:var(--r-sm);cursor:pointer">가짜 채팅 만들기 (개발 테스트용)</button>
                             <div style="font-size:.72rem;color:#6b7280;margin-top:.3rem">실제 카카오/네이버 연동 전 UI 확인용. 생성된 대화는 completed 후 삭제 가능.</div>
@@ -5597,6 +5607,10 @@
             // 고객채팅: 개인계정에만 노출 + 실시간 스레드 구독
             const chatBtn=document.getElementById('topHomeChatBtn');
             if(chatBtn) chatBtn.style.display=(currentUser?.role==='shared')?'none':'flex';
+            // 🔕 채팅 안내문구(settings/chatConfig 오프타임 4필드): 데스크 공용계정(crmAccess)·관리자 공용 로그인용 바로가기 (원장님 12/23 #26246)
+            //    개인계정은 고객 채팅 목록 ⚙ 로 들어간다. 규칙 settings/{docId} 는 원래 signedIn() 쓰기라 화면만 연다.
+            const chatNoticeBtn=document.getElementById('topHomeChatNoticeBtn');
+            if(chatNoticeBtn) chatNoticeBtn.style.display=_canEditChatNotice()?'flex':'none';
             if(typeof _homeSyncSections==='function') _homeSyncSections();
             _initChatRealtime();
             // STAFF 관리: adminHigh 이면 대기 배지 실시간 구독
@@ -17354,7 +17368,18 @@
         }
 
         // ---- 설정 ----
+        // 공용계정은 홈 '🔕 채팅 안내문구' 로 들어온다 — crmAccess 켠 데스크 계정 + 관리자. (개인계정은 채팅 목록 ⚙)
+        function _canEditChatNotice(){
+            return currentUser?.role==='shared' && !!(canCrm || isBizAdmin || isAdminHigh);
+        }
         async function _loadChatSettingsUI(){
+            // 공용계정: 채팅 목록·개발 테스트 버튼은 숨기고 안내문구 칸만 (뒤로 = 홈)
+            const sharedView=currentUser?.role==='shared';
+            const back=document.getElementById('chatSettingsBackBtn');
+            if(back){ back.textContent=sharedView?'← 홈':'← 목록'; back.onclick=()=>sharedView?showTopHome():showTop('chat'); }
+            const testBox=document.getElementById('chatSettingsTestBox'); if(testBox) testBox.style.display=sharedView?'none':'';
+            const linkBox=document.getElementById('chatSettingsLinkBox'); if(linkBox) linkBox.style.display=sharedView?'none':'';
+            _chatSettingsStatus('');
             try{
                 const doc=await db.collection('settings').doc('chatConfig').get();
                 _chatSettings=doc.exists?doc.data():{};
@@ -17376,8 +17401,14 @@
                 updatedBy: currentUser?.name||currentUser?.id||'staff'
             };
             try{
+                // 오프타임 4필드 + updatedAt·updatedBy 만 merge (다른 필드는 건드리지 않음)
                 await db.collection('settings').doc('chatConfig').set(payload,{merge:true});
-            }catch(e){ console.warn('chat 설정 저장 실패:', e); }
+                _chatSettingsStatus('✓ 저장됨 · '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}));
+            }catch(e){ console.warn('chat 설정 저장 실패:', e); _chatSettingsStatus('⚠ 저장 실패 — '+(e?.code||e?.message||e), true); }
+        }
+        function _chatSettingsStatus(text, isErr){
+            const el=document.getElementById('chatSettingsStatus'); if(!el) return;
+            el.textContent=text||''; el.style.color=isErr?'#dc2626':'#059669';
         }
         // 개발 테스트: 가짜 인바운드 대화 생성
         async function _chatCreateMockThread(){

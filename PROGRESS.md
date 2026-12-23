@@ -1,3 +1,14 @@
+# PROGRESS — 🔕 desk 개방 (2/2) chatConfig 안내문구 · 권한 목록 5종 isAdmin() (2026-12-23)
+
+원장님 지시 12/23 #26246 "desk계정에서 안내문구 변경 가능하도록" · #26258 "다른 권한 제한도 확인해서 풀어줘".
+
+- [x] staff.html: 홈 `업무` 고객 채팅 행 위에 **🔕 채팅 안내문구**(`topHomeChatNoticeBtn` → `showTop('chatSettings')`) — 노출 `_canEditChatNotice()` = 공용계정(role shared) ∧ (crmAccess ∥ bizAdmins ∥ adminHigh).
+  공용계정 진입 시 연동 상태·🧪 가짜 채팅 박스 숨김, 뒤로 = 홈. 저장 필드는 그대로 offHoursEnabled·Start·End·Message + updatedAt·updatedBy(merge). 저장 결과 표시 `#chatSettingsStatus`(예전엔 실패가 콘솔에만).
+  외부 스크립트 변경 없음 → ?v= 올릴 대상 없음.
+- [x] firestore.rules settings/{docId}: bizAdmins·adminHigh·snsAccess·dailySales·crmAccess 쓰기 = isAdmin() 만(나머지 settings 그대로). 클라이언트 쓰기는 ⚙ 관리자 설정(bizAdmins 전용) 3곳뿐이라 기존 화면 영향 없음.
+- [x] 테스트 `test/rules/settings-perms.rules.test.mjs`(12묶음, 에뮬레이터) — 맥에 Java·firebase CLI 없어 미실행.
+- [ ] [원장 확인 필요] `_chartVisible`(상담 차트·차팅·설문 공용계정 숨김)·개인계정 권한 — 미변경. desk@ 에서 CRM 「🩺 차트 열기」는 차트가 안 열릴 수 있음.
+
 # PROGRESS — 📞 예약판 재예약 콜백 요청·통화 로그 + 공지 @멘션 공백 이름 (2026-12-22)
 
 원장님 사전 승인 12/22 22:25 "좋아" — 방침 22:24 "기록을 통합앱에 해서 모든 예약관련을 한곳으로".

@@ -374,8 +374,11 @@ service cloud.firestore {
       // settings/erp(ERP 설정: deductMode·등급표·visibleAlert 등)는 원가 관리자 ∪ adminHigh 만 쓴다.
       //   visibleAlert 로만 알림 권한을 받은 계정은 이 문서를 못 고친다(스스로 권한 목록을 늘리지 못하게).
       // settings/bookingConfig(예약판 트랙·운영시간·예약금 설정)는 관리자(isLeaveAdmin)만 쓴다.
+      // 권한 목록 문서 5종(bizAdmins·adminHigh·snsAccess·dailySales·crmAccess)은 관리자(isAdmin = bizAdmins)만 쓴다
+      //   (2026-12-23 desk 개방 2/2 — 데스크 공용계정이 스스로 권한 목록을 늘리지 못하게). 그 밖의 settings 문서는 예전처럼 직원 쓰기.
       allow write: if signedIn() && (docId != 'erp' || isCostAdmin() || inAdminHigh())
-                       && (docId != 'bookingConfig' || isLeaveAdmin());
+                       && (docId != 'bookingConfig' || isLeaveAdmin())
+                       && (!(docId in ['bizAdmins','adminHigh','snsAccess','dailySales','crmAccess']) || isAdmin());
     }
 
     match /config/{id}                          { allow read, write: if signedIn(); }
@@ -511,8 +514,7 @@ service cloud.firestore {
     }
 
     // ── crmAccess 목록 (공용 데스크 계정 등 개별 허용) — settings/{docId} 기존 규칙에 포함됨.
-    //    ⚠️ 기존 settings 규칙은 signedIn() 이면 write 허용 → crmAccess·bizAdmins 를 아무 직원이나 고칠 수 있다.
-    //       권한 목록 문서(bizAdmins·adminHigh·snsAccess·dailySales·crmAccess)는 isAdmin() 만 쓰도록 좁히는 것을 권장(별도 결정).
+    //    ✅ 2026-12-23: 권한 목록 문서(bizAdmins·adminHigh·snsAccess·dailySales·crmAccess)는 settings/{docId} 규칙에서 isAdmin() 만 쓴다.
 
     // 🌐 홈페이지 상담요청·예약·상담채팅·알림톡(consultRequests·bookings·bookingCounts·patientProfiles·
     //    chatSessions·alimtalkLogs·alimtalkCounters)은 쓰지 않음(2026-12 상담=카톡 · 예약=네이버예약 · 알림톡 안 함)
