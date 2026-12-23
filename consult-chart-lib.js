@@ -576,6 +576,8 @@
   function defaultDoctorName(user) {
     var u = user || {};
     var nm = String(u.name || '').trim();
+    // 업무용 원장 공용계정(dr1@ → 김민정, role-accounts.js)은 역할표의 원장 이름
+    if (u.defaultDoctorName && DOCTORS.indexOf(u.defaultDoctorName) >= 0) return u.defaultDoctorName;
     if (u.role === 'shared' || nm === '공용계정') return '';
     return nm;
   }

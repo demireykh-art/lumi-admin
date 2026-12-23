@@ -698,3 +698,17 @@
 - 승인·반려 기록자 `_staffApproverName()`: 개인계정 = 이름, 공용계정(ceo@·clinic.lumi@) = 로그인 이메일(소문자). 예전 데이터는 '공용계정' 으로 남아 있다.
 - 날짜 요일: **`ymd-dow.js`**(`window.YmdDow.ymdWithDow('2026-12-21')` → `2026-12-21(월)`, 문자열 직접 파싱·잘못된 값은 원문) → staff.html `_ymdWithDow`.
   적용: 근태 기록 수정(대기 카드·일반 행) · 🏖 연차 신청 날짜. 테스트 `node --test test/attendance`(`ymd-dow.test.mjs`).
+
+## 🧑‍💼 업무용 공용계정 5종 (desk·nurse·skin·dr1·ct1, 2026-12-23 · 원장님 22:51)
+
+- 개인계정 = 급여·출퇴근·식사 기입 전용. 업무 중에는 `desk@ · nurse@ · skin@ · dr1@ · ct1@` (@lumiclinic.co.kr, Firebase Auth 전용 · 메일함 없음).
+  모두 `settings/staff.emails` 공용계정(role 'shared') — 탭은 예전 공용계정과 같다(재고·입고·비품, 급여·근태 없음).
+- 역할표 **`role-accounts.js`**(`window.RoleAccounts`, 순수) **코드 상수** — settings 문서는 권한 목록 5종 말고는 직원 누구나 쓸 수 있어서(역할표를 넣으면 아무나 원장 창으로 바꿀 수 있음) 코드에 둔다.
+  항목: 표시명(데스크·간호팀·피부팀·Dr1·Ct1) · chartRole(desk 미지정=전체 / nurse·skin staff / dr1 doctor / ct1 consultant) · chartVisible · crmAccess(desk·ct1) · dr1 담당의 기본값 김민정.
+- 연결(staff.html): 공용 로그인 `currentUser = RoleAccounts.sharedUser(email)` → `_chartMyRole`·`_chartCanEdit`·`_chartDefaultTab` 이 그대로 chartRole 을 쓴다 ·
+  `_chartVisibleNow` 에 `RoleAccounts.chartVisible` 추가(crmAccess 없이 상담 차트·설문) · `showTop` 맨 앞 `RoleAccounts.isBlockedView`(staffAdmin·stockAlerts·erpDashboard·sns·dailySales 차단).
+  CRM·현황판·예약 편집은 여전히 crmAccess(규칙 `isBookingEditor`·`isCrmUser`) — dr1·nurse·skin 은 예약판 조회만, CRM 없음.
+  관리자 메뉴·데이터는 원래 bizAdmins·adminHigh·snsAccess·dailySales 목록 + 규칙이 막는다 → 5종을 그 목록에 넣지 않는 한 서버에서도 막힌다(권한 목록 쓰기는 `isAdmin()` 만, 12/23 cdbc729).
+- 생성 **`scripts/provision-role-accounts.mjs`** — 기본 dry-run · `--service-account=... ` 읽기 비교 · `--apply` 때만 Auth createUser(없는 것만, 있으면 비밀번호 안 바꿈) + `settings/staff`·`crmAccess` arrayUnion.
+  비밀번호는 실행 때 에코 없이 두 번 입력(또는 `PW_NURSE`·`PW_SKIN`·`PW_DR1`·`PW_CT1`), 기본값·출력 없음. 관리자 목록은 쓰는 경로가 없다.
+- 테스트: `node --test test/accounts`.

@@ -119,8 +119,8 @@ test('staff.html: ?open=consult 처리 · ?open=crm 보존 · 상담 차트 노�
   assert.match(body, /ConsultChartTab\.openFromLink\(q\)/);
   // 쿼리를 지우기 전에 파싱한다
   assert.ok(body.indexOf('parseOpenQuery') < body.indexOf('replaceState'));
-  assert.match(html, /consult-chart-lib\.js\?v=20261223b/);
-  assert.match(html, /consult-chart-tab\.js\?v=20261223b/);
+  assert.match(html, /consult-chart-lib\.js\?v=20261223c/);
+  assert.match(html, /consult-chart-tab\.js\?v=20261223c/);
 });
 
 test('consult-chart-tab.js: openFromLink 노출 · consultLinkDrafts 읽기만(쓰기·삭제 없음) · 연락처 입력칸', () => {

@@ -4122,7 +4122,8 @@
         function _consultAllowed(){ return !_isPersonalStaff(); }
         // 🩺 상담 차트·📋 상담 차팅·📝 설문 노출 대상 = 개인계정 + 관리자(bizAdmin/adminHigh) + crmAccess 켠 공용계정(desk@ 등 — 원장님 12/23 #26395 "열어줘").
         //    crmAccess 없는 공용계정(staff@·nurse@ 재고 PC 등)은 계속 숨김. 홈 행·?open=consult 바로 열기가 같은 판정을 쓴다.
-        function _chartVisibleNow(){ return !!currentUser && ((currentUser.role!=='shared') || isBizAdmin || isAdminHigh || canCrm); }
+        //    업무용 공용계정(nurse@·skin@·dr1@·ct1@ — role-accounts.js 역할표, 12/23 22:51)은 crmAccess 없이도 상담 차트를 연다.
+        function _chartVisibleNow(){ return !!currentUser && ((currentUser.role!=='shared') || isBizAdmin || isAdminHigh || canCrm || (typeof RoleAccounts!=='undefined' && RoleAccounts.chartVisible(currentUser.email))); }
         window._isPersonalStaff=_isPersonalStaff; window._consultAllowed=_consultAllowed; window._chartVisibleNow=_chartVisibleNow;
 
         // ===== 경영관리자(bizAdmins) 판별 & ⚙ 버튼 노출 =====
@@ -5897,7 +5898,9 @@
                     return;
                 }
                 if(role==='shared'){
-                    currentUser={id:SHARED_ACCOUNT_ID,name:'공용계정',role:'shared',email};
+                    // 업무용 공용계정 5종은 표시명(Dr1·Ct1·간호팀…)·상담 차트 창(chartRole)을 붙인다 — role-accounts.js
+                    currentUser=(window.RoleAccounts? RoleAccounts.sharedUser(email, SHARED_ACCOUNT_ID)
+                        : {id:SHARED_ACCOUNT_ID,name:'공용계정',role:'shared',email});
                 }else{
                     const emp=await findEmployeeByEmail(email);
                     if(_superseded()) return;
@@ -12487,6 +12490,10 @@
             if(view!=='survey' && typeof surveyDetach==='function') surveyDetach();
             // 📣 SNS 는 관리자 전용 — 홈 타일을 숨기는 것만으로는 부족해 라우터에서도 막는다.
             //    (데이터 자체는 firestore.rules 의 snsSeries 규칙이 서버에서 차단한다)
+            // 🧑‍💼 업무용 공용계정(desk·nurse·skin·dr1·ct1)은 관리자 화면을 열지 않는다 — 실수로 관리자 목록에 들어가도 화면에서 한 번 더 막는다.
+            if(window.RoleAccounts && currentUser && RoleAccounts.isBlockedView(currentUser.email, view)){
+                console.warn('[업무용 공용계정] 관리자 화면 차단:', view); showTopHome(); return false;
+            }
             if(view==='sns' && !isSnsAdmin()){ alert('SNS 탭 권한이 없는 계정입니다.'); showTopHome(); return; }
             // 💬 상담 CRM — 공용 재고계정은 홈 버튼만 숨겨진 게 아니라 라우터에서도 막는다 (서버 권한은 lumi-crm 이 다시 판정)
             // 👤 일반 직원 개인계정은 상담 화면(CRM·상담·상담 차트·만족도 설문)을 열지 않는다 — 홈 행·더 보기·탭바·딥링크(?open=crm)·
@@ -26839,12 +26846,13 @@
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261222b"></script>
     <script src="ymd-dow.js?v=20261223a"></script>
+    <script src="role-accounts.js?v=20261223a"></script>
     <script src="mobile-nav.js?v=20261222d"></script>
     <script src="mobile-ui.js?v=20261222d"></script>
-    <script src="consult-chart-lib.js?v=20261223b"></script>
+    <script src="consult-chart-lib.js?v=20261223c"></script>
     <script src="consult-sets-lib.js?v=20261222c"></script>
     <script src="consult-sets-tab.js?v=20261222d"></script>
-    <script src="consult-chart-tab.js?v=20261223b"></script>
+    <script src="consult-chart-tab.js?v=20261223c"></script>
     <script src="booking-lib.js?v=20261223a"></script>
     <script src="booking-sync-lib.js?v=20261223a"></script>
     <script src="booking-callback-lib.js?v=20261222a"></script>

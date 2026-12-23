@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const RA = require('../../role-accounts.js');
+const CCL = require('../../consult-chart-lib.js');
+const root = new URL('../../', import.meta.url);
+
+test('5종 계정 표시명·차트 창·기본 창·편집 범위', () => {
+  const exp = { desk: ['데스크', '', 'doctor'], nurse: ['간호팀', 'staff', 'staff'], skin: ['피부팀', 'staff', 'staff'],
+    dr1: ['Dr1', 'doctor', 'doctor'], ct1: ['Ct1', 'consultant', 'consult'] };
+  for (const [k, [label, role, tab]] of Object.entries(exp)) {
+    const u = RA.sharedUser(`${k.toUpperCase()}@lumiclinic.co.kr`);
+    assert.equal(u.role, 'shared'); assert.equal(u.name, label); assert.equal(u.chartRole || '', role);
+    assert.equal(RA.defaultTab(u.chartRole), tab);
+    assert.equal(RA.chartVisible(u.email), true);
+  }
+  assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection('doctor', s)), [true, false, false]);
+  assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection('consultant', s)), [false, true, false]);
+  assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection('staff', s)), [false, false, true]);
+  assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection('', s)), [true, true, true]); // desk 예전 그대로
+});
+
+test('역할 계정 아님 → 예전 공용계정 그대로 · 도메인 다르면 아님', () => {
+  const u = RA.sharedUser('staff@lumiclinic.co.kr', 'lumistaff');
+  assert.deepEqual(u, { id: 'lumistaff', name: '공용계정', role: 'shared', email: 'staff@lumiclinic.co.kr' });
+  assert.equal(RA.accountFor('nurse@gmail.com'), null);
+  assert.equal(RA.chartVisible('ceo@lumiclinic.co.kr'), false);
+});
+
+test('관리자 화면 차단 목록', () => {
+  for (const v of ['staffAdmin', 'stockAlerts', 'erpDashboard', 'sns', 'dailySales'])
+    for (const k of ['desk', 'nurse', 'skin', 'dr1', 'ct1']) assert.equal(RA.isBlockedView(`${k}@lumiclinic.co.kr`, v), true);
+  for (const v of ['booking', 'consultChart', 'notice', 'inventory']) assert.equal(RA.isBlockedView('dr1@lumiclinic.co.kr', v), false);
+  assert.equal(RA.isBlockedView('clinic.lumi@gmail.com', 'staffAdmin'), false);
+});
+
+test('dr1 담당의 기본값 = 김민정, 다른 공용계정 빈값', () => {
+  assert.equal(CCL.defaultDoctorName(RA.sharedUser('dr1@lumiclinic.co.kr')), '김민정');
+  assert.equal(CCL.defaultDoctorName(RA.sharedUser('ct1@lumiclinic.co.kr')), '');
+  assert.equal(CCL.defaultDoctorName(RA.sharedUser('desk@lumiclinic.co.kr')), '');
+});
+
+test('생성 계획 멱등 — 기존 Auth skip, 목록 중복 추가 없음, 관리자 목록 안 씀', () => {
+  const p0 = RA.planProvision({});
+  assert.deepEqual(p0.auth.map(a => a.email), ['nurse', 'skin', 'dr1', 'ct1'].map(k => `${k}@lumiclinic.co.kr`));
+  assert.equal(p0.summary.create, 4); assert.equal(p0.summary.staffAdd, 5);
+  assert.deepEqual(p0.lists.crmAccess.add, ['desk@lumiclinic.co.kr', 'ct1@lumiclinic.co.kr']);
+  assert.deepEqual(Object.keys(p0.lists).sort(), ['crmAccess', 'staff']);
+  const p1 = RA.planProvision({ authEmails: ['DR1@lumiclinic.co.kr'], lists: { staff: ['desk@lumiclinic.co.kr', 'Nurse@lumiclinic.co.kr'], crmAccess: ['desk@lumiclinic.co.kr'] } });
+  assert.equal(p1.summary.create, 3); assert.equal(p1.summary.skipped, 1);
+  assert.deepEqual(p1.lists.staff.add, ['skin@lumiclinic.co.kr', 'dr1@lumiclinic.co.kr', 'ct1@lumiclinic.co.kr']);
+  assert.deepEqual(p1.lists.crmAccess.add, ['ct1@lumiclinic.co.kr']);
+});
+
+test('비밀번호 검증 · 스크립트에 기본 비밀번호·관리자 목록 쓰기 없음', () => {
+  assert.equal(RA.validatePassword('abc', 'nurse@lumiclinic.co.kr'), 'TOO_SHORT');
+  assert.equal(RA.validatePassword('ab cdef', 'x@y'), 'HAS_SPACE');
+  assert.equal(RA.validatePassword('nurse', 'nurse@lumiclinic.co.kr'), 'TOO_SHORT');
+  assert.equal(RA.validatePassword('dr1@lumiclinic.co.kr', 'dr1@lumiclinic.co.kr'), 'SAME_AS_EMAIL');
+  assert.equal(RA.validatePassword('Xy7!kq2p', 'dr1@lumiclinic.co.kr'), '');
+  const src = readFileSync(new URL('scripts/provision-role-accounts.mjs', root), 'utf8');
+  assert.match(src, /WRITE_LISTS = \['staff', 'crmAccess'\]/);
+  assert.doesNotMatch(src, /doc\(['"](bizAdmins|adminHigh|dailySales|snsAccess)['"]\)/);
+  assert.doesNotMatch(src, /password\s*[:=]\s*['"][^'"]+['"]/);
+  assert.doesNotMatch(src, /console\.log\([^)]*password/);
+});
+
+test('staff.html 연결 마커', () => {
+  const html = readFileSync(new URL('staff.html', root), 'utf8');
+  assert.match(html, /<script src="role-accounts\.js\?v=\d+[a-z]"><\/script>/);
+  assert.match(html, /RoleAccounts\.sharedUser\(email, SHARED_ACCOUNT_ID\)/);
+  assert.match(html, /RoleAccounts\.isBlockedView\(currentUser\.email, view\)/);
+  assert.match(html, /RoleAccounts\.chartVisible\(currentUser\.email\)/);
+});

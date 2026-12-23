@@ -1,3 +1,12 @@
+# PROGRESS — 🧑‍💼 업무용 공용계정 5종 권한·메뉴 분리 · 계정 생성 스크립트 (2026-12-23)
+
+원장님 지시 12/23 22:51 "nurse.skin.desk / Dr1 / Ct1" · "메일필요없지"(Firebase Auth 전용).
+
+- [x] `role-accounts.js` 역할표(코드 상수) + staff.html 연결 3곳(sharedUser · _chartVisibleNow · showTop 차단) · dr1 담당의 기본값 김민정.
+- [x] `scripts/provision-role-accounts.mjs` (dry-run 기본, --apply 때만, 멱등, 비밀번호 평문 미기록).
+- [x] 테스트 `test/accounts/role-accounts.test.mjs` 7 · 전체 607 중 597 통과(실패 10 = 에뮬레이터 필요한 test/rules, 기준선과 같음). firestore.rules 변경 없음.
+- [ ] 운영 Firestore 명단 읽기 못 함(이 맥에 서비스 계정 키·gcloud 없음) · 실제 계정 생성은 원장님이 스크립트 실행 · 5종 실로그인 검증은 비밀번호 생성 후.
+
 # PROGRESS — 📋 옛 상담 차팅 홈 숨김 · 🩺 상담 차트 원장·실장·스텝 창 · 담당의 기본값 (2026-12-23)
 
 원장님 지시 12/23 #26825 "없으니까 숨겨도되는데 원장 실장 스텝 창은 있어야되" · IMG_6019(desk@ 담당의 "공용계정").

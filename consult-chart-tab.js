@@ -629,7 +629,7 @@
     var u = G('currentUser') || {};
     var p = S.patient || {};
     S.draft = Lib.newDraft({ chartNo: p.chartNo, patientName: p.patientName, date: Lib.ymd(new Date()),
-      doctorName: Lib.defaultDoctorName(u), doctorId: Lib.defaultDoctorName(u) ? (u.id || '') : '', visitType: S.visits.length ? 'revisit' : 'first' });
+      doctorName: Lib.defaultDoctorName(u), doctorId: (Lib.defaultDoctorName(u) && u.role !== 'shared') ? (u.id || '') : '', visitType: S.visits.length ? 'revisit' : 'first' });
     S.currentId = null;
     S.dirty = false;
     S.openedAt = new Date();
