@@ -3611,7 +3611,7 @@
             </div>
             <div class="modal-body">
                 <div style="font-size:.78rem;color:#666;margin-bottom:.5rem">
-                    <code>employees.chartRole</code> 설정. 대표원장급(adminHigh)은 자동으로 전체(multi) 취급됩니다.
+                    <code>employees.chartRole</code> 설정 — 상담 차트에서 <b>처음 여는 창</b>(원장/실장/스텝)과 인수인계 기본 부서를 정합니다. 편집은 역할과 상관없이 세 창 모두 가능합니다(12/24). 대표원장급(adminHigh)은 자동으로 전체(multi) 취급됩니다.
                 </div>
                 <div id="chartRoleAdminList" style="display:flex;flex-direction:column;gap:.4rem">
                     <div style="color:#888;font-size:.85rem">로딩 중...</div>
@@ -15534,16 +15534,12 @@
             return (r==='doctor'||r==='consultant'||r==='staff'||r==='multi')?r:'';
         }
         // section: 'doctor'|'consult'|'staff'
-        // ※ 스펙상 미지정=읽기전용이나, 롤아웃 안전을 위해 미지정은 전체 편집 허용
-        //   (아직 역할 미배정 상태에서 전원 차팅 불가가 되는 회귀 방지).
-        //   역할이 배정된 사용자만 자기 섹션으로 편집 제한.
+        // 2026-12-24 원장님 00:25 "전 스텝 모든 창다 수정가능하도록하자" — 편집 범위를 chartRole 과 분리.
+        //   상담 차트에 들어올 수 있는 계정(직원·관리자·업무용 공용계정 5종)은 세 창(원장·실장·스텝) 모두 편집.
+        //   chartRole 은 이제 기본으로 여는 창(_chartDefaultTab)·인수인계 부서·활동 로그 역할 표시에만 쓴다.
+        //   (접근 자체는 _chartVisibleNow·_consultAllowed·라우터 가드가 그대로 막는다 — RoleAccounts.canEditSection 과 같은 규칙)
         function _chartCanEdit(section){
-            const r=_chartMyRole();
-            if(!r || r==='multi') return true; // 미지정 or multi → 전체 편집
-            if(r==='doctor')     return section==='doctor';
-            if(r==='consultant') return section==='consult';
-            if(r==='staff')      return section==='staff';
-            return true;
+            return section==='doctor'||section==='consult'||section==='staff'||section==null;
         }
         function _chartDefaultTab(){
             const r=_chartMyRole();
@@ -26846,7 +26842,7 @@
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261222b"></script>
     <script src="ymd-dow.js?v=20261223a"></script>
-    <script src="role-accounts.js?v=20261223a"></script>
+    <script src="role-accounts.js?v=20261224a"></script>
     <script src="mobile-nav.js?v=20261222d"></script>
     <script src="mobile-ui.js?v=20261222d"></script>
     <script src="consult-chart-lib.js?v=20261223c"></script>

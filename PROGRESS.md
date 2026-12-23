@@ -1,3 +1,12 @@
+# PROGRESS — ✏️ 상담 차트 3창(원장·실장·스텝) 전 계정 전체 편집 개방 (2026-12-24)
+
+원장님 00:25 "전 스텝 모든 창다 수정가능하도록하자".
+
+- [x] staff.html `_chartCanEdit` → 세 창 모두 true(chartRole 과 분리) · `_chartMyRole`·`_chartDefaultTab` 그대로(기본 창 유지) · 차팅 역할 관리 모달 안내문 수정.
+- [x] role-accounts.js `canEditSection` 세 창 true + `CHART_EDIT_ALL` · `role-accounts.js?v=20261224a`. consult-chart-tab.js·lib 는 `can()`→`_chartCanEdit` 경유라 수정 없음.
+- [x] 테스트 test/accounts 9(갱신 1 + 추가 2: staff.html 실제 함수 하네스·민감 차단 유지) · 전체 620 중 610 통과(실패 10 = 에뮬레이터 필요한 test/rules, 기준선 618/608 과 같음). firestore.rules 변경 없음.
+- [ ] 5종 실계정 로그인 검증은 비밀번호가 없어 못 함 — 코드 경로·자동 테스트로 대체.
+
 # PROGRESS — 🧑‍💼 업무용 공용계정 5종 권한·메뉴 분리 · 계정 생성 스크립트 (2026-12-23)
 
 원장님 지시 12/23 22:51 "nurse.skin.desk / Dr1 / Ct1" · "메일필요없지"(Firebase Auth 전용).

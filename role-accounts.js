@@ -20,7 +20,8 @@
 
   var DOMAIN = 'lumiclinic.co.kr';
 
-  // chartRole: 상담 차트 편집 창(_chartCanEdit) — ''(미지정) = 예전처럼 전체 편집
+  // chartRole: 상담 차트에서 처음 여는 창(defaultTab) — ''(미지정) = 원장 창.
+  //   편집 범위와는 분리됐다(12/24 원장님 00:25 "전 스텝 모든 창다 수정가능") → chartEditAll: 세 창 모두 편집.
   // chartVisible: crmAccess 없이도 🩺 상담 차트를 연다(CRM·현황판은 여전히 crmAccess 기준)
   // crmAccess: 생성 스크립트가 settings/crmAccess.emails 에 넣을지(desk@ 는 이미 들어 있음)
   var ACCOUNTS = {
@@ -69,13 +70,12 @@
   function chartVisible(email) { var a = accountFor(email); return !!(a && a.chartVisible); }
   function isBlockedView(email, view) { return isRoleAccount(email) && BLOCKED_VIEWS.indexOf(view) >= 0; }
 
-  /** 상담 차트 창 판정 (staff.html _chartCanEdit·_chartDefaultTab 과 같은 규칙 — 테스트용) */
+  /** 상담 차트 편집 판정 (staff.html _chartCanEdit 과 같은 규칙 — 테스트용).
+   *  12/24 원장님 결정: chartRole 과 상관없이 세 창(doctor·consult·staff) 모두 편집. chartRole 은 defaultTab 에만 쓴다. */
+  var CHART_EDIT_ALL = true;
   function canEditSection(chartRole, section) {
-    if (!chartRole || chartRole === 'multi') return true;
-    if (chartRole === 'doctor') return section === 'doctor';
-    if (chartRole === 'consultant') return section === 'consult';
-    if (chartRole === 'staff') return section === 'staff';
-    return true;
+    if (!CHART_EDIT_ALL) return false;
+    return section === 'doctor' || section === 'consult' || section === 'staff';
   }
   function defaultTab(chartRole) {
     if (chartRole === 'consultant') return 'consult';
@@ -122,7 +122,7 @@
   return {
     DOMAIN: DOMAIN, ACCOUNTS: ACCOUNTS, BLOCKED_VIEWS: BLOCKED_VIEWS, FORBIDDEN_LISTS: FORBIDDEN_LISTS,
     emailOf: emailOf, accountFor: accountFor, isRoleAccount: isRoleAccount, sharedUser: sharedUser,
-    chartVisible: chartVisible, isBlockedView: isBlockedView, canEditSection: canEditSection, defaultTab: defaultTab,
+    chartVisible: chartVisible, isBlockedView: isBlockedView, canEditSection: canEditSection, defaultTab: defaultTab, CHART_EDIT_ALL: CHART_EDIT_ALL,
     planProvision: planProvision, validatePassword: validatePassword
   };
 });

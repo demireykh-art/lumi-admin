@@ -709,6 +709,11 @@
   `_chartVisibleNow` 에 `RoleAccounts.chartVisible` 추가(crmAccess 없이 상담 차트·설문) · `showTop` 맨 앞 `RoleAccounts.isBlockedView`(staffAdmin·stockAlerts·erpDashboard·sns·dailySales 차단).
   CRM·현황판·예약 편집은 여전히 crmAccess(규칙 `isBookingEditor`·`isCrmUser`) — dr1·nurse·skin 은 예약판 조회만, CRM 없음.
   관리자 메뉴·데이터는 원래 bizAdmins·adminHigh·snsAccess·dailySales 목록 + 규칙이 막는다 → 5종을 그 목록에 넣지 않는 한 서버에서도 막힌다(권한 목록 쓰기는 `isAdmin()` 만, 12/23 cdbc729).
+- ✏️ **상담 차트 3창 전체 편집 개방 (2026-12-24 · 원장님 00:25 "전 스텝 모든 창다 수정가능하도록하자")** — 편집 범위를 chartRole 과 분리했다.
+  `_chartCanEdit(section)` 은 doctor·consult·staff 모두 true(= `RoleAccounts.canEditSection`, `CHART_EDIT_ALL`). 상담 차트에 들어올 수 있는 계정(직원·관리자·5종)은 원장/실장/스텝 창 전부 편집 —
+  🔒·readonly·진단 태그·오더·세트·저장 섹션 게이트가 모두 이 함수 하나를 거친다. 옛 상담 차팅·현황판 수납 전환·세트 ⚙ 관리도 같은 함수라 같이 열린다.
+  **chartRole 은 처음 여는 창(`_chartDefaultTab` — dr1 원장 · ct1 실장 · nurse/skin 스텝 · desk 원장)·인수인계 부서·활동 로그 역할 표시에만 쓴다.**
+  접근(`_chartVisibleNow`·`_consultAllowed`)·BLOCKED_VIEWS·권한 목록 규칙·CRM/예약 편집은 그대로. 되돌리려면 `_chartCanEdit` 를 예전 역할별 분기로(git 6560ec1).
 - 생성 **`scripts/provision-role-accounts.mjs`** — 기본 dry-run · `--service-account=... ` 읽기 비교 · `--apply` 때만 Auth createUser(없는 것만, 있으면 비밀번호 안 바꿈) + `settings/staff`·`crmAccess` arrayUnion.
   비밀번호는 실행 때 에코 없이 두 번 입력(또는 `PW_NURSE`·`PW_SKIN`·`PW_DR1`·`PW_CT1`), 기본값·출력 없음. 관리자 목록은 쓰는 경로가 없다.
 - 테스트: `node --test test/accounts`.

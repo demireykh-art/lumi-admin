@@ -16,10 +16,10 @@ test('5종 계정 표시명·차트 창·기본 창·편집 범위', () => {
     assert.equal(RA.defaultTab(u.chartRole), tab);
     assert.equal(RA.chartVisible(u.email), true);
   }
-  assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection('doctor', s)), [true, false, false]);
-  assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection('consultant', s)), [false, true, false]);
-  assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection('staff', s)), [false, false, true]);
-  assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection('', s)), [true, true, true]); // desk 예전 그대로
+  // 12/24 원장님 00:25 "전 스텝 모든 창다 수정가능" — 모든 chartRole 이 세 창 편집
+  assert.equal(RA.CHART_EDIT_ALL, true);
+  for (const r of ['doctor', 'consultant', 'staff', '', 'multi', undefined])
+    assert.deepEqual(['doctor', 'consult', 'staff'].map(s => RA.canEditSection(r, s)), [true, true, true], String(r));
 });
 
 test('역할 계정 아님 → 예전 공용계정 그대로 · 도메인 다르면 아님', () => {
@@ -73,4 +73,47 @@ test('staff.html 연결 마커', () => {
   assert.match(html, /RoleAccounts\.sharedUser\(email, SHARED_ACCOUNT_ID\)/);
   assert.match(html, /RoleAccounts\.isBlockedView\(currentUser\.email, view\)/);
   assert.match(html, /RoleAccounts\.chartVisible\(currentUser\.email\)/);
+});
+
+// ── 12/24 상담 차트 3창 전체 편집 개방 ──
+function staffFn(name) {
+  const src = readFileSync(new URL('staff.html', root), 'utf8');
+  const i = src.indexOf('function ' + name + '(');
+  assert.ok(i > 0, name);
+  let d = 0, j = src.indexOf('{', i);
+  for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) return src.slice(i, k + 1); }
+}
+function chartHelpers(ctx) {
+  const body = [staffFn('_chartMyRole'), staffFn('_chartCanEdit'), staffFn('_chartDefaultTab')].join('\n');
+  return new Function('isAdminHigh', 'currentUser', body + '; return {_chartMyRole, _chartCanEdit, _chartDefaultTab};')(ctx.isAdminHigh, ctx.currentUser);
+}
+
+test('staff.html _chartCanEdit — 공용계정 5종·직원·관리자 모두 세 창 편집, 기본 창은 그대로', () => {
+  const exp = { desk: 'doctor', nurse: 'staff', skin: 'staff', dr1: 'doctor', ct1: 'consult' };
+  for (const [k, tab] of Object.entries(exp)) {
+    const h = chartHelpers({ isAdminHigh: false, currentUser: RA.sharedUser(k + '@lumiclinic.co.kr') });
+    assert.deepEqual(['doctor', 'consult', 'staff'].map(h._chartCanEdit), [true, true, true], k);
+    assert.equal(h._chartDefaultTab(), tab, k);
+  }
+  // 개인계정(employees.chartRole) · 관리자(adminHigh → multi)
+  for (const [role, tab] of [['doctor', 'doctor'], ['consultant', 'consult'], ['staff', 'staff'], ['', 'doctor']]) {
+    const h = chartHelpers({ isAdminHigh: false, currentUser: { id: 'e1', name: '직원', role: 'staff', chartRole: role } });
+    assert.deepEqual(['doctor', 'consult', 'staff'].map(h._chartCanEdit), [true, true, true], role);
+    assert.equal(h._chartDefaultTab(), tab);
+  }
+  const adm = chartHelpers({ isAdminHigh: true, currentUser: { chartRole: 'staff' } });
+  assert.equal(adm._chartMyRole(), 'multi');
+  assert.deepEqual(['doctor', 'consult', 'staff'].map(adm._chartCanEdit), [true, true, true]);
+});
+
+test('민감 메뉴 차단 유지 — BLOCKED_VIEWS·FORBIDDEN_LISTS·권한 목록 쓰기 규칙·staff.html 연결', () => {
+  assert.deepEqual(RA.BLOCKED_VIEWS, ['staffAdmin', 'stockAlerts', 'erpDashboard', 'sns', 'dailySales']);
+  assert.deepEqual(RA.FORBIDDEN_LISTS, ['bizAdmins', 'adminHigh', 'dailySales', 'snsAccess']);
+  const html = readFileSync(new URL('staff.html', root), 'utf8');
+  assert.match(html, /role-accounts\.js\?v=20261224a/);
+  assert.match(html, /RoleAccounts\.sharedUser/);
+  assert.match(html, /RoleAccounts\.isBlockedView/);
+  assert.match(html, /RoleAccounts\.chartVisible/);
+  const rules = readFileSync(new URL('firestore.rules', root), 'utf8');
+  for (const l of ['bizAdmins', 'adminHigh', 'snsAccess', 'dailySales', 'crmAccess']) assert.ok(rules.includes(l), l);
 });
