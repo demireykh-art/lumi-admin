@@ -41,7 +41,7 @@
   }
   /* eslint-enable no-undef */
 
-  var TRACK_FILTERS = [{ id: 'all', label: '전체' }, { id: 'yoo', label: '유경훈' }, { id: 'kim', label: '김민정' }, { id: 'care', label: '관리·수액' }];
+  var TRACK_FILTERS = [{ id: 'all', label: '전체' }, { id: 'yoo', label: '유경훈' }, { id: 'kim', label: '김민정' }, { id: 'skin', label: '피부관리' }, { id: 'iv', label: '항노화' }];
   var FORM_CHANNELS = ['desk', 'walkin', 'phone070', 'talktalk', 'kakao', 'line', 'naver'];
   var FULL_MSG = '이미 예약이 있습니다 — 다른 시간을 고르세요';
 
@@ -112,7 +112,10 @@
   function trackName(id) { var t = trackById(id); return t ? t.name : (id || ''); }
   function capOf(id) { var t = trackById(id); return t ? t.capacity : 1; }
   function visibleTracks() {
-    var ts = Lib.tracksSorted(S.config);
+    // 예전 3트랙의 care(관리·수액)는 그날 care 예약이 있을 때만 열로 보인다(새 예약 금지 · 기존 예약 표시용)
+    var ts = Lib.tracksSorted(S.config).filter(function (t) {
+      return !t.legacy || S.appts.some(function (a) { return a && a.track === t.id; });
+    });
     return S.trackFilter === 'all' ? ts : ts.filter(function (t) { return t.id === S.trackFilter; });
   }
   function apptById(id) {
@@ -143,11 +146,51 @@
     var raw = (G('_clinicSched') || {})[date] || null;
     return { sched: sched, rawSched: raw };
   }
+  // ── 담당 직군 근무(employees + 승인 연차·반차, 2026-12-23 · 2/4) ──
+  //   직원 목록을 못 읽으면 staff=null → 예전처럼 진료일정만으로 판정(상단 노란 안내).
+  function loadEmployees() {
+    if (S.empLoading || S.employees) return;
+    var d = G('db');
+    if (!d) return;
+    var q;
+    try { q = d.collection('employees').get(); } catch (e) { S.empErr = 'unavailable'; S.employees = null; S.empLoading = true; return; }
+    S.empLoading = true;
+    Promise.resolve(q).then(function (snap) {
+      S.employees = snap.docs.map(function (doc) { var x = doc.data() || {}; return { id: doc.id, name: x.name || '', role: x.role || '', status: x.status || '', resignDate: x.resignDate || '', joinDate: x.joinDate || x.hireDate || '', isTestAccount: !!x.isTestAccount }; });
+      S.empErr = ''; S.empLoading = false; render();
+    }).catch(function (e) {
+      S.empLoading = false; S.empErr = (e && (e.code || e.message)) || 'error';
+      console.warn('[booking-board] employees 읽기 실패 — 근무 판정 없이 표시:', S.empErr);
+      render();
+    });
+  }
+  function loadLeaves(date) {
+    S.leaves = S.leaves || {};
+    if (!date || S.leaves[date] !== undefined) return;
+    var d = G('db');
+    if (!d) return;
+    var q;
+    try { q = d.collection('leaveRequests').where('dates', 'array-contains', date).get(); } catch (e) { S.leaves[date] = null; return; }
+    S.leaves[date] = null;   // 읽는 중
+    Promise.resolve(q).then(function (snap) {
+      S.leaves[date] = snap.docs.map(function (doc) { var x = doc.data() || {}; return { id: doc.id, employeeId: x.employeeId, type: x.type, status: x.status, dates: x.dates || [], dateStatuses: x.dateStatuses || {} }; });
+      render(); if (S.formOpen) renderFormSlots();
+    }).catch(function (e) {
+      S.leaves[date] = undefined;
+      console.warn('[booking-board] leaveRequests 읽기 실패:', e && (e.code || e.message));
+    });
+  }
+  function staffFor(date) {
+    if (!S.employees) { loadEmployees(); return null; }
+    var lr = S.leaves && S.leaves[date];
+    if (!lr) { loadLeaves(date); return null; }
+    return { employees: S.employees, leaveRequests: lr };
+  }
   function dayOf(trackId, date) {
     var sc = schedFor(date || S.date);
     return Lib.slotsForDay({
       date: date || S.date, trackId: trackId, config: S.config,
-      sched: sc.sched, rawSched: sc.rawSched,
+      sched: sc.sched, rawSched: sc.rawSched, staff: staffFor(date || S.date),
       appointments: S.appts, now: new Date()
     });
   }
@@ -411,6 +454,15 @@
     } else if (days.length && days.every(function (d) { return !d.open; })) {
       out += '<div class="bb-banner">🔴 진료 없는 날(정기휴무)</div>';
     }
+    if (S.empErr) out += '<div class="bb-banner info">⚠️ 직원 근무표를 읽지 못해 연차·반차를 반영하지 못했습니다 (' + esc(S.empErr) + ')</div>';
+    var notes = [];
+    ts.forEach(function (t, i) {
+      var sf = days[i] && days[i].staffing;
+      if (!sf || !sf.applies) return;
+      if (days[i].open && sf.offNames.length) notes.push(t.name + ': ' + sf.offNames.join(', ') + ' 휴무');
+      if (sf.pendingNames.length) notes.push(t.name + ': ' + sf.pendingNames.join(', ') + ' 연차 신청 중(승인 전 · 예약 열림)');
+    });
+    if (notes.length) out += '<div class="bb-banner info">🗓 ' + esc(notes.join(' · ')) + '</div>';
     if (S.loading) out += '<div class="bb-muted" style="margin:.3rem 0">불러오는 중...</div>';
     return out;
   }
@@ -483,8 +535,11 @@
   }
 
   function closedText(d) {
-    var why = { holiday: '공휴일', closed: '병원 휴무', trackOff: '이 트랙 휴무', weekly: '정기휴무', invalidDate: '날짜 오류', unknownTrack: '트랙 없음' }[d.offReason] || '휴무';
-    return '🔴 ' + why + (d.label ? ' · ' + d.label : '');
+    var why = { holiday: '공휴일', closed: '병원 휴무', trackOff: '이 트랙 휴무', weekly: '정기휴무', invalidDate: '날짜 오류', unknownTrack: '트랙 없음',
+      noStaff: '담당 근무자 없음', legacyTrack: '예전 트랙(새 예약은 피부관리·항노화로)' }[d.offReason] || '휴무';
+    var sf = d.staffing;
+    var who = d.offReason === 'noStaff' && sf ? (sf.members.length ? ' (' + sf.offNames.join(', ') + ' 휴무)' : ' (담당 직원 미등록)') : '';
+    return '🔴 ' + why + who + (d.label ? ' · ' + d.label : '');
   }
 
   function mobileCardHtml(a) {
@@ -1029,6 +1084,7 @@
     var f = blankForm();
     Object.keys(opt).forEach(function (k) { if (opt[k] !== undefined && opt[k] !== null) f[k] = opt[k]; });
     if (!trackById(f.track)) f.track = Lib.tracksSorted(S.config)[0].id;
+    if (f.mode === 'new' && Lib.isLegacyTrack && Lib.isLegacyTrack(f.track, S.config)) f.track = 'skin';   // 예전 care 칸에서 열어도 새 예약은 피부관리로
     f.depositAmount = S.config.deposit.amount;
     S.form = f;
     S.formOpen = true;
@@ -1044,7 +1100,7 @@
   }
   function formShell() {
     var f = S.form;
-    var trackOpts = Lib.tracksSorted(S.config).map(function (t) {
+    var trackOpts = Lib.tracksSorted(S.config).filter(function (t) { return !t.legacy || t.id === f.track; }).map(function (t) {
       return '<option value="' + esc(t.id) + '"' + (t.id === f.track ? ' selected' : '') + '>' + esc(t.name) + '</option>';
     }).join('');
     var chOpts = FORM_CHANNELS.map(function (c) { return '<option value="' + c + '"' + (c === f.channel ? ' selected' : '') + '>' + esc(chLabel(c)) + '</option>'; }).join('');
@@ -1097,7 +1153,7 @@
     var f = S.form;
     if (f.mode === 'new' && f.undecided) { box.innerHTML = '<div class="bb-muted">시간 없이 예약대기로 저장합니다(슬롯 미점유).</div>'; return; }
     var sc = schedFor(f.date);
-    var day = Lib.slotsForDay({ date: f.date, trackId: f.track, config: S.config, sched: sc.sched, rawSched: sc.rawSched, appointments: formDayAppts(f.date), now: new Date() });
+    var day = Lib.slotsForDay({ date: f.date, trackId: f.track, config: S.config, sched: sc.sched, rawSched: sc.rawSched, staff: staffFor(f.date), forBooking: true, appointments: formDayAppts(f.date), now: new Date() });
     if (!day.open) { box.innerHTML = '<div class="bb-banner" style="margin:0">' + esc(closedText(day)) + '</div>'; f.start = ''; return; }
     var free = day.slots.filter(function (s) { return !s.full && !s.past; });
     if (f.start && !free.some(function (s) { return s.start === f.start; })) f.start = '';
@@ -1248,6 +1304,7 @@
     if (!mount()) return;
     render();
     await loadConfig();
+    loadEmployees();
     startSchedWatch();
     subscribe();
     render();

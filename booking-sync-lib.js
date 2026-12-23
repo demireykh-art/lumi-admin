@@ -26,7 +26,8 @@
   var LOG_COLLECTION = 'bookingSyncLogs';
   var NAVER_BIZ_ID = '597156';
   /** 실운영 상품 — 워커 apply 경로의 허용 목록(이 셋 밖은 거부) */
-  var NAVER_ITEMS = { yoo: '4466706', kim: '7381072', care: '7033917' };
+  // skin = 기존 7033917(1/4 에서 '피부관리'로 이름 변경 예정) · iv(항노화주사) 상품 ID 는 1/4 확정 후 채운다(빈 값 = 큐 검증에서 거부)
+  var NAVER_ITEMS = { yoo: '4466706', kim: '7381072', skin: '7033917', iv: '', care: '7033917' };
 
   function pad2(n) { return String(n).padStart(2, '0'); }
   function toMin(hhmm) {
@@ -80,12 +81,12 @@
    * 그날 트랙에서 네이버에 '열어 둘' 시작 슬롯.
    *   운영시간(BookingLib.resolveDayHours) 슬롯 중 → 예약 점유(blockingStatuses) 또는 slotLocks 수가 정원 이상이면 닫음.
    *   지난 슬롯 판정은 하지 않는다(네이버가 지난 시간은 알아서 막음 · 이미 지난 구간을 고치지 않게).
-   * o = { config, trackId, date, sched, rawSched, appointments, slotLocks }
+   * o = { config, trackId, date, sched, rawSched, appointments, slotLocks, staff? }  (staff = { employees, leaveRequests } — 승인 연차·반차 반영)
    */
   function openSlotsForDay(o) {
     o = o || {};
     var c = B.normalizeConfig(o.config);
-    var r = B.slotsForDay({ config: c, trackId: o.trackId, date: o.date, sched: o.sched, rawSched: o.rawSched, appointments: o.appointments || [] });
+    var r = B.slotsForDay({ config: c, trackId: o.trackId, date: o.date, sched: o.sched, rawSched: o.rawSched, appointments: o.appointments || [], staff: o.staff });
     var track = null;
     c.tracks.forEach(function (t) { if (t.id === o.trackId) track = t; });
     var cap = track ? track.capacity : 1;

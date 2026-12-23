@@ -44,11 +44,16 @@
   var DEFAULT_CONFIG = deepFreeze({
     slotMin: 30,
     tracks: [
-      { id: 'yoo',  name: '유경훈',    kind: 'doctor', naverItemId: '4466706', capacity: 1, sort: 1 },
-      { id: 'kim',  name: '김민정',    kind: 'doctor', naverItemId: '7381072', capacity: 1, sort: 2 },
-      { id: 'care', name: '관리·수액', kind: 'care',   naverItemId: '7033917', capacity: 1, sort: 3 }
+      // 4트랙(2026-12-23 · 원장님 2/4): 담당 = staffRole(employees.role) [+ staffName(원장 트랙은 그 원장 한 명)]
+      { id: 'yoo',  name: '유경훈',    kind: 'doctor', staffRole: 'doctor', staffName: '유경훈', naverItemId: '4466706', capacity: 1, sort: 1 },
+      { id: 'kim',  name: '김민정',    kind: 'doctor', staffRole: 'doctor', staffName: '김민정', naverItemId: '7381072', capacity: 1, sort: 2 },
+      { id: 'skin', name: '피부관리',  kind: 'care',   staffRole: 'esthetician', naverItemId: '7033917', capacity: 1, sort: 3 },
+      { id: 'iv',   name: '항노화',    kind: 'care',   staffRole: 'nurse',       naverItemId: '',        capacity: 1, sort: 4 },
+      // 예전 3트랙의 '관리·수액' — 기존 예약 표시용(새 예약 금지). 그날 care 예약이 있을 때만 예약판에 열로 보인다.
+      { id: 'care', name: '관리·수액(이전)', kind: 'care', legacy: true, naverItemId: '', capacity: 1, sort: 9 }
     ],
-    hours: { yoo: cloneHours(STD_HOURS), kim: cloneHours(STD_HOURS), care: cloneHours(STD_HOURS) },
+    hours: { yoo: cloneHours(STD_HOURS), kim: cloneHours(STD_HOURS), skin: cloneHours(STD_HOURS), iv: cloneHours(STD_HOURS), care: cloneHours(STD_HOURS) },
+    halfDaySplit: '13:00',   // 반차 경계 — 시작 시각 < 13:00 = 오전 슬롯, 그 이후 = 오후 슬롯
     specialTemplates: {
       weekday:  [['09:00', '11:30'], ['14:00', '17:00']],
       saturday: [['09:00', '11:30'], ['14:00', '17:30']]
@@ -62,7 +67,8 @@
   var CHANNEL_LABELS = { naver: '네이버', phone070: '070 AI', talktalk: '톡톡', kakao: '카톡', line: 'LINE', desk: '데스크', walkin: '방문' };
   var CHANNEL_BADGES = { naver: 'N', phone070: 'P', talktalk: 'T', kakao: 'K', line: 'L', desk: 'D', walkin: 'W' };
   var CHANNELS = Object.keys(CHANNEL_LABELS);
-  var TRACK_IDS = ['yoo', 'kim', 'care'];
+  var TRACK_IDS = ['yoo', 'kim', 'skin', 'iv'];
+  var LEGACY_TRACK_IDS = ['care'];
   var WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
   var STATUS_ACTIONS = {
@@ -235,6 +241,8 @@
       saturday: validRanges(st.saturday) || base.specialTemplates.saturday
     };
 
+    out.halfDaySplit = isFinite(minutesOf(cfg.halfDaySplit)) ? hhmmOf(minutesOf(cfg.halfDaySplit)) : base.halfDaySplit;
+
     var dp = isPlainObj(cfg.deposit) ? cfg.deposit : {};
     var req = Array.isArray(dp.requiredTreatments) ? dp.requiredTreatments.map(String).filter(Boolean) : null;
     out.deposit = {
@@ -272,7 +280,7 @@
    *      (토요일 → saturday, 그 외 → weekday)
    *   ⑤ 요일 기본 config.hours[trackId][dow] · 없으면 닫힘
    */
-  function resolveDayHours(o) {
+  function baseDayHours(o) {
     o = o || {};
     var c = cfgOf(o.config);
     var sched = o.sched || null, raw = o.rawSched || null;
@@ -294,6 +302,104 @@
     }
     if (hasDef) return { open: true, hours: def.map(function (r) { return [r[0], r[1]]; }), label: label, offReason: '' };
     return closed('weekly');
+  }
+
+  // ── 담당 직군 근무 판정 (2026-12-23 · 2/4) ───────────────────
+  /** 신청 r 의 날짜 d 상태: dateStatuses[d].status 우선, 없으면 신청 status (annual-leave-core 와 같음) */
+  function leaveStatusOn(r, d) {
+    var ds = (r && r.dateStatuses) || {};
+    if (ds[d] && ds[d].status) return ds[d].status;
+    return (r && r.status) || 'pending';
+  }
+  /** 신청 종류 → 쉬는 구간 { am, pm }. 반차(오전)=am · 반차(오후)=pm · 연차·오프·그 밖 = 종일.
+   *  오전/오후 구분이 없는 '반차'(예전 데이터)는 안전하게 종일로 본다. */
+  function leavePart(type) {
+    var t = String(type || '');
+    if (/반차/.test(t) && /오전|AM/i.test(t)) return { am: true, pm: false };
+    if (/반차/.test(t) && /오후|PM/i.test(t)) return { am: false, pm: true };
+    return { am: true, pm: true };
+  }
+  function isActiveEmployee(e, date) {
+    if (!e || e.isTestAccount) return false;
+    if (e.status && e.status !== 'active') return false;              // 퇴사·비활성
+    if (e.resignDate && String(date) > String(e.resignDate)) return false;  // 퇴사일 다음날부터 제외(퇴사일 당일은 근무)
+    var join = e.joinDate || e.hireDate || e.startDate || '';
+    if (join && /^\d{4}-\d{2}-\d{2}/.test(String(join)) && String(date) < String(join).slice(0, 10)) return false;
+    return true;
+  }
+  /** 트랙 담당자(재직) — staffRole 일치 + (staffName 있으면 이름 포함 일치) */
+  function trackMembers(track, employees, date) {
+    if (!track || !track.staffRole) return null;
+    var nm = track.staffName ? normText(track.staffName) : '';
+    return (employees || []).filter(function (e) {
+      if (!isActiveEmployee(e, date)) return false;
+      if (String(e.role || '') !== track.staffRole) return false;
+      return !nm || normText(e.name).indexOf(nm) >= 0;
+    });
+  }
+  /**
+   * 그날 트랙 담당자 근무 현황
+   *   o = { config, trackId, date, staff: { employees, leaveRequests } }
+   *   → { applies, members[{id,name}], am, pm(근무 인원), offNames, pendingNames }
+   *   승인(approved)된 날만 쉬는 것으로 본다. pending 은 pendingNames(경고)만, rejected·cancelled 는 무시.
+   */
+  function staffingForDay(o) {
+    o = o || {};
+    var t = trackOf(o.trackId, o.config);
+    var st = o.staff;
+    if (!t || !t.staffRole || !st || !Array.isArray(st.employees)) return { applies: false, members: [], am: 0, pm: 0, offNames: [], pendingNames: [] };
+    var members = trackMembers(t, st.employees, o.date);
+    var ids = {}; members.forEach(function (e) { ids[e.id] = { am: false, pm: false, pending: false, e: e }; });
+    (st.leaveRequests || []).forEach(function (r) {
+      if (!r || !ids[r.employeeId] || !Array.isArray(r.dates) || r.dates.map(String).indexOf(String(o.date)) < 0) return;
+      var s = leaveStatusOn(r, String(o.date));
+      var m = ids[r.employeeId];
+      if (s === 'approved') { var p = leavePart(r.type); m.am = m.am || p.am; m.pm = m.pm || p.pm; }
+      else if (s === 'pending') m.pending = true;
+    });
+    var out = { applies: true, members: members.map(function (e) { return { id: e.id, name: e.name || e.id }; }), am: 0, pm: 0, offNames: [], pendingNames: [] };
+    Object.keys(ids).forEach(function (id) {
+      var m = ids[id];
+      if (!m.am) out.am++;
+      if (!m.pm) out.pm++;
+      if (m.am || m.pm) out.offNames.push((m.e.name || id) + (m.am && m.pm ? '' : (m.am ? '(오전 반차)' : '(오후 반차)')));
+      if (m.pending) out.pendingNames.push(m.e.name || id);
+    });
+    return out;
+  }
+  /** 구간 [[s,e]](e = 마지막 시작 슬롯) 을 반차 경계로 자른다 — part 'am' 은 split 전, 'pm' 은 split 부터 */
+  function clipRanges(ranges, part, split, slotMin) {
+    var sp = minutesOf(split), out = [];
+    (ranges || []).forEach(function (r) {
+      var a = minutesOf(r[0]), b = minutesOf(r[1]);
+      if (part === 'am') b = Math.min(b, sp - slotMin);
+      else a = Math.max(a, sp);
+      if (isFinite(a) && isFinite(b) && a <= b) out.push([hhmmOf(a), hhmmOf(b)]);
+    });
+    return out;
+  }
+  /**
+   * 그날 트랙의 운영 구간 (+ 담당 직군 근무 판정)
+   *   baseDayHours(①~⑤) 가 열림이고 o.staff 가 있으면:
+   *     담당자 0명(미등록 포함) → 닫힘 'noStaff' / 오전·오후 근무 0명 → 그 구간만 뺀다(모두 빠지면 'noStaff').
+   *   o.staff 가 없으면(직원 목록을 못 읽음) 예전과 같다 — staffing.applies false.
+   *   예전 트랙(legacy)은 o.forBooking 일 때 닫힘 'legacyTrack'.
+   */
+  function resolveDayHours(o) {
+    o = o || {};
+    var c = cfgOf(o.config);
+    var r = baseDayHours(Object.assign({}, o, { config: c }));
+    var t = trackOf(o.trackId, c);
+    if (r.open && t && t.legacy && o.forBooking) return { open: false, hours: [], label: r.label, offReason: 'legacyTrack' };
+    var sf = staffingForDay({ config: c, trackId: o.trackId, date: o.date, staff: o.staff });
+    r.staffing = sf;
+    if (!r.open || !sf.applies) return r;
+    var hours = r.hours;
+    if (!sf.am) hours = clipRanges(hours, 'pm', c.halfDaySplit, c.slotMin);
+    if (!sf.pm) hours = clipRanges(hours, 'am', c.halfDaySplit, c.slotMin);
+    if (!sf.am && !sf.pm) hours = [];
+    if (!hours.length) return { open: false, hours: [], label: r.label, offReason: 'noStaff', staffing: sf };
+    return { open: true, hours: hours, label: r.label, offReason: '', staffing: sf, halfDay: !sf.am ? 'am_off' : (!sf.pm ? 'pm_off' : '') };
   }
 
   function isBlockingStatus(status, config) { return cfgOf(config).blockingStatuses.indexOf(status) >= 0; }
@@ -326,14 +432,14 @@
       }
       return { start: s, end: timeRangeOf(s, c.slotMin), past: past, full: blocking >= cap, blockingCount: blocking, appointments: here };
     });
-    return { open: day.open, hours: day.hours, label: day.label, offReason: day.offReason, slots: slots };
+    return { open: day.open, hours: day.hours, label: day.label, offReason: day.offReason, staffing: day.staffing, halfDay: day.halfDay || '', slots: slots };
   }
 
   /** 신규 등록 가능 여부 → { ok, reason: ''|'closed'|'noSlot'|'past'|'full' } */
   function isSlotAvailable(o) {
     o = o || {};
-    var r = slotsForDay(o);
-    if (!r.open) return { ok: false, reason: 'closed' };
+    var r = slotsForDay(Object.assign({}, o, { forBooking: true }));
+    if (!r.open) return { ok: false, reason: 'closed', offReason: r.offReason };
     var s = null;
     for (var i = 0; i < r.slots.length; i++) if (r.slots[i].start === o.start) { s = r.slots[i]; break; }
     if (!s) return { ok: false, reason: 'noSlot' };
@@ -394,7 +500,8 @@
     if (/검사/.test(t)) return '검사';
     if (/수액|항노화|백옥|신데렐라|마늘주사|비타민주사|태반/.test(t)) return '수액';
     if (/주사|보톡스|보톨|필러|스킨부스터|리쥬란|쥬베룩|엑소좀|윤곽주사/.test(t)) return '주사';
-    if (!t && trackId === 'care') return '수액';
+    if (!t && (trackId === 'care' || trackId === 'iv')) return '수액';
+    if (!t && trackId === 'skin') return '관리';
     return '시술';
   }
 
@@ -458,12 +565,13 @@
   return {
     DEFAULT_CONFIG: DEFAULT_CONFIG,
     STATUS_LABELS: STATUS_LABELS, STATUS_ORDER: STATUS_ORDER,
-    CHANNEL_LABELS: CHANNEL_LABELS, CHANNEL_BADGES: CHANNEL_BADGES, CHANNELS: CHANNELS, TRACK_IDS: TRACK_IDS,
+    CHANNEL_LABELS: CHANNEL_LABELS, CHANNEL_BADGES: CHANNEL_BADGES, CHANNELS: CHANNELS, TRACK_IDS: TRACK_IDS, LEGACY_TRACK_IDS: LEGACY_TRACK_IDS,
     normalizeConfig: normalizeConfig, encodeConfigForFirestore: encodeConfigForFirestore, encodeRanges: encodeRanges,
     tracksSorted: tracksSorted, doctorNameForTrack: doctorNameForTrack,
     ymd: ymd, parseYmd: parseYmd, addDays: addDays, dowOf: dowOf, minutesOf: minutesOf, hhmmOf: hhmmOf,
     fmtDateKo: fmtDateKo, expandRange: expandRange, timeRangeOf: timeRangeOf,
-    resolveDayHours: resolveDayHours, slotsForDay: slotsForDay, isSlotAvailable: isSlotAvailable,
+    resolveDayHours: resolveDayHours, staffingForDay: staffingForDay, leavePart: leavePart, leaveStatusOn: leaveStatusOn,
+    isActiveEmployee: isActiveEmployee, clipRanges: clipRanges, isLegacyTrack: function (id, cfg) { var t = trackOf(id, cfg); return !!(t && t.legacy); }, slotsForDay: slotsForDay, isSlotAvailable: isSlotAvailable,
     slotLockId: slotLockId, slotLockIds: slotLockIds,
     isBlockingStatus: isBlockingStatus, statusActions: statusActions, revertTarget: revertTarget, historyEntry: historyEntry,
     requiresDeposit: requiresDeposit, depositInfo: depositInfo,

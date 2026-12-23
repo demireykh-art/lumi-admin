@@ -206,7 +206,7 @@ test('inferCategory · doctorNameForTrack · tracksSorted', () => {
   assert.equal(B.doctorNameForTrack('yoo'), '유경훈');
   assert.equal(B.doctorNameForTrack('kim'), '김민정');
   assert.equal(B.doctorNameForTrack('care'), '');
-  assert.deepEqual(B.tracksSorted().map(t => t.id), ['yoo', 'kim', 'care']);
+  assert.deepEqual(B.tracksSorted().map(t => t.id), ['yoo', 'kim', 'skin', 'iv', 'care']);
 });
 
 test('normalizeConfig: 부분 설정 병합 · 입력 불변 · 기본값 불변', () => {
@@ -215,8 +215,8 @@ test('normalizeConfig: 부분 설정 병합 · 입력 불변 · 기본값 불변
   const c = B.normalizeConfig(input);
   assert.equal(JSON.stringify(input), snap);
   assert.equal(c.slotMin, 30);
-  assert.deepEqual(c.tracks.map(t => t.id), ['care', 'yoo', 'kim']);
-  assert.equal(c.tracks[0].capacity, 2); assert.equal(c.tracks[0].name, '관리·수액');
+  assert.deepEqual(c.tracks.map(t => t.id), ['care', 'yoo', 'kim', 'skin', 'iv']);
+  assert.equal(c.tracks[0].capacity, 2); assert.equal(c.tracks[0].name, '관리·수액(이전)'); assert.equal(c.tracks[0].legacy, true);
   assert.deepEqual(c.hours.yoo[3], [['09:00', '10:00']]);
   assert.deepEqual(c.hours.yoo[6], []);                // 빈 배열 → 그 요일 닫힘
   assert.equal(B.slotsForDay({ config: c, date: '2026-12-26', trackId: 'yoo' }).open, false);
@@ -227,7 +227,7 @@ test('normalizeConfig: 부분 설정 병합 · 입력 불변 · 기본값 불변
   assert.equal(c.deposit.requiredTreatments.length, 4);
   // 정규화 결과 수정이 DEFAULT_CONFIG 에 새지 않음
   c.tracks[0].name = 'x';
-  assert.equal(B.DEFAULT_CONFIG.tracks[2].name, '관리·수액');
+  assert.equal(B.DEFAULT_CONFIG.tracks[4].name, '관리·수액(이전)');
   assert.ok(Object.isFrozen(B.DEFAULT_CONFIG));
   // 멱등
   assert.deepEqual(B.normalizeConfig(c), c);

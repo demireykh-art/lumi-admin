@@ -677,3 +677,15 @@
 - 홈 **🔕 채팅 안내문구**(`topHomeChatNoticeBtn`) = 공용계정 중 crmAccess·관리자(`_canEditChatNotice`) → `tab-chatSettings`(연동·테스트 박스 숨김). 개인계정은 예전처럼 채팅 목록 ⚙.
   `settings/chatConfig` 는 옛 통합앱 채팅용(lumi-crm 자동응답은 afterHours.ts 별도) — 오프타임 4필드 + updatedAt·updatedBy 만 merge.
 - firestore.rules `settings/{docId}`: 권한 목록 5종(bizAdmins·adminHigh·snsAccess·dailySales·crmAccess) 쓰기는 `isAdmin()`(bizAdmins)만. 테스트 `test/rules/settings-perms.rules.test.mjs`.
+
+## 📅 예약판 4트랙 · 승인 연차·반차 근무일 연동 (2026-12-23 · 전수조사 2/4)
+
+- 트랙 = yoo(유경훈) · kim(김민정) · **skin(피부관리 = employees.role 'esthetician')** · **iv(항노화 = role 'nurse')**. 트랙 설정에 `staffRole`(+원장 트랙 `staffName`).
+  예전 `care`(관리·수액)는 `legacy:true` — 그날 care 예약이 있을 때만 열로 보이고 새 예약은 막는다(`isSlotAvailable` · 폼 `forBooking` → offReason `legacyTrack`). 기존 care 예약 문서는 그대로(마이그레이션 없음).
+- `BookingLib.resolveDayHours({..., staff:{employees, leaveRequests}})` — 진료일정 판정(①~⑤) 뒤 담당자 근무 판정(`staffingForDay`):
+  재직자만(status 없음/active · resignDate 다음날부터 제외 · joinDate 전 제외 · isTestAccount 제외). **승인(approved)만** 쉬는 날(dateStatuses 우선) · pending 은 배너 경고만 · rejected 무시.
+  `반차(오전)` → 13:00(`halfDaySplit`) 전 슬롯만 닫힘 · `반차(오후)` → 13:00 부터 닫힘 · 구분 없는 '반차'·연차·오프 = 종일. 오전·오후 근무 0명 구간을 빼고, 다 빠지면 offReason `noStaff`(담당 미등록 포함).
+  `staff` 가 없으면(직원 목록 읽기 실패) 예전과 같다 + 예약판 노란 안내.
+- 예약판은 `employees` 1회 get + `leaveRequests where dates array-contains 날짜` 캐시(규칙 변경 없음 — 둘 다 signedIn 읽기).
+- 네이버 동기화 `NAVER_ITEMS`: skin = 7033917(1/4 에서 '피부관리' 상품으로 정리 예정), iv = ''(1/4 확정 후 채움 — 빈 값은 큐 검증 거부). `openSlotsForDay` 는 `o.staff` 를 받는다. naverSync 는 그대로 enqueue:false · dry_run.
+- 테스트: `node --test test/booking` (`staffing.test.mjs`).
