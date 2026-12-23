@@ -548,6 +548,22 @@
 - Phase 1 에서 뺀 것: 바우처 차감·세트(consultSets, Phase 2)·현황판(Phase 3)·KCD 사전(진단은 자유 태그, `kcd:''` 자리만)·CRM 예약금 자동매칭. 예전 `tab-consult`/`settings/consultTree` 는 폐기 예정이지만 그대로 둔다.
 - 테스트: `node --test test/consult` · `test/ui`(마커·더 보기 행) · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/consult.rules.test.mjs"`(9케이스).
 
+## 🔗 상담 차트 Phase 3 (2/3) — 바로 열기 · CRM 초안 prefill · consultClients.phone (2026-12-23)
+
+- 원장님 요청 12/23 #26101(CRM '이름없음' 자동매칭 → 우리 차트로 바로). lumi-crm 1/3(lumi-crm-00037-l25) 다음, lumi-crm 3/3 이 이 계약을 쓴다.
+- URL(로그인 후 `_openFromQueryOnce` 1회, 파싱 = `ConsultChartLib.parseOpenQuery` → 그 뒤 `history.replaceState` 로 쿼리 제거):
+  · `?open=crm` — 예전 그대로.
+  · `?open=consult&patient=<consultClients 문서 id>` — 문서를 읽어 chartNo·name 으로 `openPatient`. 없으면 `#ccNotice` 안내 + 검색 화면.
+  · `?open=consult&draft=<threadId>` — `consultLinkDrafts/{threadId}` 를 **읽기만** 해서 신규 환자 폼(이름·연락처·문의 채널·문의 요약)을 채운다. 쓰기는 사용자가 '새 방문 작성'을 누를 때
+    (연락처 → consultClients.phone, 기존 번호가 있으면 덮지 않음 `onlyIfEmpty`) · 요약 → 상담 노트 초안 `[문의 · 채널] 요약`(미저장, dirty). 없거나 createdAt 7일 이상(`DRAFT_MAX_AGE_DAYS`)이면 안내 + 검색, 문서는 지우지 않는다.
+  · patient 와 draft 가 같이 오면 patient 우선. id 에 '/'·200자 초과는 무시(`safeDocId`). URL 에 이름·전화 평문을 넣지 않는다.
+  · 노출 = 상담 차트 홈 행과 같은 조건 `(role!=='shared' || isBizAdmin || isAdminHigh) && _consultAllowed()` — 아니면 조용히 무시.
+- `consultLinkDrafts/{threadId}` = `{name, phone, channel, summary, createdAt, createdBy}` (lumi-crm 서버 Admin SDK 가 씀). 규칙 `signedIn()`.
+- `consultClients.phone`(선택): **숫자만**(`normalizePhone` — 하이픈·공백 제거, +82 → 0) · 표시 `formatPhone`(010-1234-5678) · 빈 값 저장 = null.
+  좌측 컨텍스트 **📞 연락처** 칸(저장 버튼/Enter) · 신규 환자 폼 연락처 칸. 검색창에 전화번호(`isPhoneQuery` — 01x 10~11자리 또는 하이픈 포함)를 치면
+  '📞 전화번호로 환자 찾기' → `consultClients where phone == 숫자`(1건이면 바로 열림). lumi-crm 도 같은 정규화 값으로 `==` 매칭하면 된다. visits 에는 전화번호를 넣지 않는다.
+- 테스트: `node --test test/consult`(`consult-link.test.mjs` 순수·마커 11 · `consult-link-ui.test.mjs` 화면 하네스 5) · 규칙 `test/rules/consult.rules.test.mjs` 14~16.
+
 ## 🗂 상담 차트 Phase 2 (1/2) — 데스크 현황판 3단 보드 (2026-12-22)
 
 - 위치: 홈 `업무` → **🗂 데스크 현황판**(`topHomeConsultBoardBtn`, 📅 예약판 행 바로 위) → `#tab-consultBoard`(`showTop('consultBoard')`, 마운트 `#consultBoardBody`) · 더 보기 업무 `s.consultBoard`. 하단 탭은 늘리지 않음(`VIEW_GROUP.consultBoard='home'`).

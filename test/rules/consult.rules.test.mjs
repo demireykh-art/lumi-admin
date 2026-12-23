@@ -1,5 +1,6 @@
 /**
  * Firestore 보안 규칙 에뮬레이터 테스트 — 🩺 상담 차트 consultClients (2026-12-21 · Phase 1) + consultSets (2026-12-22 · Phase 2)
+ *   + consultLinkDrafts · consultClients.phone (2026-12-23 · Phase 3 2/3)
  *
  * 확인하는 것
  *   · 로그인 직원은 환자 단위 주의·공유 메모(consultClients)를 만들고·읽고·고치고·지울 수 있다
@@ -12,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { setLogLevel, doc, setDoc, getDoc, updateDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
+import { setLogLevel, doc, setDoc, getDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from 'firebase/firestore';
 
 setLogLevel('error');
 
@@ -100,6 +101,27 @@ await T('12) 비로그인 consultSets get · list · create · update → 거부
 await T('13) 비로그인 consultSets delete → 거부 · 직원 delete → 허용', async () => {
     await assertFails(deleteDoc(doc(anon, 'consultSets', 'sig_lm110')));
     await assertSucceeds(deleteDoc(doc(staff, 'consultSets', 'sig_lm110')));
+});
+
+console.log('[consultLinkDrafts — CRM 신규 차트 초안 (Phase 3 2/3)]');
+const draft1 = () => ({ name: '박셋', phone: '01022223333', channel: '네이버 톡톡', summary: '토닝 문의',
+    createdAt: '2026-12-23T00:00:00Z', createdBy: 'lumi-crm' });
+await T('14) 직원 consultLinkDrafts get(있는·없는 문서) → 허용', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'consultLinkDrafts', 'th1'), draft1()); });
+    await assertSucceeds(getDoc(doc(staff, 'consultLinkDrafts', 'th1')));
+    await assertSucceeds(getDoc(doc(staff, 'consultLinkDrafts', 'none')));
+});
+await T('15) 비로그인 consultLinkDrafts get · list · create · update · delete → 거부', async () => {
+    await assertFails(getDoc(doc(anon, 'consultLinkDrafts', 'th1')));
+    await assertFails(getDocs(collection(anon, 'consultLinkDrafts')));
+    await assertFails(setDoc(doc(anon, 'consultLinkDrafts', 'x'), draft1()));
+    await assertFails(updateDoc(doc(anon, 'consultLinkDrafts', 'th1'), { name: 'x' }));
+    await assertFails(deleteDoc(doc(anon, 'consultLinkDrafts', 'th1')));
+});
+await T('16) 직원 consultClients phone 필드 저장·전화번호 조회(where phone ==) → 허용', async () => {
+    await assertSucceeds(setDoc(doc(staff, 'consultClients', '777'), { chartNo: '777', name: '박셋', phone: '01022223333', cautions: [], memos: [] }, { merge: true }));
+    await assertSucceeds(getDocs(query(collection(staff, 'consultClients'), where('phone', '==', '01022223333'))));
+    await assertFails(getDocs(query(collection(anon, 'consultClients'), where('phone', '==', '01022223333'))));
 });
 
 const pass = results.filter(r => r.pass).length;

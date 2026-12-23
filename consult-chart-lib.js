@@ -291,12 +291,127 @@
   }
   function baseClient(doc, chartNo, name) {
     doc = doc || {};
-    return {
+    var out = {
       chartNo: doc.chartNo || String(chartNo || '').trim(),
       name: doc.name || String(name || '').trim(),
       cautions: Array.isArray(doc.cautions) ? doc.cautions.slice() : [],
       memos: Array.isArray(doc.memos) ? doc.memos.slice() : []
     };
+    // Phase 3 (2/3) — 선택 필드: 있을 때만 (기존 문서·기존 테스트 모양 그대로)
+    var ph = doc.phone ? normalizePhone(doc.phone) : '';
+    if (ph) out.phone = ph;
+    return out;
+  }
+
+  // ── 전화번호 (consultClients.phone · Phase 3 2/3, 2026-12-23) ──
+  /** 숫자만 남긴다(하이픈·공백·괄호 제거). +82 / 82 국가번호는 0 으로. 숫자가 없으면 '' */
+  function normalizePhone(v) {
+    var d = String(v == null ? '' : v).replace(/\D/g, '');
+    if (/^82(1|2|[3-6]\d|70)/.test(d) && d.length >= 10 && d.length <= 12) d = '0' + d.slice(2);
+    return d.slice(0, 15);
+  }
+  /** 저장된 숫자 → 화면 표시(010-1234-5678 · 02-123-4567 · 070-…). 모르는 형태는 숫자 그대로 */
+  function formatPhone(v) {
+    var d = normalizePhone(v);
+    if (!d) return '';
+    if (/^02/.test(d)) {
+      if (d.length === 9) return d.slice(0, 2) + '-' + d.slice(2, 5) + '-' + d.slice(5);
+      if (d.length === 10) return d.slice(0, 2) + '-' + d.slice(2, 6) + '-' + d.slice(6);
+      return d;
+    }
+    if (/^0/.test(d)) {
+      if (d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+      if (d.length === 11) return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+    }
+    return d;
+  }
+  /** 저장해도 되는 번호인지 (빈 값 = 지우기 허용) — 0 으로 시작 9~11자리 */
+  function isValidPhone(v) {
+    var d = normalizePhone(v);
+    return d === '' || /^0\d{8,10}$/.test(d);
+  }
+  /** 검색어가 전화번호 같은지 — 01x 로 시작 10~11자리, 또는 하이픈이 들어간 0 시작 9자리 이상 */
+  function isPhoneQuery(q) {
+    var raw = String(q || '').trim();
+    var d = normalizePhone(raw);
+    if (/^01\d{8,9}$/.test(d)) return true;
+    return /[-\s]/.test(raw) && /^[\d\s\-()+]+$/.test(raw) && /^0\d{8,10}$/.test(d);
+  }
+  /** consultClients 에 전화번호 저장(빈 값이면 지움 = null) → 새 문서 */
+  /** ctx.onlyIfEmpty: 이미 번호가 있으면 그대로 둔다(자동 입력용 — 사람이 넣은 번호를 덮지 않게) */
+  function setClientPhone(doc, phone, ctx) {
+    ctx = ctx || {};
+    var out = baseClient(doc, ctx.chartNo, ctx.name);
+    var d = normalizePhone(phone);
+    if (ctx.onlyIfEmpty && out.phone) return out;
+    out.phone = d || null;
+    out.updatedAt = ctx.now || ''; out.updatedBy = ctx.by || '';
+    return out;
+  }
+
+  // ── URL 바로 열기 (?open=consult&patient= | &draft=) · Phase 3 2/3 ──
+  /** 문서 id 로 쓸 수 있는 값만 (빈 값·'/'·200자 초과·'.'/'..' 거부) */
+  function safeDocId(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s || s.length > 200 || s.indexOf('/') >= 0 || s === '.' || s === '..' || /^__.*__$/.test(s)) return '';
+    return s;
+  }
+  /**
+   * location.search → { open:'crm' } | { open:'consult', patient, draft } | null
+   *   patient = consultClients 문서 id (chartNo 또는 'name:이름'), draft = consultLinkDrafts 문서 id(threadId).
+   *   둘 다 오면 patient 우선. 값이 이상하면 '' (그냥 상담 차트 검색 화면).
+   */
+  function parseOpenQuery(search) {
+    var p;
+    try { p = new URLSearchParams(String(search || '')); } catch (_) { return null; }
+    var open = String(p.get('open') || '').trim();
+    if (open === 'crm') return { open: 'crm' };
+    if (open !== 'consult') return null;
+    var patient = safeDocId(p.get('patient'));
+    var draft = patient ? '' : safeDocId(p.get('draft'));
+    return { open: 'consult', patient: patient, draft: draft };
+  }
+  /** Firestore Timestamp | Date | ISO 문자열 | 숫자(ms) → ms (모르면 null) */
+  function toMillis(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    if (v instanceof Date) return isNaN(v.getTime()) ? null : v.getTime();
+    if (typeof v.toMillis === 'function') { try { return v.toMillis(); } catch (_) { return null; } }
+    if (typeof v.seconds === 'number') return v.seconds * 1000 + Math.floor((v.nanoseconds || 0) / 1e6);
+    if (typeof v._seconds === 'number') return v._seconds * 1000;
+    var t = Date.parse(String(v));
+    return isNaN(t) ? null : t;
+  }
+  var DRAFT_MAX_AGE_DAYS = 7;
+  /**
+   * consultLinkDrafts/{threadId} 문서 → 신규 환자 폼 값
+   *   → { ok:true, name, phone(숫자), phoneDisplay, channel, summary, noteLine }
+   *   | { ok:false, reason:'missing'|'stale'|'empty' }
+   *   createdAt 이 없으면 나이를 모르므로 통과, maxAgeDays(기본 7일) 이상이면 stale.
+   */
+  function draftToForm(doc, now, maxAgeDays) {
+    if (!doc) return { ok: false, reason: 'missing' };
+    var nowMs = toMillis(now == null ? Date.now() : now);
+    var maxDays = maxAgeDays == null ? DRAFT_MAX_AGE_DAYS : Number(maxAgeDays);
+    var created = toMillis(doc.createdAt);
+    if (created != null && nowMs != null && nowMs - created >= maxDays * 86400000) return { ok: false, reason: 'stale' };
+    var name = String(doc.name || '').trim().slice(0, 40);
+    if (name === '이름없음' || name === '이름 없음') name = '';
+    var phone = normalizePhone(doc.phone);
+    if (!isValidPhone(phone)) phone = '';
+    var channel = String(doc.channel || '').trim().slice(0, 30);
+    var summary = String(doc.summary || '').trim().slice(0, 1000);
+    if (!name && !phone) return { ok: false, reason: 'empty' };
+    return {
+      ok: true, name: name, phone: phone, phoneDisplay: formatPhone(phone), channel: channel, summary: summary,
+      noteLine: draftNoteLine(channel, summary)
+    };
+  }
+  /** 상담 노트 초안 한 줄: [문의] 채널 · 요약 (둘 다 없으면 '') */
+  function draftNoteLine(channel, summary) {
+    channel = String(channel || '').trim(); summary = String(summary || '').trim();
+    if (!channel && !summary) return '';
+    return '[문의' + (channel ? ' · ' + channel : '') + '] ' + summary;
   }
   function activeCautions(doc) {
     return ((doc && doc.cautions) || []).filter(function (c) { return c && c.active !== false && String(c.text || '').trim(); });
@@ -476,6 +591,9 @@
     buildVegasCopy: buildVegasCopy,
     clientDocId: clientDocId, activeCautions: activeCautions, addCaution: addCaution, deactivateCaution: deactivateCaution,
     addMemo: addMemo, toggleMemoPin: toggleMemoPin, removeMemo: removeMemo, sortMemos: sortMemos,
-    buildVisitPayload: buildVisitPayload, newDraft: newDraft, addDiagTag: addDiagTag
+    buildVisitPayload: buildVisitPayload, newDraft: newDraft, addDiagTag: addDiagTag,
+    normalizePhone: normalizePhone, formatPhone: formatPhone, isValidPhone: isValidPhone, isPhoneQuery: isPhoneQuery, setClientPhone: setClientPhone,
+    safeDocId: safeDocId, parseOpenQuery: parseOpenQuery, toMillis: toMillis, draftToForm: draftToForm, draftNoteLine: draftNoteLine,
+    DRAFT_MAX_AGE_DAYS: DRAFT_MAX_AGE_DAYS
   };
 });

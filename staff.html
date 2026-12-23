@@ -5671,7 +5671,7 @@
                 _loadFcmConfig().then(()=>_fcmSilentRefresh(_crmVisible)).catch(()=>{});
             }
             if(_crmVisible) refreshCrmBadge();
-            _openFromQueryOnce();   // 알림 클릭(?open=crm) → CRM 탭
+            _openFromQueryOnce();   // 알림 클릭(?open=crm) → CRM 탭 · ?open=consult → 🩺 상담 차트
             startAutoLogoutTimer();
         }
         
@@ -18217,17 +18217,29 @@
         window.addEventListener('focus', ()=>{ if(currentUser) refreshCrmBadge(); });
         document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible' && currentUser) refreshCrmBadge(); });
         // 알림 클릭으로 열린 ?open=crm — 로그인 후 한 번만 CRM 탭, 쿼리는 지운다 (권한 없으면 조용히 무시)
+        // 🩺 ?open=consult&patient=<consultClients id> | &draft=<consultLinkDrafts threadId> (Phase 3 2/3, lumi-crm 🩺 차트 열기)
+        //    상담 차트 홈 행과 같은 노출 조건(_chartVisible && _consultAllowed)일 때만 연다 — 권한 확대 없음
         let _openQueryHandled=false;
         function _openFromQueryOnce(){
             if(_openQueryHandled) return;
             let v='';
             try{ v=new URLSearchParams(location.search).get('open')||''; }catch(_){}
-            if(v!=='crm') return;
+            if(v!=='crm' && v!=='consult') return;
             _openQueryHandled=true;
+            const q=(window.ConsultChartLib && v==='consult') ? ConsultChartLib.parseOpenQuery(location.search) : null;
             try{ history.replaceState(null,'',location.pathname); }catch(_){}
-            if(currentUser && window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm)){
-                try{ showTop('crm'); }catch(_){}
+            if(v==='crm'){
+                if(currentUser && window.CrmTab && CrmTab.lib.canSee(currentUser, isBizAdmin, isAdminHigh, canCrm)){
+                    try{ showTop('crm'); }catch(_){}
+                }
+                return;
             }
+            const chartOk=!!currentUser && ((currentUser.role!=='shared') || isBizAdmin || isAdminHigh) && _consultAllowed();
+            if(!chartOk || !q || !window.ConsultChartTab || !ConsultChartTab.openFromLink) return;
+            try{
+                showTop('consultChart');
+                ConsultChartTab.openFromLink(q).catch(e=>console.warn('[consult] 바로 열기 실패:', e && e.message || e));
+            }catch(e){ console.warn('[consult] 바로 열기 실패:', e && e.message || e); }
         }
 
         // ─────────────────────────────
@@ -26754,10 +26766,10 @@
     <script src="crm-tab.js?v=20261222b"></script>
     <script src="mobile-nav.js?v=20261222d"></script>
     <script src="mobile-ui.js?v=20261222d"></script>
-    <script src="consult-chart-lib.js?v=20261222c"></script>
+    <script src="consult-chart-lib.js?v=20261223a"></script>
     <script src="consult-sets-lib.js?v=20261222c"></script>
     <script src="consult-sets-tab.js?v=20261222d"></script>
-    <script src="consult-chart-tab.js?v=20261222d"></script>
+    <script src="consult-chart-tab.js?v=20261223a"></script>
     <script src="booking-lib.js?v=20261222b"></script>
     <script src="booking-sync-lib.js?v=20261222b"></script>
     <script src="booking-callback-lib.js?v=20261222a"></script>

@@ -157,6 +157,7 @@ service cloud.firestore {
     match /visits/{id}                        { allow read, write: if signedIn(); }
     match /consultClients/{id}                { allow read, write: if signedIn(); }   // 🩺 상담 차트 — 환자 단위 주의·공유 메모
     match /consultSets/{id}                   { allow read, write: if signedIn(); }   // 🩺 상담 차트 Phase 2 — 비급여 세트 마스터(환자 정보 없음). 편집 버튼은 화면이 원장·상담 권한일 때만
+    match /consultLinkDrafts/{threadId}       { allow read, write: if signedIn(); }   // 🩺 Phase 3 (2/3) — lumi-crm 서버(Admin SDK)가 쓰는 신규 차트 초안 {name, phone, channel, summary, createdAt, createdBy}. 통합앱은 읽기만
     match /visits/{visitId}/followups/{fu}    { allow read, write: if signedIn(); }
     match /procedures/{id}                    { allow read, write: if signedIn(); }
     match /vouchers/{id}                       { allow read, write: if signedIn(); }

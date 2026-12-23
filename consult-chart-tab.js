@@ -202,8 +202,14 @@
       +       '<div><label class="cc-lbl" for="ccNewChart">차트번호(베가스)</label><input id="ccNewChart" class="cc-in" inputmode="numeric" autocomplete="off"></div>'
       +       '<div><label class="cc-lbl" for="ccNewName">환자 이름</label><input id="ccNewName" class="cc-in" autocomplete="off"></div>'
       +     '</div>'
-      +     '<div class="cc-row" style="justify-content:flex-end"><span class="cc-muted" style="flex:1">주민번호·연락처는 적지 않아요.</span><button type="button" class="cc-btn pri" data-act="newPatientOpen">새 방문 작성</button></div>'
+      +     '<div class="cc-grid2" style="margin:0 0 8px">'
+      +       '<div><label class="cc-lbl" for="ccNewPhone">연락처(선택)</label><input id="ccNewPhone" class="cc-in" type="tel" inputmode="tel" autocomplete="off" placeholder="010-1234-5678" maxlength="20"></div>'
+      +       '<div><label class="cc-lbl" for="ccNewChannel">문의 채널(선택)</label><input id="ccNewChannel" class="cc-in" autocomplete="off" placeholder="예: 네이버 톡톡" maxlength="30"></div>'
+      +     '</div>'
+      +     '<div style="margin:0 0 8px"><label class="cc-lbl" for="ccNewNote">문의 요약(선택 · 상담 노트 초안에 들어가요 — 저장 전 확인)</label><textarea id="ccNewNote" class="cc-in" rows="2" maxlength="1000"></textarea></div>'
+      +     '<div class="cc-row" style="justify-content:flex-end"><span class="cc-muted" style="flex:1">주민번호는 적지 않아요.</span><button type="button" class="cc-btn pri" data-act="newPatientOpen">새 방문 작성</button></div>'
       +   '</div>'
+      +   '<div id="ccNotice" class="cc-box" style="display:none;margin-top:.6rem"></div>'
       +   '<div id="ccPatientList" class="cc-plist"><div class="empty">로딩 중...</div></div>'
       + '</div>'
       + '<div id="ccChartView" style="display:none">'
@@ -274,6 +280,9 @@
         + '<div style="margin-top:3px">' + p.lastTags.slice(0, 4).map(function (t) { return '<span class="cc-chip">' + esc(t) + '</span>'; }).join('') + '</div></span>'
         + '<span class="cc-muted" style="text-align:right">' + esc(p.lastDate) + '<br>방문 ' + p.count + '회</span></button>';
     }).join('');
+    if (q && Lib.isPhoneQuery(q)) {
+      html += '<button type="button" class="cc-pitem" data-act="phoneSearch" style="justify-content:center;color:var(--text-secondary)">📞 ‘' + esc(Lib.formatPhone(q)) + '’ 전화번호로 환자 찾기</button>';
+    }
     if (q) {
       var isNum = /^\d+$/.test(q);
       html += '<button type="button" class="cc-pitem" data-act="openQuery" style="justify-content:center;color:var(--text-secondary)">🔎 ‘' + esc(q) + '’ ' + (isNum ? '차트번호' : '이름') + '로 전체 기록에서 열기</button>';
@@ -312,6 +321,20 @@
     } else if (!S.dirty && !S.currentId && S.draft) {
       S.draft.visitType = 'first'; S.draft.doctorSection.visitType = 'first';
       renderInput();
+    }
+    // 📞 신규 환자 폼(또는 CRM 초안)에서 받은 연락처 — 저장된 번호가 없을 때만 넣는다(있으면 덮지 않고 안내)
+    var ph = Lib.normalizePhone(opts.phone);
+    if (ph && Lib.isValidPhone(ph)) {
+      var cur = Lib.normalizePhone(S.client && S.client.phone);
+      if (!cur) { if (await savePhone(ph, true)) toast('📞 연락처 저장됨'); }
+      else if (cur !== ph) toast('📞 이미 다른 연락처(' + Lib.formatPhone(cur) + ')가 있어 바꾸지 않았어요');
+    }
+    // 📝 문의 요약 → 상담 노트 초안 (저장은 사용자가)
+    var note = String(opts.note || '').trim();
+    if (note && !S.currentId && S.draft) {
+      var cs = S.draft.consultSection || (S.draft.consultSection = { consultNote: '', confirmedOrders: [], extraMemo: '' });
+      if ((cs.consultNote || '').indexOf(note) < 0) cs.consultNote = cs.consultNote ? note + '\n' + cs.consultNote : note;
+      renderInput(); markDirty();
     }
   }
   function renderTitle() {
@@ -388,6 +411,13 @@
     if (S.clientError) h += '<div class="cc-muted" style="color:var(--red);margin-top:4px">환자 메모 저장소를 못 읽었어요(규칙 배포 전일 수 있음).</div>';
     h += '</div>';
 
+    var phNow = Lib.formatPhone(S.client && S.client.phone);
+    h += '<div class="cc-box"><h4>📞 연락처</h4>'
+      + '<div class="cc-row"><input id="ccPhoneIn" class="cc-in" type="tel" inputmode="tel" style="flex:1;min-width:0" placeholder="010-1234-5678" maxlength="20" value="' + esc(phNow) + '" autocomplete="off">'
+      + '<button type="button" class="cc-btn" data-act="phoneSave">저장</button></div>'
+      + (phNow ? '' : '<div class="cc-muted" style="margin-top:4px">등록된 연락처 없음 · CRM 문의와 자동 연결에 쓰여요</div>')
+      + '</div>';
+
     h += '<div class="cc-box"><h4>📝 오늘 주소증</h4><div id="ccCCPreview" style="font-size:.84rem;white-space:pre-wrap">' + (S.draft && S.draft.chiefComplaint ? esc(S.draft.chiefComplaint) : '<span class="cc-muted">우측 입력에서 적어요</span>') + '</div></div>';
 
     h += '<div class="cc-box"><h4>💬 공유 메모</h4>';
@@ -439,6 +469,107 @@
     } catch (e) { alert('저장 실패: ' + (e && e.message || e)); return false; }
   }
   function ctxBase() { var p = S.patient || {}; return { chartNo: p.chartNo, name: p.patientName, by: by(), now: nowIso(), id: G('_uid')() }; }
+
+  // ── 📞 연락처 (consultClients.phone · Phase 3 2/3) ─────────
+  async function savePhone(raw, quiet) {
+    if (!Lib.isValidPhone(raw)) { alert('전화번호 형식을 확인해 주세요 (예: 010-1234-5678).'); return false; }
+    var d = Lib.normalizePhone(raw);
+    if (d === Lib.normalizePhone(S.client && S.client.phone)) { if (!quiet) toast('변경 없음'); return true; }
+    var c = ctxBase(); c.onlyIfEmpty = !!quiet;
+    return clientOp(function (doc) { return Lib.setClientPhone(doc, d, c); });
+  }
+  /** 전화번호(하이픈 무시) → consultClients.phone == 숫자 */
+  async function searchByPhone(q) {
+    var el = $('ccPatientList'), dbx = G('db');
+    var d = Lib.normalizePhone(q);
+    if (!el || !dbx || !d) return;
+    el.innerHTML = '<div class="empty">📞 찾는 중...</div>';
+    var docs = [];
+    try {
+      var snap = await dbx.collection('consultClients').where('phone', '==', d).limit(10).get();
+      docs = snap.docs.map(function (x) { return Object.assign({ id: x.id }, x.data()); });
+    } catch (e) {
+      el.innerHTML = '<div class="empty" style="color:var(--red)">검색 실패: ' + esc(e && e.message || e) + '</div>';
+      return;
+    }
+    if (docs.length === 1) { await openPatient(docs[0].chartNo || '', docs[0].name || ''); return; }
+    var html = docs.map(function (c) {
+      return '<button type="button" class="cc-pitem" data-act="openPatient" data-chart="' + esc(c.chartNo || '') + '" data-name="' + esc(c.name || '') + '">'
+        + '<span style="flex:1;min-width:0"><b>' + esc(c.name || '(이름 없음)') + '</b> <span class="cc-muted">' + (c.chartNo ? '#' + esc(c.chartNo) : '') + '</span></span>'
+        + '<span class="cc-muted">' + esc(Lib.formatPhone(c.phone)) + '</span></button>';
+    }).join('');
+    el.innerHTML = html || '<div class="empty">‘' + esc(Lib.formatPhone(d)) + '’ 로 등록된 환자가 없어요. + 신규 환자로 시작하세요.</div>';
+  }
+  function showNotice(msg) {
+    var el = $('ccNotice');
+    if (!el) return;
+    el.style.display = msg ? '' : 'none';
+    el.innerHTML = msg ? '<div class="cc-row"><span style="flex:1">' + esc(msg) + '</span><button type="button" class="cc-x" data-act="noticeClose" title="닫기">×</button></div>' : '';
+  }
+  function fillNewPatientForm(f) {
+    f = f || {};
+    S.newOpen = true;
+    if ($('ccNewPatient')) $('ccNewPatient').style.display = '';
+    if ($('ccNewChart')) $('ccNewChart').value = f.chartNo || '';
+    if ($('ccNewName')) $('ccNewName').value = f.name || '';
+    if ($('ccNewPhone')) $('ccNewPhone').value = f.phoneDisplay || Lib.formatPhone(f.phone) || '';
+    if ($('ccNewChannel')) $('ccNewChannel').value = f.channel || '';
+    if ($('ccNewNote')) $('ccNewNote').value = f.summary || '';
+  }
+  function newPatientFromForm() {
+    var ch = $('ccNewChannel') ? $('ccNewChannel').value : '', sm = $('ccNewNote') ? $('ccNewNote').value : '';
+    var ph = $('ccNewPhone') ? $('ccNewPhone').value : '';
+    if (ph && !Lib.isValidPhone(ph)) { alert('전화번호 형식을 확인해 주세요 (예: 010-1234-5678).'); return; }
+    return openPatient($('ccNewChart').value, $('ccNewName').value, { phone: ph, note: Lib.draftNoteLine(ch, sm) });
+  }
+  /** 검색 화면으로 (기존 open() 경로) */
+  async function openSearch(msg) {
+    await open();
+    if (S.view !== 'search') {
+      if (!(await confirmDiscard())) return;
+      S.dirty = false; showView('search'); loadRecent();
+    }
+    showNotice(msg || '');
+  }
+  /**
+   * URL 바로 열기 — staff.html _openFromQueryOnce 가 부른다 (권한 판정은 staff.html).
+   *   q = ConsultChartLib.parseOpenQuery(location.search) 결과 {open:'consult', patient, draft}
+   *   patient → consultClients/{id} 읽어 openPatient(chartNo, name) · 없으면 안내 + 검색
+   *   draft   → consultLinkDrafts/{threadId} 읽어 신규 환자 폼 prefill · 없거나 7일 이상이면 안내 + 검색 (문서는 지우지 않음)
+   */
+  async function openFromLink(q) {
+    q = q || {};
+    if (!Lib) return { ok: false, reason: 'nolib' };
+    injectStyle();
+    if (!mount()) return { ok: false, reason: 'nomount' };
+    var dbx = G('db');
+    if (q.patient) {
+      var c = null;
+      try { var cs = dbx ? await dbx.collection('consultClients').doc(q.patient).get() : null; c = cs && cs.exists ? cs.data() : null; }
+      catch (e) { console.warn('[consult] 환자 문서 읽기 실패:', e && e.message || e); }
+      var cn = c ? String(c.chartNo || '').trim() : '', nm = c ? String(c.name || '').trim() : '';
+      if (!c || (!cn && !nm)) { await openSearch('연결된 상담 차트 환자를 찾지 못했어요. 이름·차트번호로 검색해 주세요.'); return { ok: false, reason: 'missing' }; }
+      await open({ chartNo: cn, name: nm });
+      return { ok: true, kind: 'patient' };
+    }
+    if (q.draft) {
+      var d = null;
+      try { var ds = dbx ? await dbx.collection('consultLinkDrafts').doc(q.draft).get() : null; d = ds && ds.exists ? ds.data() : null; }
+      catch (e) { console.warn('[consult] 신규 차트 초안 읽기 실패:', e && e.message || e); }
+      var f = Lib.draftToForm(d, Date.now());
+      if (!f.ok) {
+        await openSearch(f.reason === 'stale' ? 'CRM 에서 넘어온 신규 차트 정보가 7일이 지나 자동 입력하지 않았어요. 직접 입력해 주세요.'
+          : 'CRM 에서 넘어온 신규 차트 정보를 찾지 못했어요. 직접 입력해 주세요.');
+        return { ok: false, reason: f.reason };
+      }
+      await openSearch('💬 CRM 문의 정보를 채웠어요. 차트번호를 넣고 확인 후 ‘새 방문 작성’을 눌러 주세요.');
+      fillNewPatientForm(f);
+      if ($('ccNewChart')) $('ccNewChart').focus();
+      return { ok: true, kind: 'draft' };
+    }
+    await openSearch('');
+    return { ok: true, kind: 'search' };
+  }
 
   // ── D. 중앙 타임라인 ──────────────────────────────────────
   function syncFilterUi() {
@@ -763,8 +894,15 @@
         if (S.newOpen) $('ccNewChart').focus();
         break;
       case 'newPatientOpen':
-        await openPatient($('ccNewChart').value, $('ccNewName').value);
+        await newPatientFromForm();
         break;
+      case 'phoneSearch': await searchByPhone(S.searchQ); break;
+      case 'noticeClose': showNotice(''); break;
+      case 'phoneSave': {
+        var pi = $('ccPhoneIn');
+        if (pi && await savePhone(pi.value)) toast('📞 연락처 저장됨');
+        break;
+      }
       case 'openPatient':
         await openPatient(t.getAttribute('data-chart'), t.getAttribute('data-name'));
         break;
@@ -878,7 +1016,9 @@
     var id = ev.target.id;
     if (id === 'ccTagIn') { ev.preventDefault(); var b = document.querySelector('#ccInput [data-act=tagAdd]'); if (b) b.click(); }
     else if (id === 'ccCautionIn') { ev.preventDefault(); var c = document.querySelector('#ccCtx [data-act=cautionAdd]'); if (c) c.click(); }
-    else if (id === 'ccNewChart' || id === 'ccNewName') { ev.preventDefault(); openPatient($('ccNewChart').value, $('ccNewName').value); }
+    else if (id === 'ccNewChart' || id === 'ccNewName' || id === 'ccNewPhone' || id === 'ccNewChannel') { ev.preventDefault(); newPatientFromForm(); }
+    else if (id === 'ccPhoneIn') { ev.preventDefault(); var pb = document.querySelector('#ccCtx [data-act=phoneSave]'); if (pb) pb.click(); }
+    else if (id === 'ccSearch' && Lib.isPhoneQuery(S.searchQ)) { ev.preventDefault(); searchByPhone(S.searchQ); }
     else if (id === 'ccOrderQ') {
       ev.preventDefault();
       var first = document.querySelector('#ccOrderRes [data-act=orderAdd]');
@@ -934,6 +1074,8 @@
   window.ConsultChartTab = {
     open: open,
     openPatient: openPatient,
+    openFromLink: openFromLink,
+    _newPatientFromForm: newPatientFromForm,   // 테스트 하네스용
     _state: S
   };
 })();
