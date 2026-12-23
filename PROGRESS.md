@@ -1,3 +1,19 @@
+# PROGRESS — 📋 옛 상담 차팅 홈 숨김 · 🩺 상담 차트 원장·실장·스텝 창 · 담당의 기본값 (2026-12-23)
+
+원장님 지시 12/23 #26825 "없으니까 숨겨도되는데 원장 실장 스텝 창은 있어야되" · IMG_6019(desk@ 담당의 "공용계정").
+
+- [x] staff.html: 홈 `업무` 📋 상담 차팅 행(`topHomeChartingBtn`) 항상 숨김 → 더 보기 행도 따라 숨음(`shown()`). `tab-charting`·`chartingEdit`·visits·`showTop('charting')` 은 보존(되살리기 = 한 줄).
+- [x] consult-chart-tab.js 오늘 입력을 역할 창 3개로 묶음(필드 id 그대로): 🩺 원장(담당의·주소증·진단 태그·**원장 메모 = doctorSection.freeNote**) /
+  💬 실장(상담자·상담 노트·📦 세트·오더·금액) / 🧑‍⚕️ 스텝(준비 카드 상태 목록 · **스텝 메모 = staffSection.generalMemo** · 🧰 준비 카드 열기).
+  상단 바로가기 `#ccRoleNav`(모바일 sticky, 48px 탭). 편집 권한은 기존 `_chartCanEdit` 그대로(🔒 표시).
+- [x] 스텝 창 준비 완료·재고 차감은 기존 v2 엔진 화면을 재사용: `chartingOpenEdit(visitId, null, {backTo:'consultChart'})` + 스텝 탭, ← 목록 = `chartingEditBack()` 로 상담 차트 복귀(돌아오면 방문 다시 읽음).
+- [x] 담당의: `ConsultChartLib.defaultDoctorName` — 공용계정(role shared·이름 '공용계정')은 빈값, 개인계정은 본인 이름(예전 그대로). 입력칸 → select(선택/유경훈/김민정 + 기존 값 보존 `doctorOptions`).
+- [x] 데이터(읽기 전용 집계, clinic.lumi@ gcloud 토큰 REST): visits 2건(2026-08-09·10, 예전 공용계정 작성·status done, doctorName 필드 없음) · consultClients 0 · consultSets 0.
+  담당의가 '공용계정' 등 비원장 값인 기존 레코드 0건. 쓰기·삭제 없음. firestore.rules 변경 없음.
+- [x] 테스트 `test/consult/consult-roles-ui.test.mjs`(8) · 전체(규칙 제외) 576/576 · ?v=20261223b.
+- [ ] 구조 메모: 준비 완료·재고 차감 엔진은 staff.html 전역(_chartingDraft·_chartingCurrent)에 묶여 있어 상담 차트 안으로 직접 옮기지 않았다(옛 편집 화면 스텝 탭을 연다).
+  오더 입력은 예전처럼 상담(실장) 권한 — 역할이 'doctor' 로만 지정된 계정은 오더를 못 넣는다(미지정·multi 는 전부 편집).
+
 # PROGRESS — 🩺 desk@ 공용계정 상담 차트·상담 차팅·설문 개방 (2026-12-23)
 
 원장님 승인 12/23 #26395 "1. 열어줘" — 직전 desk 개방 (2/2) 의 [원장 확인 필요] 항목.

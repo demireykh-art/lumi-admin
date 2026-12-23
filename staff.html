@@ -1753,7 +1753,7 @@
             <div class="tab-content" id="tab-chartingEdit">
                 <div class="card" style="margin-bottom:0">
                     <div class="card-title view-head">
-                        <button class="view-btn" onclick="showTop('charting')">← 목록</button>
+                        <button class="view-btn" onclick="chartingEditBack()">← 목록</button>
                         <span class="view-title" id="chartingEditTitle">신규 차팅</span>
                     </div>
                     <div id="chartingEditBody" style="margin-top:.6rem"></div>
@@ -5588,9 +5588,10 @@
             const _chartVisible=_chartVisibleNow();
             // 시술 레시피 등 메타 로드 (준비 카드 자동 생성용)
             if(_chartVisible) _loadProcedureMeta().catch(()=>{});
-            // 상담 차팅: 개인계정 또는 관리자 계정에 홈 버튼 노출
+            // 📋 옛 상담 차팅: 홈·더 보기에서 숨김 (원장님 12/23 #26825 "없으니까 숨겨도되는데") — 🩺 상담 차트 하나만 쓴다.
+            //   tab-charting 코드·visits 데이터·showTop('charting') 진입은 그대로 보존. 되살리려면 아래 'none' 을 _chartVisible?'flex':'none' 으로.
             const chartBtn=document.getElementById('topHomeChartingBtn');
-            if(chartBtn) chartBtn.style.display=_chartVisible?'flex':'none';
+            if(chartBtn) chartBtn.style.display='none';
             // 🩺 상담 차트(consult-chart-tab.js): 상담 차팅과 같은 대상
             const consultChartBtn=document.getElementById('topHomeConsultChartBtn');
             if(consultChartBtn) consultChartBtn.style.display=(_chartVisible && _consultAllowed())?'flex':'none';
@@ -15654,7 +15655,11 @@
         }
 
         // 편집 화면 (신규 or 기존)
-        async function chartingOpenEdit(visitId, presetPatient){
+        // opts.backTo: '← 목록' 이 돌아갈 화면 (🩺 상담 차트 스텝 창에서 준비 카드를 열 때 'consultChart')
+        let _chartingBackTo='charting';
+        function chartingEditBack(){ const v=_chartingBackTo||'charting'; showTop(v); }
+        async function chartingOpenEdit(visitId, presetPatient, opts){
+            _chartingBackTo=(opts&&opts.backTo)||'charting';
             _chartingCurrent=null;
             let visit={
                 chartNo:'', patientName:'', date:_chartFmtToday()
@@ -26800,10 +26805,10 @@
     <script src="crm-tab.js?v=20261222b"></script>
     <script src="mobile-nav.js?v=20261222d"></script>
     <script src="mobile-ui.js?v=20261222d"></script>
-    <script src="consult-chart-lib.js?v=20261223a"></script>
+    <script src="consult-chart-lib.js?v=20261223b"></script>
     <script src="consult-sets-lib.js?v=20261222c"></script>
     <script src="consult-sets-tab.js?v=20261222d"></script>
-    <script src="consult-chart-tab.js?v=20261223a"></script>
+    <script src="consult-chart-tab.js?v=20261223b"></script>
     <script src="booking-lib.js?v=20261222b"></script>
     <script src="booking-sync-lib.js?v=20261222b"></script>
     <script src="booking-callback-lib.js?v=20261222a"></script>

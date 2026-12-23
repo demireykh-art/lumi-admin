@@ -545,6 +545,9 @@
   `confirmedOrders[]` 추가 필드 `code, qty, unitPrice, vatIncluded, depositApplied` — **price 는 총액(=unitPrice×qty)**, erp-roi 가 그대로 매출로 읽는다. status 는 `_chartComputeStatus` 5값 그대로, 수납은 `payment.status`(waiting|paid, 수납완료 = 베가스 수납 확인 · method 'vegas' · 자체 결제 없음).
   저장 전 `_reconcilePrepCards` 필수 · 섹션별 편집 제한은 `_chartingSaveVisit` 과 같다(헤더 추가 필드는 원장·상담 권한이 있을 때만).
 - `consultClients/{chartNo}`(차트번호 없으면 `name:이름`): `{chartNo, name, cautions[{id,text,active,updatedBy,updatedAt}], memos[{id,text,author,role,at,pinned,color}], updatedAt, updatedBy}` — 트랜잭션 read→merge set. 주의 삭제는 `active:false`. 규칙 `signedIn()`.
+- 🧭 역할 창(12/23 #26825): 오늘 입력 = 🩺 원장(담당의 select·주소증·진단·원장 메모 `doctorSection.freeNote`) / 💬 실장(상담자·노트·세트·오더·금액) / 🧑‍⚕️ 스텝(준비 카드 상태·스텝 메모 `staffSection.generalMemo`·
+  🧰 준비 카드 열기 → `chartingOpenEdit(id,null,{backTo:'consultChart'})` 스텝 탭에서 준비 완료·재고 차감). 담당의 기본값 `defaultDoctorName` — 공용계정은 빈값.
+  옛 📋 상담 차팅 홈·더 보기 행은 숨김(코드·데이터·showTop('charting') 보존).
 - Phase 1 에서 뺀 것: 바우처 차감·세트(consultSets, Phase 2)·현황판(Phase 3)·KCD 사전(진단은 자유 태그, `kcd:''` 자리만)·CRM 예약금 자동매칭. 예전 `tab-consult`/`settings/consultTree` 는 폐기 예정이지만 그대로 둔다.
 - 테스트: `node --test test/consult` · `test/ui`(마커·더 보기 행) · `firebase emulators:exec --only firestore --project lumiclinic-c1a95-test "node test/rules/consult.rules.test.mjs"`(9케이스).
 

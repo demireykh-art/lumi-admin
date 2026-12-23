@@ -570,6 +570,33 @@
     draft.consultSection.consultNote = appointmentNoteLine(ap, opts.trackLabel);
     return draft;
   }
+  // ── 담당의 기본값·선택지 (2026-12-23 IMG_6019 — 공용계정 이름이 담당의로 들어가던 문제) ──
+  var DOCTORS = ['유경훈', '김민정'];
+  /** 새 방문 담당의 기본값: 공용계정(role 'shared')·이름 '공용계정' 은 빈값, 개인계정은 예전처럼 본인 이름 */
+  function defaultDoctorName(user) {
+    var u = user || {};
+    var nm = String(u.name || '').trim();
+    if (u.role === 'shared' || nm === '공용계정') return '';
+    return nm;
+  }
+  /** 담당의 select 선택지 — 원장 목록 + (목록에 없는) 지금 값은 그대로 보존 */
+  function doctorOptions(current) {
+    var cur = String(current || '').trim();
+    var list = DOCTORS.slice();
+    if (cur && list.indexOf(cur) < 0) list.push(cur);
+    return list;
+  }
+  var PREP_LABEL = { waiting: '대기', preparing: '준비중', prepared: '준비완료', done: '시술완료' };
+  /** 스텝 창 요약: 준비 카드 상태별 건수 */
+  function prepSummary(cards) {
+    var out = { total: 0, waiting: 0, preparing: 0, prepared: 0, done: 0 };
+    (cards || []).forEach(function (c) {
+      if (!c) return;
+      var st = PREP_LABEL[c.status] ? c.status : 'waiting';
+      out.total++; out[st]++;
+    });
+    return out;
+  }
   /** 진단 태그 추가 (중복 무시) → 새 배열 */
   function addDiagTag(list, tag) {
     var t = String(tag || '').trim().slice(0, 60);
@@ -594,6 +621,7 @@
     buildVisitPayload: buildVisitPayload, newDraft: newDraft, addDiagTag: addDiagTag,
     normalizePhone: normalizePhone, formatPhone: formatPhone, isValidPhone: isValidPhone, isPhoneQuery: isPhoneQuery, setClientPhone: setClientPhone,
     safeDocId: safeDocId, parseOpenQuery: parseOpenQuery, toMillis: toMillis, draftToForm: draftToForm, draftNoteLine: draftNoteLine,
-    DRAFT_MAX_AGE_DAYS: DRAFT_MAX_AGE_DAYS
+    DRAFT_MAX_AGE_DAYS: DRAFT_MAX_AGE_DAYS,
+    DOCTORS: DOCTORS, defaultDoctorName: defaultDoctorName, doctorOptions: doctorOptions, PREP_LABEL: PREP_LABEL, prepSummary: prepSummary
   };
 });

@@ -43,6 +43,8 @@
         case '_procDisplayName': return typeof _procDisplayName === 'function' ? _procDisplayName : null;
         case '_chartToast': return typeof _chartToast === 'function' ? _chartToast : null;
         case '_uiConfirm': return typeof _uiConfirm === 'function' ? _uiConfirm : null;
+        case 'chartingOpenEdit': return typeof chartingOpenEdit === 'function' ? chartingOpenEdit : null;
+        case 'chartingSetTab': return typeof chartingSetTab === 'function' ? chartingSetTab : null;
         case 'BookingLib': return typeof window !== 'undefined' && window.BookingLib ? window.BookingLib : null;
       }
     } catch (_) {}
@@ -165,6 +167,15 @@
       + T + '.cc-pay .sub{font-size:.68rem;color:var(--text-secondary)}'
       + T + '.cc-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}'
       + T + '.cc-lock{font-size:.66rem;color:#9ca3af;font-weight:600}'
+      + T + '.cc-rolenav{display:flex;gap:6px;margin:0 0 8px}'
+      + T + '.cc-rolenav button{flex:1;min-width:0;padding:.4rem .2rem;font-size:.78rem;font-weight:700;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text);cursor:pointer;white-space:nowrap}'
+      + T + '.cc-role{border:1px solid var(--border);border-left-width:4px;border-radius:var(--r-sm);padding:8px 10px;margin:10px 0;scroll-margin-top:72px}'
+      + T + '.cc-role.doctor{border-left-color:#0369a1;background:#f0f9ff}'
+      + T + '.cc-role.consult{border-left-color:#4338ca;background:#f5f3ff}'
+      + T + '.cc-role.staff{border-left-color:#16a34a;background:#f0fdf4}'
+      + T + '.cc-role-h{font-weight:800;font-size:.86rem;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}'
+      + T + '.cc-prow{display:flex;align-items:center;gap:6px;justify-content:space-between;border-top:1px solid #dcfce7;padding:.3rem 0;font-size:.8rem}'
+      + T + '.cc-prow .nm{font-weight:600;word-break:break-word}'
       + '@media (max-width:767.98px){'
       +   T + '.cc-seg{display:flex;gap:var(--sp-1);margin-bottom:var(--sp-2)}'
       +   T + '.cc-seg button{flex:1;min-height:var(--tap-min);font-size:.82rem;font-weight:700;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text-secondary)}'
@@ -179,6 +190,8 @@
       +   T + '.cc-unit{width:96px}'
       +   T + '.cc-bar,' + T + '.cc-row,' + T + '.cc-actions,' + T + '.cc-filter{gap:var(--sp-1)}'
       +   T + '.cc-x{min-width:var(--tap-min);min-height:var(--tap-min)}'
+      +   T + '.cc-rolenav{position:sticky;top:0;z-index:2;background:var(--bg,#fff);padding:4px 0}'
+      +   T + '.cc-rolenav button{min-height:var(--tap-min);font-size:.8rem}'
       + '}';
     var st = document.createElement('style');
     st.id = 'ccStyle';
@@ -616,7 +629,7 @@
     var u = G('currentUser') || {};
     var p = S.patient || {};
     S.draft = Lib.newDraft({ chartNo: p.chartNo, patientName: p.patientName, date: Lib.ymd(new Date()),
-      doctorName: u.name || '', doctorId: u.id || '', visitType: S.visits.length ? 'revisit' : 'first' });
+      doctorName: Lib.defaultDoctorName(u), doctorId: Lib.defaultDoctorName(u) ? (u.id || '') : '', visitType: S.visits.length ? 'revisit' : 'first' });
     S.currentId = null;
     S.dirty = false;
     S.openedAt = new Date();
@@ -651,18 +664,34 @@
     h += '<div class="cc-ihead"><input type="date" id="ccDate" value="' + esc(d.date || '') + '" aria-label="방문일"><span class="cc-muted" id="ccDay">' + esc(Lib.dateWithDay(d.date).slice(10)) + ' ' + esc(when) + '</span>'
       + '<span style="flex:1"></span><span id="ccSaveBadge"></span><span id="ccPayBadge"></span></div>';
     if (!S.currentId) h += '<div class="cc-muted" style="margin:-.3rem 0 .5rem">새 방문</div>';
+    var canSt = can('staff');
+    function lock(ok, txt) { return ok ? '' : ' <span class="cc-lock">🔒 ' + (txt || '읽기 전용') + '</span>'; }
+    // 역할 창 바로가기 (모바일 390px 에서도 한 줄 — 누르면 그 창으로 스크롤)
+    h += '<div class="cc-rolenav" id="ccRoleNav">'
+      + '<button type="button" data-act="roleJump" data-id="doctor">🩺 원장' + (canD ? '' : ' 🔒') + '</button>'
+      + '<button type="button" data-act="roleJump" data-id="consult">💬 실장' + (canC ? '' : ' 🔒') + '</button>'
+      + '<button type="button" data-act="roleJump" data-id="staff">🧑‍⚕️ 스텝' + (canSt ? '' : ' 🔒') + '</button>'
+      + '</div>';
     h += '<div class="cc-grid2">'
       + '<div><label class="cc-lbl" for="ccVType">방문유형</label><select id="ccVType" class="cc-in">' + opt('first', '초진', d.visitType) + opt('revisit', '재진', d.visitType) + '</select></div>'
       + '<div><label class="cc-lbl" for="ccCat">구분</label><select id="ccCat" class="cc-in">' + opt('', '선택', d.category) + Lib.CATEGORIES.map(function (c) { return opt(c, c, d.category); }).join('') + '</select></div>'
-      + '<div><label class="cc-lbl" for="ccDoc">담당의</label><input id="ccDoc" class="cc-in" value="' + esc(d.doctorName || '') + '" autocomplete="off"></div>'
-      + '<div><label class="cc-lbl" for="ccCons">상담자</label><input id="ccCons" class="cc-in" value="' + esc(d.consultantName || '') + '" autocomplete="off"></div>'
       + '</div>';
+    // ① 🩺 원장 창 — 담당의 · 주소증 · 진단 태그 · 원장 메모
+    h += '<section class="cc-role doctor" id="ccRoleDoctor" data-role="doctor"><div class="cc-role-h">🩺 원장 <span class="cc-muted">진료 확인 · 진단 · 메모</span>' + lock(canD, '원장만') + '</div>';
+    h += '<div class="cc-field"><label class="cc-lbl" for="ccDoc">담당의</label><select id="ccDoc" class="cc-in">' + opt('', '선택', d.doctorName || '')
+      + Lib.doctorOptions(d.doctorName).map(function (n) { return opt(n, n, d.doctorName || ''); }).join('') + '</select></div>';
     h += '<div class="cc-field"><label class="cc-lbl" for="ccCC">주소증</label><input id="ccCC" class="cc-in" value="' + esc(d.chiefComplaint || '') + '" placeholder="예: 입술 오돌토돌" autocomplete="off"></div>';
-    h += '<div class="cc-field"><label class="cc-lbl" for="ccNote">상담·지시 노트 ' + (canC ? '' : '<span class="cc-lock">🔒 읽기 전용</span>') + '</label>'
-      + '<textarea id="ccNote" class="cc-in" rows="7" placeholder="# 마취연고&#10;1 14 > Jx.&#10;> 비용x"' + (canC ? '' : ' readonly') + '>' + esc((d.consultSection && d.consultSection.consultNote) || '') + '</textarea></div>';
-    h += '<div class="cc-field"><label class="cc-lbl">진단 태그 ' + (canD ? '' : '<span class="cc-lock">🔒 원장만</span>') + '</label><div id="ccTags"></div>'
+    h += '<div class="cc-field"><label class="cc-lbl">진단 태그' + lock(canD, '원장만') + '</label><div id="ccTags"></div>'
       + (canD ? '<div class="cc-row" style="margin-top:4px"><input id="ccTagIn" class="cc-in" style="flex:1;min-width:0" placeholder="태그 입력 후 Enter" autocomplete="off"><button type="button" class="cc-btn" data-act="tagAdd">추가</button></div>' : '')
       + '</div>';
+    h += '<div class="cc-field"><label class="cc-lbl" for="ccDocMemo">원장 메모 (진료 확인·지시)' + lock(canD, '원장만') + '</label>'
+      + '<textarea id="ccDocMemo" class="cc-in" rows="3" placeholder="진료 확인 · 시술 지시"' + (canD ? '' : ' readonly') + '>' + esc((d.doctorSection && d.doctorSection.freeNote) || '') + '</textarea></div>';
+    h += '</section>';
+    // ② 💬 실장 창 — 상담자 · 상담 노트 · 세트 · 오더 · 금액
+    h += '<section class="cc-role consult" id="ccRoleConsult" data-role="consult"><div class="cc-role-h">💬 실장 <span class="cc-muted">상담 · 견적(세트) · 오더 · 금액</span>' + lock(canC) + '</div>';
+    h += '<div class="cc-field"><label class="cc-lbl" for="ccCons">상담자</label><input id="ccCons" class="cc-in" value="' + esc(d.consultantName || '') + '" autocomplete="off"></div>';
+    h += '<div class="cc-field"><label class="cc-lbl" for="ccNote">상담·지시 노트' + lock(canC) + '</label>'
+      + '<textarea id="ccNote" class="cc-in" rows="7" placeholder="# 마취연고&#10;1 14 > Jx.&#10;> 비용x"' + (canC ? '' : ' readonly') + '>' + esc((d.consultSection && d.consultSection.consultNote) || '') + '</textarea></div>';
     if ((canC || canD) && window.ConsultSetsTab) h += '<div id="ccSetsMount"></div>';   // 📦 세트 미리보기 (Phase 2 · consult-sets-tab.js)
     h += '<div class="cc-field"><label class="cc-lbl">오더 ' + (canC ? '' : '<span class="cc-lock">🔒 읽기 전용</span>') + '</label>'
       + (canC ? '<input type="search" id="ccOrderQ" class="cc-in" placeholder="🔍 수가표 검색 (시술명·분류·코드)" autocomplete="off"><div id="ccOrderRes" class="cc-oresults"></div>' : '')
@@ -676,6 +705,13 @@
       + '<div class="ln sub"><span id="ccTaxLine"></span></div>'
       + '<div class="ln sub" id="ccPendLine" style="display:none;color:#b45309;font-weight:700"></div>'
       + '</div>';
+    h += '</section>';
+    // ③ 🧑‍⚕️ 스텝 창 — 준비 카드 현황 · 스텝 메모 · (저장된 방문) 준비 완료·재고 차감 화면 열기
+    h += '<section class="cc-role staff" id="ccRoleStaff" data-role="staff"><div class="cc-role-h">🧑‍⚕️ 스텝 <span class="cc-muted">시술 준비 · 진행 · 메모</span>' + lock(canSt) + '</div>'
+      + '<div id="ccPrep"></div>'
+      + '<div class="cc-field"><label class="cc-lbl" for="ccStaffMemo">스텝 메모' + lock(canSt) + '</label>'
+      + '<textarea id="ccStaffMemo" class="cc-in" rows="2" placeholder="준비·진행 관련 메모"' + (canSt ? '' : ' readonly') + '>' + esc((d.staffSection && d.staffSection.generalMemo) || '') + '</textarea></div>'
+      + '</section>';
     h += '<div class="cc-actions">'
       + '<button type="button" class="cc-btn pri" data-act="save">💾 저장</button>'
       + '<button type="button" class="cc-btn" data-act="copyDraft">📋 베가스 복사</button>'
@@ -685,7 +721,35 @@
       + '<div class="cc-muted" style="margin-top:6px">수납 결제는 베가스에서 합니다. 수납완료 = 베가스 수납 확인 표시.</div>';
     el.innerHTML = h;
     if ($('ccSetsMount')) window.ConsultSetsTab.render($('ccSetsMount'), setsHost());
-    renderTags(); renderOrders(); renderBadges();
+    renderTags(); renderOrders(); renderBadges(); renderPrep();
+  }
+  // 스텝 창: 확정 오더 → 준비 카드(저장 때 _reconcilePrepCards) 상태 목록. 준비 완료·재고 차감은 기존 엔진 화면(chartingEdit 스텝 탭)을 그대로 연다
+  function renderPrep() {
+    var el = $('ccPrep'); if (!el || !S.draft) return;
+    var cards = (S.draft.staffSection && S.draft.staffSection.prepCards) || [];
+    var sm = Lib.prepSummary(cards);
+    var h = '';
+    if (!cards.length) {
+      h += '<div class="cc-muted" style="padding:.2rem 0">' + (orders().length ? '오더를 저장하면 준비 카드가 만들어져요.' : '확정 오더가 없어요. 실장 창에서 오더를 넣고 저장하면 준비 카드가 생겨요.') + '</div>';
+    } else {
+      h += '<div class="cc-muted" style="margin-bottom:4px">준비 카드 ' + sm.total + '건 · 대기 ' + sm.waiting + ' · 준비중 ' + sm.preparing + ' · 준비완료 ' + sm.prepared + ' · 시술완료 ' + sm.done + '</div>';
+      h += cards.map(function (c) {
+        var st = Lib.PREP_LABEL[c.status] ? c.status : 'waiting';
+        return '<div class="cc-prow"><span class="nm">' + esc(c.procName || c.name || '(시술)') + '</span><span class="cc-badge prep-' + st + '">' + Lib.PREP_LABEL[st] + '</span></div>';
+      }).join('');
+    }
+    var canOpen = !!(S.currentId && G('chartingOpenEdit'));
+    h += '<button type="button" class="cc-btn" style="width:100%;margin-top:6px" data-act="openPrep"' + (canOpen ? '' : ' disabled') + '>🧰 준비 카드 열기 (준비 완료 · 재고 차감)</button>';
+    if (!S.currentId) h += '<div class="cc-muted" style="margin-top:2px">새 방문은 먼저 💾 저장해야 준비 카드를 열 수 있어요.</div>';
+    el.innerHTML = h;
+  }
+  async function openPrep() {
+    if (!S.currentId) { toast('먼저 💾 저장해 주세요'); return; }
+    if (S.dirty && !(await ask('저장하지 않은 입력이 있어요. 저장하지 않고 준비 카드를 열까요?'))) return;
+    S.dirty = false;   // 돌아올 때 open() 이 방문을 다시 읽어 준비 상태(차감 결과)를 반영하게 — 예전 draft 로 prepCards 를 덮지 않도록
+    var fn = G('chartingOpenEdit'); if (!fn) return;
+    await fn(S.currentId, null, { backTo: 'consultChart' });
+    var st = G('chartingSetTab'); if (st) st('staff');
   }
   function renderTags() {
     var el = $('ccTags'); if (!el) return;
@@ -795,6 +859,8 @@
     if ($('ccCons')) d.consultantName = $('ccCons').value.trim();
     if ($('ccCC')) d.chiefComplaint = $('ccCC').value;
     if ($('ccNote') && can('consult')) d.consultSection.consultNote = $('ccNote').value;
+    if ($('ccDocMemo') && can('doctor')) d.doctorSection.freeNote = $('ccDocMemo').value;
+    if ($('ccStaffMemo') && can('staff')) { d.staffSection = d.staffSection || {}; d.staffSection.generalMemo = $('ccStaffMemo').value; }
     d.payment = d.payment || {};
     if ($('ccDisc')) d.payment.discount = Lib.toInt($('ccDisc').value);
     if ($('ccDep')) d.payment.deposit = Lib.toInt($('ccDep').value);
@@ -926,6 +992,8 @@
         if (S.currentId) { var cur = findVisit(S.currentId); if (cur) loadVisitDraft(cur); else newVisitDraft(); }
         break;
       case 'seg': setSeg(id); break;
+      case 'roleJump': { var rs = $({ doctor: 'ccRoleDoctor', consult: 'ccRoleConsult', staff: 'ccRoleStaff' }[id]); if (rs && rs.scrollIntoView) rs.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
+      case 'openPrep': await openPrep(); break;
       case 'ftype': S.filter.type = id; renderTimeline(); break;
       case 'pick': {
         if (id === S.currentId) { setSeg('input'); break; }
@@ -1076,6 +1144,7 @@
     openPatient: openPatient,
     openFromLink: openFromLink,
     _newPatientFromForm: newPatientFromForm,   // 테스트 하네스용
+    _openPrep: openPrep,                        // 테스트 하네스용 (스텝 창 → 준비 카드)
     _state: S
   };
 })();
