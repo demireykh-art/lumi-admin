@@ -282,7 +282,7 @@ test('관리자 승인: checkIn 비어 있는 위치 미확인 요청 → checkI
   const att = { id: 'a1', employeeId: 'e1', date: '2026-12-22', pendingCheckIn: '09:12', checkinStatus: 'pending', locationRequest: true };
   const ctx = {
     _staffAdminAttendance: [att], _staffAdminEmployees: [{ id: 'e1', name: '테스트' }],
-    confirm: () => true, alert: (m) => { throw new Error(m); }, currentUser: { name: '원장' },
+    confirm: () => true, alert: (m) => { throw new Error(m); }, currentUser: { name: '원장' }, _staffApproverName: (f) => '원장' || f,
     ATT_LATE_H: 9, ATT_LATE_M: 0, getWorkEndMin: () => 18 * 60, _renderStaffAdminBody() {},
     firebase: { firestore: { FieldValue: { serverTimestamp: () => 'TS', delete: () => '__DEL__' } } },
     db: { collection: () => ({ doc: (id) => ({ update: async (d) => updates.push([id, d]) }) }) },

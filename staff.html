@@ -4128,6 +4128,19 @@
         // ===== 경영관리자(bizAdmins) 판별 & ⚙ 버튼 노출 =====
         let isBizAdmin=false;
         let isAdminHigh=false; // 대표원장급 (settings/adminHigh.emails)
+        // 👥 STAFF 관리 진입: adminHigh(전체 탭) ∪ bizAdmins(🏖 연차·🕐 근태 승인만 — ceo@, 원장님 12/23)
+        //   규칙 isLeaveAdmin() = isAdmin() ∪ adminHigh 와 같은 대상. 급여·매출·직원·마감 등은 adminHigh 만.
+        const STAFF_LIMITED_TABS=['pending','attendance'];
+        function _canStaffApprove(){ return !!(isAdminHigh||isBizAdmin); }
+        function _staffAdminLimited(){ return !isAdminHigh && !!isBizAdmin; }
+        function _staffTabAllowed(t){ return !!isAdminHigh || (_staffAdminLimited() && STAFF_LIMITED_TABS.includes(t)); }
+        // 승인·반려 기록자: 개인계정은 이름, 공용계정(ceo@·clinic.lumi@ 등)은 로그인 이메일 — 예전엔 '공용계정' 으로만 남았다
+        function _staffApproverName(fallback){
+            const u=currentUser; if(!u) return fallback||'';
+            if(u.role==='shared') return String(u.email||(typeof auth!=='undefined'&&auth.currentUser&&auth.currentUser.email)||u.name||u.id||fallback||'').toLowerCase();
+            return u.name||u.id||fallback||'';
+        }
+        function _ymdWithDow(s){ return (window.YmdDow? YmdDow.ymdWithDow(s) : String(s==null?'':s)); }
         // 💵 매출 결산 허용 계정 (settings/dailySales.emails)
         //  공용계정은 여러 개다 — staff@ 는 재고를 모든 직원이 같이 쓰고, 데스크는
         //  따로 쓴다. 그래서 "공용계정이면 보여준다" 로는 가를 수 없고, 관리자가
@@ -4170,7 +4183,7 @@
             const btn=document.getElementById('btnAdminSettings');
             if(btn) btn.style.display=isBizAdmin?'':'none';
             const staffBtn=document.getElementById('topHomeStaffAdminBtn');
-            if(staffBtn) staffBtn.style.display=isAdminHigh?'flex':'none';
+            if(staffBtn) staffBtn.style.display=_canStaffApprove()?'flex':'none';
             // 홈페이지 관리자 타일: 관리자 계정(bizAdmin/adminHigh)에게만 노출
             const siteAdminBtn=document.getElementById('topHomeSiteAdminBtn');
             if(siteAdminBtn) siteAdminBtn.style.display=(isBizAdmin||isAdminHigh)?'flex':'none';
@@ -5618,7 +5631,7 @@
             if(typeof _homeSyncSections==='function') _homeSyncSections();
             _initChatRealtime();
             // STAFF 관리: adminHigh 이면 대기 배지 실시간 구독
-            if(isAdminHigh) _initStaffAdminBadge();
+            if(_canStaffApprove()) _initStaffAdminBadge();
 
             const shared=isSharedAccount();
             // 👤 일반 직원 개인계정: 첫 화면 = 출퇴근 탭(공지 + 출퇴근 버튼). visibleTabs 순서와 상관없이 출퇴근을 앞에 둔다.
@@ -17505,7 +17518,9 @@
 
         // 진입 시 데이터 로드 + 현재 탭 렌더
         async function _initStaffAdmin(){
-            if(!isAdminHigh){ alert('대표원장급 권한이 필요합니다. settings/adminHigh.emails 등록 확인.'); showTopHome(); return; }
+            if(!_canStaffApprove()){ alert('관리자 권한이 필요합니다. settings/adminHigh·bizAdmins 등록 확인.'); showTopHome(); return; }
+            _staffApplyTabVisibility();
+            if(!_staffTabAllowed(_staffAdminCurTab)) _staffAdminCurTab='pending';
             document.getElementById('staffAdminBody').innerHTML=
                 '<div class="empty">데이터 로딩 중...</div>';
             try{
@@ -17513,12 +17528,23 @@
                     db.collection('employees').get(),
                     db.collection('leaveRequests').get(),
                     db.collection('attendance').get(),
-                    db.collection('lunchOT').get().catch(()=>({docs:[]})),
-                    db.collection('incentiveItems').get().catch(()=>({docs:[]})),
-                    db.collection('incentiveRecords').get().catch(()=>({docs:[]})),
-                    db.collection('revenue').get().catch(()=>({docs:[]})),
-                    db.collection('mealRecords').get().catch(()=>({docs:[]}))
+                    _staffAdminLimited()?{docs:[]}:db.collection('lunchOT').get().catch(()=>({docs:[]})),
+                    _staffAdminLimited()?{docs:[]}:db.collection('incentiveItems').get().catch(()=>({docs:[]})),
+                    _staffAdminLimited()?{docs:[]}:db.collection('incentiveRecords').get().catch(()=>({docs:[]})),
+                    _staffAdminLimited()?{docs:[]}:db.collection('revenue').get().catch(()=>({docs:[]})),
+                    _staffAdminLimited()?{docs:[]}:db.collection('mealRecords').get().catch(()=>({docs:[]}))
                 ]);
+                if(_staffAdminLimited()){
+                    // 🏖 연차·🕐 근태 승인만 — 급여·매출·인센티브 데이터는 읽지 않는다
+                    _staffAdminEmployees=empS.docs.map(d=>({id:d.id,...d.data()}))
+                        .filter(e=>e.id!==SHARED_ACCOUNT_ID)
+                        .sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
+                    _staffAdminLeaves=leaveS.docs.map(d=>({id:d.id,...d.data()}));
+                    _staffAdminAttendance=attS.docs.map(d=>({id:d.id,...d.data()}));
+                    _staffAdminLunchOT=[]; _staffAdminMeals=[]; _staffIncItems=[]; _staffIncRecords=[]; _staffRevenueMap={};
+                    _renderStaffAdminBody();
+                    return;
+                }
                 await loadMealPolicy();
                 _staffAdminEmployees=empS.docs.map(d=>({id:d.id,...d.data()}))
                     .filter(e=>e.id!==SHARED_ACCOUNT_ID)
@@ -17599,7 +17625,15 @@
                 _staffMonthIncInput=d.exists?d.data():{totalRevenue:0, japanVisitors:0, staffRevenue:{}};
             }catch(_){ _staffMonthIncInput={totalRevenue:0, japanVisitors:0, staffRevenue:{}}; }
         }
+        // bizAdmins 전용(제한) 모드면 🏖 연차·🕐 근태 버튼만 보인다
+        function _staffApplyTabVisibility(){
+            ['calendar','pending','attendance','ot','payroll','revenue','employees','closing'].forEach(k=>{
+                const btn=document.getElementById('staffAdminTab-'+k);
+                if(btn) btn.style.display=_staffTabAllowed(k)?'':'none';
+            });
+        }
         function setStaffAdminTab(t){
+            if(!_staffTabAllowed(t)) t='pending';
             _staffAdminCurTab=t;
             ['calendar','pending','attendance','ot','payroll','revenue','employees','closing'].forEach(k=>{
                 const btn=document.getElementById('staffAdminTab-'+k);
@@ -17621,6 +17655,7 @@
         function _renderStaffAdminBody(){
             const el=document.getElementById('staffAdminBody');
             if(!el) return;
+            if(!_staffTabAllowed(_staffAdminCurTab)){ if(!_canStaffApprove()){ el.innerHTML=''; return; } _staffAdminCurTab='pending'; }
             switch(_staffAdminCurTab){
                 case 'calendar':   _renderStaffCalendar(el); break;
                 case 'pending':    _renderStaffPending(el); break;
@@ -19043,7 +19078,7 @@
             const emp=_staffAdminEmployees.find(x=>x.id===r.employeeId);
             const name=emp?.name||r.employeeName||r.employeeId||'?';
             const dates=(r.dates||[]).slice().sort();
-            const dateLabel=dates.length===1?dates[0]:(dates[0]+' ~ '+dates[dates.length-1]+' ('+dates.length+'일)');
+            const dateLabel=dates.length===1?_ymdWithDow(dates[0]):(_ymdWithDow(dates[0])+' ~ '+_ymdWithDow(dates[dates.length-1])+' ('+dates.length+'일)');
             const statusBadge={
                 pending:'<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:var(--r-sm);font-size:.7rem;font-weight:600">대기</span>',
                 approved:'<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:var(--r-sm);font-size:.7rem;font-weight:600">승인</span>',
@@ -19097,7 +19132,7 @@
                 await db.collection('leaveRequests').doc(id).update({
                     status: next,
                     updatedAt: new Date().toISOString(),
-                    updatedBy: currentUser?.name||currentUser?.id||'admin'
+                    updatedBy: _staffApproverName('admin')
                 });
                 // 로컬 캐시 갱신
                 const r=_staffAdminLeaves.find(x=>x.id===id);
@@ -19114,7 +19149,7 @@
                     status: 'cancelled',
                     cancelledAt: now,
                     updatedAt: now,
-                    updatedBy: currentUser?.name||currentUser?.id||'admin'
+                    updatedBy: _staffApproverName('admin')
                 });
                 // 로컬 캐시 갱신
                 const r=_staffAdminLeaves.find(x=>x.id===id);
@@ -19131,7 +19166,7 @@
             try{
                 const ref=db.collection('leaveRequests').doc(reqId);
                 const now=new Date().toISOString();
-                const by=currentUser?.name||currentUser?.id||'admin';
+                const by=_staffApproverName('admin');
                 await db.runTransaction(async tx=>{
                     const doc=await tx.get(ref);
                     if(!doc.exists) throw new Error('연차 신청을 찾을 수 없습니다.');
@@ -19170,7 +19205,7 @@
                     dates: restored,
                     cancelledDates: [],
                     updatedAt: now,
-                    updatedBy: currentUser?.name||currentUser?.id||'admin'
+                    updatedBy: _staffApproverName('admin')
                 });
                 // 로컬 캐시 갱신
                 if(r){ r.status='approved'; r.dates=restored; r.cancelledDates=[]; r.updatedAt=now; }
@@ -19322,7 +19357,7 @@
                         </div>`;
                     }
                     return `<div style="padding:.55rem .6rem;border:1px solid #fcd34d;border-radius:var(--r-sm);margin-bottom:.35rem;background:#fffbeb">
-                        <div style="font-weight:700;font-size:.82rem">${_esc(_name(a))} <span style="color:#6b7280;font-weight:500;font-size:.75rem">${_esc(a.date||'')}</span>
+                        <div style="font-weight:700;font-size:.82rem">${_esc(_name(a))} <span style="color:#6b7280;font-weight:500;font-size:.75rem;white-space:nowrap">${_esc(_ymdWithDow(a.date||''))}</span>
                             <span style="background:#fde68a;color:#92400e;padding:1px 7px;border-radius:var(--r-sm);font-size:.66rem;margin-left:4px">${tag}</span></div>
                         ${rows}
                     </div>`;
@@ -19331,7 +19366,7 @@
                     ? `<span style="background:#fee2e2;color:#991b1b;padding:1px 6px;border-radius:var(--r-sm);font-size:.64rem;margin-left:4px">정정 반려</span>` : '';
                 return `<div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.5rem .6rem;border:1px solid #e5e7eb;border-radius:var(--r-sm);margin-bottom:.35rem;background:#fff">
                     <div style="min-width:0">
-                        <div style="font-weight:700;font-size:.82rem">${_esc(_name(a))} <span style="color:#6b7280;font-weight:500;font-size:.75rem">${_esc(a.date||'')}</span>${rej}</div>
+                        <div style="font-weight:700;font-size:.82rem">${_esc(_name(a))} <span style="color:#6b7280;font-weight:500;font-size:.75rem;white-space:nowrap">${_esc(_ymdWithDow(a.date||''))}</span>${rej}</div>
                         <div style="font-size:.75rem;color:#374151;margin-top:.1rem">출근 ${_esc(cin)} · 퇴근 ${_esc(cout)} ${badge}</div>
                     </div>
                     <div style="display:flex;gap:.3rem;flex-shrink:0">
@@ -19396,7 +19431,7 @@
                     checkOut:t, status:newStatus,
                     manualCorrection:true, correctionNote:'퇴근 누락 - 승인됨',
                     checkoutStatus:'approved',
-                    checkoutApprovedBy:(currentUser&&(currentUser.name||currentUser.id))||'',
+                    checkoutApprovedBy:_staffApproverName(''),
                     checkoutApprovedAt:firebase.firestore.FieldValue.serverTimestamp(),
                     correctedAt:firebase.firestore.FieldValue.serverTimestamp(),
                     pendingCheckOut:firebase.firestore.FieldValue.delete(),
@@ -19417,7 +19452,7 @@
                 await db.collection('attendance').doc(id).update({
                     checkoutStatus:'rejected',
                     checkoutRejectReason:reason.trim()||'',
-                    checkoutRejectedBy:(currentUser&&(currentUser.name||currentUser.id))||'',
+                    checkoutRejectedBy:_staffApproverName(''),
                     checkoutRejectedAt:firebase.firestore.FieldValue.serverTimestamp()
                 });
                 Object.assign(att,{checkoutStatus:'rejected',checkoutRejectReason:reason.trim()||''});
@@ -19441,7 +19476,7 @@
                     checkIn:t, status:newStatus,
                     manualCorrection:true, correctionNote:att.locationRequest?'위치 미확인 출근 - 승인됨':'출근 정정 - 승인됨',
                     checkinStatus:'approved',
-                    checkinApprovedBy:(currentUser&&(currentUser.name||currentUser.id))||'',
+                    checkinApprovedBy:_staffApproverName(''),
                     checkinApprovedAt:firebase.firestore.FieldValue.serverTimestamp(),
                     correctedAt:firebase.firestore.FieldValue.serverTimestamp(),
                     pendingCheckIn:firebase.firestore.FieldValue.delete(),
@@ -19464,7 +19499,7 @@
                 let newStatus='normal';
                 if(ih*60+im > ATT_LATE_H*60+ATT_LATE_M) newStatus='late';
                 else if(oh*60+om < getWorkEndMin(att.date)-10) newStatus='early';
-                const who=(currentUser&&(currentUser.name||currentUser.id))||'';
+                const who=_staffApproverName('');
                 const D=firebase.firestore.FieldValue.delete(), TS=firebase.firestore.FieldValue.serverTimestamp();
                 await db.collection('attendance').doc(id).update({
                     checkIn:tin, checkOut:tout, status:newStatus,
@@ -19484,7 +19519,7 @@
             if(!att){ alert('기록을 찾을 수 없습니다.'); return; }
             const reason=prompt('반려 사유(직원에게 표시됩니다):','시간 확인 필요');
             if(reason===null) return;
-            const who=(currentUser&&(currentUser.name||currentUser.id))||'';
+            const who=_staffApproverName('');
             try{
                 await db.collection('attendance').doc(id).update({
                     checkinStatus:'rejected', checkoutStatus:'rejected',
@@ -19507,7 +19542,7 @@
                 await db.collection('attendance').doc(id).update({
                     checkinStatus:'rejected',
                     checkinRejectReason:reason.trim()||'',
-                    checkinRejectedBy:(currentUser&&(currentUser.name||currentUser.id))||'',
+                    checkinRejectedBy:_staffApproverName(''),
                     checkinRejectedAt:firebase.firestore.FieldValue.serverTimestamp()
                 });
                 Object.assign(att,{checkinStatus:'rejected',checkinRejectReason:reason.trim()||''});
@@ -26803,6 +26838,7 @@
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261222b"></script>
+    <script src="ymd-dow.js?v=20261223a"></script>
     <script src="mobile-nav.js?v=20261222d"></script>
     <script src="mobile-ui.js?v=20261222d"></script>
     <script src="consult-chart-lib.js?v=20261223b"></script>

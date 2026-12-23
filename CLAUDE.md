@@ -689,3 +689,12 @@
 - 예약판은 `employees` 1회 get + `leaveRequests where dates array-contains 날짜` 캐시(규칙 변경 없음 — 둘 다 signedIn 읽기).
 - 네이버 동기화 `NAVER_ITEMS`: skin = 7033917(1/4 에서 '피부관리' 상품으로 정리 예정), iv = ''(1/4 확정 후 채움 — 빈 값은 큐 검증 거부). `openSlotsForDay` 는 `o.staff` 를 받는다. naverSync 는 그대로 enqueue:false · dry_run.
 - 테스트: `node --test test/booking` (`staffing.test.mjs`).
+
+## 👥 STAFF 관리 bizAdmins 제한 개방 · 근태 날짜 요일 (2026-12-23 · 원장님 22:20)
+
+- 홈 **STAFF 관리** = `_canStaffApprove()`(adminHigh ∪ bizAdmins — 규칙 `isLeaveAdmin()` 과 같은 대상). adminHigh 는 예전처럼 전체 탭.
+  bizAdmins 만 있는 계정(ceo@)은 `_staffAdminLimited()` — 서브탭은 `STAFF_LIMITED_TABS`(🏖 연차·🕐 근태)만 보이고(`_staffApplyTabVisibility`·`setStaffAdminTab`·`_renderStaffAdminBody` 가드),
+  `_initStaffAdmin` 은 employees·leaveRequests·attendance 만 읽는다(lunchOT·incentive*·revenue·mealRecords·salesDetail 안 읽음).
+- 승인·반려 기록자 `_staffApproverName()`: 개인계정 = 이름, 공용계정(ceo@·clinic.lumi@) = 로그인 이메일(소문자). 예전 데이터는 '공용계정' 으로 남아 있다.
+- 날짜 요일: **`ymd-dow.js`**(`window.YmdDow.ymdWithDow('2026-12-21')` → `2026-12-21(월)`, 문자열 직접 파싱·잘못된 값은 원문) → staff.html `_ymdWithDow`.
+  적용: 근태 기록 수정(대기 카드·일반 행) · 🏖 연차 신청 날짜. 테스트 `node --test test/attendance`(`ymd-dow.test.mjs`).

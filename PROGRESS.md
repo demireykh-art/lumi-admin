@@ -107,3 +107,10 @@ main 3a60126 기준. 원장님 지시(12/22 15:33 "출퇴근 오류 많이나서
 - [x] checkIn 위치 실패(권한 거부·시간 초과·신호 없음·오차 초과·범위 밖) → 즉시 출근 확정 없이 화면 안 사유 창 → att_{직원}_{날짜} 에 checkinStatus:'pending' (locationRequest·원인·사유) · 관리자 기존 ✓ 출근 승인/반려로 처리
 - [x] node --test 495 통과(test/rules 제외 — 이 맥에 firebase CLI·에뮬레이터 없음, firestore.rules 변경 없음)
 - 배포 확인(ab1fe78): staff.html HTTP 200 · 1,832,900B · 라이브 md5 = main(70128319…) · 외부 JS 22개 200 · 헤드리스 390×844 콘솔 오류 0 · 라이브 사유 창: 빈 사유 '사유를 입력해 주세요.' 창 유지 → 입력 후 닫힘 · 버튼 48px·화면 안(16~374px)
+
+## 2026-12-23 ceo@ 출퇴근 정정·연차 승인 개방 + 근태 날짜 요일 (원장님 22:20)
+- [x] 운영 Firestore(읽기): ceo@ = bizAdmins O · adminHigh X · settings/staff(공용) O · crmAccess·dailySales O · employees 문서 없음.
+- [x] STAFF 관리 진입을 adminHigh ∪ bizAdmins 로, bizAdmins 전용은 🏖 연차·🕐 근태 탭만(민감 데이터 안 읽음). 규칙 변경 없음(attendance·leaveRequests signedIn).
+- [x] 승인자 기록: 공용계정이면 '공용계정' 대신 로그인 이메일.
+- [x] 근태 기록 수정·연차 날짜에 (요일) — `ymd-dow.js` + 테스트 7건. 회귀 600 중 590 통과(실패 10 = 에뮬레이터 필요한 test/rules/*).
+- [ ] ceo@ 실로그인 검증(비밀번호 없음) — 원장님 확인 필요.
