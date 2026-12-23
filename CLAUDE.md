@@ -712,3 +712,15 @@
 - 생성 **`scripts/provision-role-accounts.mjs`** — 기본 dry-run · `--service-account=... ` 읽기 비교 · `--apply` 때만 Auth createUser(없는 것만, 있으면 비밀번호 안 바꿈) + `settings/staff`·`crmAccess` arrayUnion.
   비밀번호는 실행 때 에코 없이 두 번 입력(또는 `PW_NURSE`·`PW_SKIN`·`PW_DR1`·`PW_CT1`), 기본값·출력 없음. 관리자 목록은 쓰는 경로가 없다.
 - 테스트: `node --test test/accounts`.
+
+## 🧮 예약판 수용력 섀도우 — 자원 기반 계산기 (2026-12-24 · 원장님 12/24 00:08 승인)
+
+- 섀도우 모드(표시·계산만): 예약 저장·차단·네이버 반영·Firestore 쓰기 없음. bookingSyncQueue·naverSync(enqueue:false·dry_run)·slotLocks 는 그대로.
+- 레시피 상수 **`resource-recipes.js`**(`window.ResourceRecipes` — ROOMS 11칸(진료실 2·피부관리실 count 4·나머지 1) · RECIPES 1~26 + 포다이스반 + 연고마취·회복·돌출(draft) · 27번 = cb24 · 트랙별 FALLBACK 30분).
+  원천은 구글시트 수가표(원본) › 예약자원_설계(gid 2008212913). 시트를 실시간으로 읽지 않는다 — 수치를 바꾸면 이 파일만 고치고 테스트가 실점유(occ)와 구간 합을 비교한다.
+- 엔진 **`resource-scheduler-lib.js`**(`window.ResourceScheduler`, 순수): `evaluate({recipeId|treatment, start, count, doctor, date, appointments, staff, config, closeAt})`
+  → `{status:'가능'|'빠듯'|'마감', reason, blockedBy(doctor|nurse|skin|room|time), availableRooms, anyRoom, staffLoad{doctor{name,busyMin}, nurse{cap,peak}, skin{cap,peak}}, draft, recipe, doctor, room}` · `daySlots`(times 배열) · `matchRecipe`(회차·가장 긴 별칭) · `staffPools`(booking-lib `staffingForDay` 재사용 — 승인 연차·반차, 13:00 경계).
+  구간: doctor 레시피 = 원장 상담+시술 · 간호 준비+후처치 · 마취는 공간만 / skin = 피부 시술+후처치 / iv = 간호 전 구간 / 공간 = 체류 전체(보톡스 `rooms:'ALL'` = 공간 계산 없음).
+  빠듯 = 배치는 되지만 간호·피부 여유 0 또는 공간 마지막 1자리. 기존 예약은 점유 상태(blockingStatuses)만 시작순으로 점유표에 올린다.
+- 화면 **`resource-shadow-tab.js`**(`window.ResourceShadowPanel.render(el, ctx)`) — 예약판 배너 아래 `#bbShadowMount`(booking-board-tab.js `renderShadow`), 접이식(localStorage `lumi_rs_shadow_v1`). 시술·원장·인원 선택 → 그날 열린 30분 슬롯별 배지 + 원인 한 줄.
+- 스크립트 순서 `booking-lib.js` → … → `resource-recipes.js` → `resource-scheduler-lib.js` → `resource-shadow-tab.js` → `booking-board-tab.js`. 테스트 `node --test test/booking`(`resource-scheduler.test.mjs`).

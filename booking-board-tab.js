@@ -390,8 +390,25 @@
   // ── 렌더 ─────────────────────────────────────────────────
   function render() {
     if (!S.mounted || !$('bbMain')) return;
-    $('bbMain').innerHTML = renderHeader() + renderBanners() + renderDesk() + renderMobile() + renderOrphans() + renderSummary();
+    $('bbMain').innerHTML = renderHeader() + renderBanners() + '<div id="bbShadowMount"></div>' + renderDesk() + renderMobile() + renderOrphans() + renderSummary();
+    renderShadow();
     renderOverlay();
+  }
+  /** 🧮 수용력 섀도우(읽기 전용, 2026-12-24) — resource-shadow-tab.js 가 없으면 아무것도 안 그린다. 저장·차단 없음. */
+  function renderShadow() {
+    var el = $('bbShadowMount'), P = window.ResourceShadowPanel;
+    if (!el || !P || !window.ResourceScheduler) return;
+    try {
+      var seen = {}, times = [], close = -1, slotMin = (S.config && S.config.slotMin) || 30;
+      Lib.tracksSorted(S.config).filter(function (t) { return !t.legacy; }).forEach(function (t) {
+        dayOf(t.id).slots.forEach(function (s) {
+          if (!seen[s.start]) { seen[s.start] = true; times.push(s.start); }
+          close = Math.max(close, Lib.minutesOf(s.start) + slotMin);
+        });
+      });
+      times.sort(function (a, b) { return Lib.minutesOf(a) - Lib.minutesOf(b); });
+      P.render(el, { date: S.date, appointments: S.appts, staff: staffFor(S.date), config: S.config, times: times, closeAt: close > 0 ? Lib.hhmmOf(close) : '' });
+    } catch (e) { console.warn('[booking-board] 섀도우 패널 실패:', e && e.message); }
   }
 
   function renderHeader() {
