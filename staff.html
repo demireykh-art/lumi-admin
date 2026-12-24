@@ -884,6 +884,23 @@
         .nm-modal{position:fixed;inset:0;z-index:99000;background:rgba(17,24,39,.45);align-items:flex-start;justify-content:center;padding:max(5vh,env(safe-area-inset-top)) .75rem 1rem;box-sizing:border-box;overflow-y:auto}
         .nm-modal-card{width:100%;max-width:520px;background:#fff;border-radius:14px;padding:1rem;box-sizing:border-box;box-shadow:0 12px 32px rgba(0,0,0,.2)}
     </style>
+    <style id="seEmpMenuStyle">
+        /* 👥 STAFF 관리 직원 카드 — ⋯ 관리 메뉴 · 입사일/년차 (2026-12-25) */
+        .se-emp-more{flex-shrink:0;min-width:40px;min-height:40px;padding:0 .5rem;background:#fff;color:#4b5563;border:1px solid #d1d5db;border-radius:var(--r-sm,8px);font-size:1.15rem;font-weight:700;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+        .se-emp-more[aria-expanded="true"]{background:#eef2ff;color:#4338ca;border-color:#c7d2fe}
+        .se-emp-menu{position:fixed;z-index:10050;min-width:200px;max-width:calc(100vw - 16px);background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 10px 30px rgba(17,24,39,.18);padding:6px;display:flex;flex-direction:column;box-sizing:border-box}
+        .se-emp-mi{display:flex;align-items:center;gap:.4rem;width:100%;min-height:40px;padding:.5rem .75rem;background:none;border:none;border-radius:8px;text-align:left;font-size:.88rem;color:#111827;cursor:pointer;font-family:inherit}
+        .se-emp-mi:hover:not([disabled]),.se-emp-mi:focus-visible{background:#f3f4f6;outline:none}
+        .se-emp-mi[disabled]{color:#9ca3af;cursor:not-allowed}
+        .se-emp-mi-sub{font-size:.72rem;color:#9ca3af;margin-left:auto}
+        .se-emp-mi.danger{color:#dc2626}
+        .se-emp-mi-sep{height:1px;background:#e5e7eb;margin:4px 2px}
+        .se-emp-menu-back{position:fixed;inset:0;z-index:10049;background:rgba(17,24,39,.35)}
+        .se-emp-menu.sheet{left:0;right:0;bottom:0;top:auto;min-width:0;max-width:none;width:100%;border-radius:16px 16px 0 0;padding:8px 10px calc(10px + env(safe-area-inset-bottom));border:none}
+        .se-emp-menu.sheet .se-emp-mi{min-height:48px;font-size:.95rem}
+        .se-emp-menu-title{font-size:.8rem;color:#6b7280;padding:.4rem .75rem .5rem;font-weight:600}
+        body.mui-on #staffAdminBody{padding-bottom:calc(var(--fab-size,54px) + 24px + env(safe-area-inset-bottom))}
+    </style>
 </head>
 <body>
     <div class="login-screen" id="loginScreen" data-auth="checking">
@@ -18565,7 +18582,127 @@
                 await _seApplyAutoRetire(_staffAdminEmployees);   // 퇴사일 지난 직원 자동 퇴사 처리
             }catch(e){ console.warn('직원 재로드 실패:',e); }
         }
+        // ── 👥 직원 카드: 입사일 · 몇년차 (2026-12-25 원장님 02:36) ──
+        //   년차 = AnnualLeaveCore.cycleIndexOf(joinDate, 오늘)+1 (연차 주기와 같은 기준 · 1년 미만 = 1년차).
+        //   날짜는 'YYYY-MM-DD' 문자열로만 비교한다(new Date('YYYY-MM-DD') 의 UTC 오프셋 함정 회피).
+        function _seValidYmd(v){
+            if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+            const y=+v.slice(0,4), m=+v.slice(5,7), d=+v.slice(8,10);
+            if(m<1||m>12||d<1) return false;
+            const dim=new Date(Date.UTC(y,m,0)).getUTCDate();
+            return d<=dim;
+        }
+        function _seYmdDot(v){ return v.replace(/-/g,'.'); }
+        // 달력 기준 근속 개월 수(from ≤ to). 일자가 덜 찼으면 한 달 빼기.
+        function _seMonthsBetween(from,to){
+            const y1=+from.slice(0,4), m1=+from.slice(5,7), d1=+from.slice(8,10);
+            const y2=+to.slice(0,4), m2=+to.slice(5,7), d2=+to.slice(8,10);
+            let n=(y2-y1)*12+(m2-m1); if(d2<d1) n--;
+            return Math.max(0,n);
+        }
+        function _seDurationText(months){
+            const y=Math.floor(months/12), m=months%12;
+            if(y===0) return m>0?`${m}개월`:'1개월 미만';
+            return m>0?`${y}년 ${m}개월`:`${y}년`;
+        }
+        // → {text, kind:'none'|'future'|'active'|'retired', years?}
+        function _seEmployeeTenureMeta(emp, todayYmd){
+            emp=emp||{};
+            const join=String(emp.joinDate||emp.hireDate||'').trim();
+            const resign=String(emp.resignDate||'').trim();
+            const retired=emp.status==='inactive' || (_seValidYmd(resign) && todayYmd>resign);
+            if(!_seValidYmd(join)) return {text:'입사일 미등록', kind:'none'};
+            if(retired){
+                if(_seValidYmd(resign)) return {text:`입사 ${_seYmdDot(join)} ~ 퇴사 ${_seYmdDot(resign)}`, kind:'retired'};
+                return {text:`입사 ${_seYmdDot(join)} · 퇴사일 미등록`, kind:'retired'};
+            }
+            if(join>todayYmd) return {text:`입사 예정 ${_seYmdDot(join)}`, kind:'future'};
+            const k=AnnualLeaveCore.cycleIndexOf(join,todayYmd);
+            const years=Math.max(0,k)+1;
+            const dur=_seDurationText(_seMonthsBetween(join,todayYmd));
+            return {text:`입사 ${_seYmdDot(join)} · ${dur} (${years}년차)`, kind:'active', years};
+        }
+        // ── 👥 직원 카드 관리 메뉴 (⋯ 1개 → 🔑 비밀번호 초기화 · ✏️ 정보 수정 · 🗑️ 삭제) ──
+        //   document.body 에 하나만 붙인다. 모바일(<768 또는 body.mui-on)은 바텀시트, 그 외는 팝오버.
+        let _seEmpMenuState=null;   // {id, btn, el, back}
+        function _seEmpMenuItemsHtml(emp){
+            const jid=String(emp.id).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+            const hasLogin=!!emp.email;   // 이메일 또는 ID(@lumi.local) 계정이 있으면 비번 초기화 가능
+            const pw=hasLogin
+                ?`<button type="button" role="menuitem" class="se-emp-mi" onclick="_seCloseEmpMenu();_seResetEmployeePassword('${jid}')">🔑 비밀번호 초기화</button>`
+                :`<button type="button" role="menuitem" class="se-emp-mi" disabled aria-disabled="true" title="로그인 미설정">🔑 비밀번호 초기화 <span class="se-emp-mi-sub">로그인 미설정</span></button>`;
+            return pw
+                +`<button type="button" role="menuitem" class="se-emp-mi" onclick="_seCloseEmpMenu();_seOpenEmployeeModal('${jid}')">✏️ 정보 수정</button>`
+                +`<div class="se-emp-mi-sep" role="separator"></div>`
+                +`<button type="button" role="menuitem" class="se-emp-mi danger" onclick="_seCloseEmpMenu();_seDeleteEmployee('${jid}')">🗑️ 삭제</button>`;
+        }
+        function _seEmpMenuIsSheet(){
+            return (document.body&&document.body.classList.contains('mui-on')) || (window.innerWidth||1024)<768;
+        }
+        function _seCloseEmpMenu(){
+            const st=_seEmpMenuState; _seEmpMenuState=null;
+            if(!st) return;
+            try{ st.el&&st.el.remove(); }catch(_){}
+            try{ st.back&&st.back.remove(); }catch(_){}
+            try{ if(st.btn){ st.btn.setAttribute('aria-expanded','false'); } }catch(_){}
+            document.removeEventListener('pointerdown',_seEmpMenuOutside,true);
+            document.removeEventListener('keydown',_seEmpMenuKey,true);
+            window.removeEventListener('resize',_seCloseEmpMenu);
+            window.removeEventListener('scroll',_seEmpMenuScroll,true);
+        }
+        function _seEmpMenuOutside(ev){
+            const st=_seEmpMenuState; if(!st) return;
+            if(st.el&&st.el.contains(ev.target)) return;
+            if(st.btn&&st.btn.contains(ev.target)) return;   // 트리거 클릭은 토글이 처리
+            _seCloseEmpMenu();
+        }
+        function _seEmpMenuKey(ev){
+            if(ev.key==='Escape'){ const b=_seEmpMenuState&&_seEmpMenuState.btn; _seCloseEmpMenu(); try{ b&&b.focus(); }catch(_){} ev.stopPropagation(); }
+        }
+        function _seEmpMenuScroll(ev){
+            const st=_seEmpMenuState; if(!st||st.sheet) return;
+            if(st.el&&st.el.contains(ev.target)) return;
+            _seCloseEmpMenu();
+        }
+        function _seToggleEmpMenu(btn,id){
+            const was=_seEmpMenuState&&_seEmpMenuState.id===id&&_seEmpMenuState.btn===btn;
+            _seCloseEmpMenu();
+            if(was) return;   // 열려 있던 ⋯ 를 다시 누르면 닫기만
+            const emp=(_staffAdminEmployees||[]).find(x=>String(x.id)===String(id));
+            if(!emp) return;
+            const sheet=_seEmpMenuIsSheet();
+            const el=document.createElement('div');
+            el.className='se-emp-menu'+(sheet?' sheet':'');
+            el.setAttribute('role','menu');
+            el.setAttribute('aria-label',(emp.name||'직원')+' 관리');
+            el.innerHTML=(sheet?`<div class="se-emp-menu-title">${_esc(emp.name||String(emp.id))} 관리</div>`:'')+_seEmpMenuItemsHtml(emp);
+            let back=null;
+            if(sheet){
+                back=document.createElement('div');
+                back.className='se-emp-menu-back';
+                back.addEventListener('click',_seCloseEmpMenu);
+                document.body.appendChild(back);
+            }
+            document.body.appendChild(el);
+            if(!sheet){
+                const r=btn.getBoundingClientRect();
+                const vw=window.innerWidth, vh=window.innerHeight;
+                const w=el.offsetWidth, h=el.offsetHeight;
+                let left=Math.min(r.right-w, vw-w-8); left=Math.max(8,left);
+                let top=r.bottom+4;
+                if(top+h>vh-8) top=Math.max(8,r.top-h-4);   // 아래 자리가 없으면 위로
+                el.style.left=left+'px'; el.style.top=top+'px';
+            }
+            btn.setAttribute('aria-expanded','true');
+            _seEmpMenuState={id, btn, el, back, sheet};
+            document.addEventListener('pointerdown',_seEmpMenuOutside,true);
+            document.addEventListener('keydown',_seEmpMenuKey,true);
+            window.addEventListener('resize',_seCloseEmpMenu);
+            window.addEventListener('scroll',_seEmpMenuScroll,true);
+            try{ const f=el.querySelector('.se-emp-mi:not([disabled])'); f&&f.focus({preventScroll:true}); }catch(_){}
+        }
         function _renderStaffEmployees(el){
+            _seCloseEmpMenu();   // 다시 그릴 때 열린 관리 메뉴를 남기지 않는다
             const all=_staffAdminEmployees||[];
             const cntActive=all.filter(e=>!_seIsRetired(e)).length;
             const cntInactive=all.filter(e=>_seIsRetired(e)).length;
@@ -18591,18 +18728,15 @@
                 const testBadge=e.isTestAccount
                     ?' <span style="background:#fef3c7;color:#92400e;font-size:.7rem;padding:1px 7px;border-radius:var(--r-sm)">🧪 테스트</span>':'';
                 const jid=String(e.id).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
-                const hasLogin=!!e.email;   // 이메일 또는 ID(@lumi.local) 계정이 있으면 비번 초기화 가능
-                const pwBtn=hasLogin
-                    ?`<button onclick="_seResetEmployeePassword('${jid}')" style="background:#fff;color:#7a5b2e;border:1px solid #c9a86a;font-size:.78rem;padding:.35rem .6rem;border-radius:var(--r-sm);cursor:pointer;flex-shrink:0">🔑 비번</button>`
-                    :'';
-                return `<div style="border:1px solid #e5e7eb;border-radius:var(--r);padding:.7rem .8rem;margin-bottom:.5rem;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap">
+                const tm=_seEmployeeTenureMeta(e,getToday());
+                const tenureLine=`<div class="se-emp-tenure" data-tenure-kind="${tm.kind}" style="font-size:.72rem;color:#9ca3af;margin-top:.1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_esc(tm.text)}</div>`;
+                return `<div class="se-emp-card" data-emp-id="${_esc(String(e.id))}" style="border:1px solid #e5e7eb;border-radius:var(--r);padding:.7rem .8rem;margin-bottom:.5rem;display:flex;align-items:center;gap:.5rem">
                     <div style="flex:1;min-width:0">
                         <div style="font-weight:600;font-size:.92rem">${_esc(e.name||e.id)} <span style="font-weight:400;color:#6b7280;font-size:.78rem">${_esc(roleL)}</span> ${statusBadge}${testBadge}</div>
                         <div style="font-size:.75rem;color:#6b7280;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${loginInfo}</div>
+                        ${tenureLine}
                     </div>
-                    ${pwBtn}
-                    <button onclick="_seOpenEmployeeModal('${jid}')" style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;font-size:.78rem;padding:.35rem .6rem;border-radius:var(--r-sm);cursor:pointer;flex-shrink:0">수정</button>
-                    <button onclick="_seDeleteEmployee('${jid}')" style="background:#fff;color:#dc2626;border:1px solid #fecaca;font-size:.78rem;padding:.35rem .6rem;border-radius:var(--r-sm);cursor:pointer;flex-shrink:0">삭제</button>
+                    <button type="button" class="se-emp-more" onclick="_seToggleEmpMenu(this,'${jid}')" aria-haspopup="menu" aria-expanded="false" aria-label="직원 관리" title="직원 관리">⋯</button>
                 </div>`;
             }).join('');
             el.innerHTML=`

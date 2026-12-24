@@ -819,3 +819,16 @@
     ＋ 는 `aria-label="추가"`(title 에 오더명) · 추가 토스트 `📦 {오더} · 추가`. 캐시 `consult-sets-tab.js`·`consult-chart-tab.js` `?v=20261224w`.
   · 오더 줄의 `원내`/`숨김` 태그는 `sourceSetId` 로 패널 문서(`ConsultSetsTab._state.ts`)를 찾아 표시(오더 필드 추가 없음).
 - 테스트: `node --test test/consult`(`consult-chart-hierarchy.test.mjs` 6 · `treatment-sets-*` · `sync-treatment-sets`) · 규칙 `test/rules/treatment-sets.rules.test.mjs`(에뮬레이터).
+
+## 👥 STAFF 관리 직원 카드 — 입사일·몇년차 · ⋯ 관리 메뉴 (2026-12-25 · 원장님 02:36)
+
+- `_renderStaffEmployees` 카드 3번째 줄(회색 .72rem) = `_seEmployeeTenureMeta(emp, getToday())` → `{text, kind}`:
+  재직 `입사 YYYY.MM.DD · N년 M개월 (K년차)` — K = `AnnualLeaveCore.cycleIndexOf(joinDate, 오늘)+1`(연차 주기와 같은 기준, 1년 미만 = 1년차, 2/29 입사 → 평년 3/1) ·
+  기간은 달력 개월 차(`_seMonthsBetween`, 문자열 비교 — getTenure 의 365.25일 나눗셈 안 씀) · 미등록/형식 오류 `입사일 미등록` · 미래 `입사 예정 …` ·
+  퇴사(`status:'inactive'` 또는 resignDate 지남) `입사 … ~ 퇴사 …`(퇴사일 없으면 `· 퇴사일 미등록`, 년차 없음). joinDate → hireDate 폴백. 읽기만 한다.
+- 카드 우측 버튼은 `⋯`(`.se-emp-more`, 40×40, aria-haspopup="menu") 1개 → `_seToggleEmpMenu(btn,id)` 가 document.body 에 메뉴 하나만 붙인다
+  (모바일 `body.mui-on`·<768px = 바텀시트+배경, 그 외 = fixed 팝오버, 아래 자리가 없으면 위로). 항목 `_seEmpMenuItemsHtml` = 🔑 비밀번호 초기화(로그인 없으면 disabled) ·
+  ✏️ 정보 수정 · 구분선 · 🗑️ 삭제 — 각각 `_seCloseEmpMenu()` 후 기존 `_seResetEmployeePassword`·`_seOpenEmployeeModal`·`_seDeleteEmployee` 그대로.
+  바깥 클릭·Esc·리사이즈·(팝오버) 스크롤·같은 ⋯ 재클릭·다시 그리기(`_renderStaffEmployees` 맨 앞)에서 닫힌다.
+- 모바일 FAB 여백: `body.mui-on #staffAdminBody{padding-bottom:calc(var(--fab-size) + 24px + safe-area)}`.
+- 테스트: `node --test test/ui/staff-employee-tenure.test.mjs`.
