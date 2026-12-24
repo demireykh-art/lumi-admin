@@ -50,7 +50,8 @@
     var st = document.createElement('style');
     st.id = 'csStyle';
     st.textContent = ''
-      + '.cs-panel{border:1px solid #e5e7eb;border-radius:10px;padding:8px;margin:0 0 12px;background:#fafafa}'
+      // 3층 하이라키(12/24): 패널 = 흰 카드 · 차콜 글자 · 3층 정보(개수·가격·배지·footer)는 --text-muted 작은 글씨 — staff.html :root 토큰만
+      + '.cs-panel{border:1px solid var(--border,#e8e4df);border-radius:var(--r-sm,8px);padding:8px;margin:0 0 12px;background:var(--bg-card,#fff);color:var(--text,#2c2c2c)}'
       + '.cs-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
       + '.cs-head b{font-size:.9rem}'
       + '.cs-in{flex:1;min-width:120px;padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;font-size:.85rem;box-sizing:border-box}'
@@ -67,12 +68,25 @@
       + '.cs-pend{display:inline-block;background:#fef3c7;color:#92400e;border-radius:6px;padding:0 6px;font-size:.72rem;margin-left:4px;font-weight:600}'
       + '.cs-off{display:inline-block;background:#e5e7eb;color:#4b5563;border-radius:6px;padding:0 6px;font-size:.72rem;margin-left:4px}'
       + '.cs-empty{color:#9ca3af;font-size:.8rem;padding:4px 18px}'
-      + '.cs-tsname{padding-left:12px}'
-      + '.cs-leaf{flex:1;min-width:0;font-size:.82rem;padding:4px 4px 4px 22px}'
-      + '.cs-price{color:#111827;font-size:.78rem;font-weight:600;white-space:nowrap}'
-      + '.cs-int{display:inline-block;background:#f3f4f6;color:#6b7280;border-radius:6px;padding:0 5px;font-size:.68rem;margin-left:4px}'
-      + '.cs-recent{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}'
-      + '.cs-chip{border:1px solid #c7d2fe;background:#eef2ff;border-radius:999px;padding:3px 10px;font-size:.78rem;cursor:pointer}'
+      + '.cs-tree .cs-cat{font-size:12px;font-weight:800;padding:6px 2px;border-top:1px solid #f1eee9;color:var(--text,#2c2c2c);font-family:inherit}'
+      + '.cs-tree .cs-cat:first-child{border-top:0}'
+      + '.cs-tree .cs-sub{font-size:12px;font-weight:600;padding:4px 2px 4px 10px;color:var(--text,#2c2c2c);font-family:inherit}'
+      + '.cs-n{color:var(--text-muted,#9a9a9a);font-size:10px;font-weight:600;margin-left:4px;font-variant-numeric:tabular-nums}'
+      + '.cs-ts{display:flex;align-items:center;gap:6px;min-height:26px;padding:1px 2px 1px 10px}'
+      + '.cs-ts.leaf{padding-left:22px}'
+      + '.cs-ts .nm{flex:1;min-width:0;font-size:12px;line-height:1.3;word-break:keep-all;overflow-wrap:anywhere}'
+      + '.cs-ts .nm .rg{color:var(--text-secondary,#6b6b6b);font-size:11px;margin-left:3px}'
+      + '.cs-ts .nm .path{display:block;color:var(--text-muted,#9a9a9a);font-size:10px}'
+      + '.cs-price{color:var(--text-secondary,#6b6b6b);font-size:10.5px;white-space:nowrap;font-variant-numeric:tabular-nums}'
+      + '.cs-pp{color:var(--orange,#c4956a);font-size:10px;font-weight:700;white-space:nowrap}'
+      + '.cs-int{display:inline-block;background:#f1ede7;color:var(--primary-dark,#7a6b5a);border-radius:4px;padding:0 4px;font-size:9.5px;font-weight:700;margin-left:4px;vertical-align:1px}'
+      + '.cs-plus{flex:0 0 auto;width:20px;height:20px;padding:0;border:1px solid var(--border,#e8e4df);border-radius:5px;background:#fff;color:var(--text,#2c2c2c);font-size:13px;line-height:1;font-weight:700;cursor:pointer;font-family:inherit}'
+      + '.cs-plus:hover{background:var(--text,#2c2c2c);border-color:var(--text,#2c2c2c);color:#fff}'
+      + '.cs-sec{font-size:10.5px;font-weight:700;color:var(--text-muted,#9a9a9a);margin:6px 2px 2px}'
+      + '.cs-recent{margin:0 0 6px;padding-bottom:4px;border-bottom:1px solid #f1eee9}'
+      + '.cs-foot{margin-top:8px;padding-top:6px;border-top:1px solid #f1eee9;font-size:10px;color:var(--text-muted,#9a9a9a);line-height:1.4}'
+      + '.cs-head .cs-cnt{font-size:10px;color:var(--text-muted,#9a9a9a);font-weight:600;flex:1}'
+      + '.cs-head .cs-in{flex-basis:100%;order:3}'
       + '.cs-box{border:1px solid #e5e7eb;background:#fff;border-radius:8px;padding:8px;margin:6px 0}'
       + '.cs-box .ln{font-size:.82rem;margin:2px 0}'
       + '.cs-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}'
@@ -85,6 +99,7 @@
       + '@media (max-width:767.98px){'
       +   '.cs-panel{padding:8px}'
       +   '.cs-btn,.cs-cat,.cs-sub,.cs-name,.cs-in{min-height:48px}'
+      +   '.cs-in{font-size:16px}.cs-ts{min-height:48px}.cs-plus{width:40px;height:40px;font-size:18px}'
       +   '.cs-row{gap:8px}'
       +   '.cs-grid{grid-template-columns:1fr}'
       +   '.cs-modal{padding:8px}.cs-modal .card{padding:16px;max-height:94vh}'
@@ -228,57 +243,68 @@
   function findTs(id) { for (var i = 0; i < S.ts.length; i++) if (S.ts[i].id === id) return S.ts[i]; return null; }
   function tsPrice(o) {
     var t = SL.orderPriceText(o);
-    return t ? '<span class="cs-price">' + esc(t) + '</span>' : '<span class="cs-pend">가격 확인</span>';
+    return t ? '<span class="cs-price">' + esc(t) + '</span>' : '<span class="cs-pp">가격 확인</span>';
   }
+  /** 미세 배지: 원내만 → 원내 · 숨김 → 숨김 (홈페이지 비노출). VIP·HOT 은 트리에 없다 */
   function tsBadges(o) {
-    return (o.visibility === '숨김' || o.visibility === '원내만' ? '<span class="cs-int" title="홈페이지 비노출 내부 오더">내부</span>' : '')
-      + (o.deposit ? '<span class="cs-int" title="예약금 대상">예약금</span>' : '');
+    return (o.visibility === '원내만' ? '<span class="cs-int" title="원내 전용 · 홈페이지 비노출">원내</span>' : '')
+      + (o.visibility === '숨김' ? '<span class="cs-int" title="홈페이지 숨김 · 내부 오더">숨김</span>' : '');
   }
   function tsAddBtn(o) {
-    return H().canOrder ? '<button type="button" class="cs-btn pri" data-cs="tsAdd" data-id="' + esc(o.id) + '" title="오더에 추가" aria-label="' + esc(SL.tsLabel(o)) + ' 오더 추가">＋</button>' : '';
+    return H().canOrder ? '<button type="button" class="cs-plus" data-cs="tsAdd" data-id="' + esc(o.id) + '" title="오더에 추가" aria-label="' + esc(SL.tsLabel(o)) + ' 오더 추가">＋</button>' : '';
   }
-  function tsLeafRow(o, text) {
-    return '<div class="cs-row"><span class="cs-leaf">' + esc(text) + tsBadges(o) + '</span>' + tsPrice(o) + tsAddBtn(o) + '</div>';
+  /** 한 줄: 이름(+범위) · 배지 · 가격 · ＋ */
+  function tsLine(o, nameHtml, cls) {
+    return '<div class="cs-ts' + (cls ? ' ' + cls : '') + '"><span class="nm">' + nameHtml + tsBadges(o) + '</span>' + tsPrice(o) + tsAddBtn(o) + '</div>';
+  }
+  function tsLeafRow(o, text) { return tsLine(o, esc(text), 'leaf'); }
+  function tsCounts() {
+    var internal = 0;
+    S.ts.forEach(function (o) { if (o.visibility === '숨김' || o.visibility === '원내만') internal++; });
+    return { total: S.ts.length, shown: S.ts.length - internal, internal: internal };
+  }
+  function tsFootHtml() {
+    var c = tsCounts();
+    return '<div class="cs-foot">수가표 자동 연동 · 노출 ' + c.shown + ' + 내부 ' + c.internal + ' · 30분 내 반영</div>';
   }
   function tsTreeHtml() {
     var h = '';
     var rec = recentIds().map(findTs).filter(Boolean);
     if (rec.length && H().canOrder) {
-      h += '<div class="cs-muted">🕘 최근 사용</div><div class="cs-recent">' + rec.map(function (o) {
-        return '<button type="button" class="cs-chip" data-cs="tsAdd" data-id="' + esc(o.id) + '" title="오더에 추가">＋ ' + esc(SL.tsLabel(o)) + '</button>';
+      h += '<div class="cs-recent"><div class="cs-sec">⭐ 최근 사용</div>' + rec.map(function (o) {
+        return tsLine(o, esc(o.name) + (o.range ? '<span class="rg">' + esc(o.range) + '</span>' : ''), '');
       }).join('') + '</div>';
     }
+    h += '<div class="cs-tree">';
     SL.buildOrderTree(S.ts).forEach(function (c) {
       var open = !!S.tsOpen[c.cat];
-      h += '<button type="button" class="cs-cat" data-cs="tsToggle" data-id="' + esc(c.cat) + '"><span>' + esc(c.cat) + ' <span class="cs-code">' + c.count + '</span></span><span>' + (open ? '▾' : '▸') + '</span></button>';
+      h += '<button type="button" class="cs-cat" data-cs="tsToggle" data-id="' + esc(c.cat) + '" aria-expanded="' + (open ? 'true' : 'false') + '"><span>' + esc(c.cat) + '<span class="cs-n">' + c.count + '</span></span><span class="cs-n">' + (open ? '▾' : '▸') + '</span></button>';
       if (!open) return;
-      h += '<div class="cs-list">';
       c.names.forEach(function (n) {
-        if (n.leaves.length === 1) {                   // leaf 1개 = 시술명 줄에서 바로 추가
+        if (n.leaves.length === 1) {                   // 범위 1개 = 시술명 줄에서 바로 ＋
           var o = n.leaves[0];
-          h += '<div class="cs-row cs-tsname"><span class="cs-leaf" style="padding-left:4px;font-weight:600">' + esc(n.name)
-            + (SL.tsLeaf(o) !== '(기본)' ? ' <span class="cs-code">' + esc(SL.tsLeaf(o)) + '</span>' : '') + tsBadges(o) + '</span>' + tsPrice(o) + tsAddBtn(o) + '</div>';
+          h += tsLine(o, esc(n.name) + (SL.tsLeaf(o) !== '(기본)' ? '<span class="rg">' + esc(SL.tsLeaf(o)) + '</span>' : ''), '');
           return;
         }
         var key = c.cat + '|' + n.name, no = !!S.tsOpen[key];
-        h += '<button type="button" class="cs-sub" data-cs="tsToggle" data-id="' + esc(key) + '"><span>' + esc(n.name) + ' <span class="cs-code">' + n.count + '</span></span><span>' + (no ? '▾' : '▸') + '</span></button>';
+        h += '<button type="button" class="cs-sub" data-cs="tsToggle" data-id="' + esc(key) + '" aria-expanded="' + (no ? 'true' : 'false') + '"><span>' + esc(n.name) + '<span class="cs-n">' + n.count + '</span></span><span class="cs-n">' + (no ? '▾' : '▸') + '</span></button>';
         if (no) n.leaves.forEach(function (o) { h += tsLeafRow(o, SL.tsLeaf(o)); });
       });
-      h += '</div>';
     });
+    h += '</div>';
     return h;
   }
   function tsBodyHtml() {
-    if (S.tsErr) return '<div class="cs-muted" style="color:#b45309">⚠ ' + esc(S.tsErr) + '</div>';
+    if (S.tsErr) return '<div class="cs-muted" style="color:var(--orange,#c4956a)">⚠ ' + esc(S.tsErr) + '</div>';
     if (!S.tsLoaded) return '<div class="cs-muted">수가표 오더 불러오는 중…</div>';
     if (!S.ts.length) return '<div class="cs-muted" id="csEmpty">' + TS_EMPTY + '</div>';
     if (S.q.trim()) {
       var res = SL.searchOrders(S.ts, S.q, 40);
-      return res.length ? res.map(function (o) {
-        return '<div class="cs-muted" style="margin-top:4px">' + esc(o.cat) + ' › ' + esc(o.name) + '</div>' + tsLeafRow(o, SL.tsLeaf(o));
-      }).join('') : '<div class="cs-muted">검색 결과 없음</div>';
+      return (res.length ? res.map(function (o) {
+        return tsLine(o, '<span class="path">' + esc(o.cat) + '</span>' + esc(o.name) + (o.range ? '<span class="rg">' + esc(o.range) + '</span>' : ''), '');
+      }).join('') : '<div class="cs-muted">검색 결과 없음</div>') + tsFootHtml();
     }
-    return tsTreeHtml();
+    return tsTreeHtml() + tsFootHtml();
   }
   function bodyHtml() {
     if (!S.manage) return tsBodyHtml();
@@ -298,14 +324,17 @@
     if (!el || !el.isConnected) return;
     var body = el.querySelector('#csBody');
     if (body) body.innerHTML = bodyHtml();
+    var cnt = el.querySelector('#csCount');           // 검색창은 다시 만들지 않는다(타이핑 중 포커스 유지)
+    if (cnt) cnt.textContent = S.manage ? '' : (S.tsLoaded ? '수가표 ' + S.ts.length + '개 오더' : '');
   }
   function shell() {
     var h = H();
     return '<div class="cs-panel">'
-      + '<div class="cs-head"><b>📦 ' + (S.manage ? '세트 마스터' : '세트오더') + '</b><input type="search" class="cs-in" id="csQ" placeholder="' + (S.manage ? '세트명·코드·분류 검색' : '시술명·범위·분류 검색') + '" autocomplete="off" value="' + esc(S.q) + '">'
-      + (h.canEdit ? '<button type="button" class="cs-btn' + (S.manage ? ' on' : '') + '" data-cs="manage">⚙ 관리</button>' : '')
-      + (h.canEdit && S.manage ? '<button type="button" class="cs-btn" data-cs="import">📥 베가스 코드 붙여넣기</button>' : '')
-      + '<button type="button" class="cs-btn" data-cs="reload" title="세트 다시 불러오기">↻</button></div>'
+      + '<div class="cs-head"><b>📦 ' + (S.manage ? '세트 마스터' : '세트') + '</b><span class="cs-cnt" id="csCount"></span>'
+      // ⚙ 관리 · 📥 베가스 붙여넣기는 트리에서 뺐다(12/24 3층 하이라키). 예전 consultSets 편집 UI 는 ConsultSetsTab.manage(true) 로만 연다(보존)
+      + (h.canEdit && S.manage ? '<button type="button" class="cs-btn on" data-cs="manage">⚙ 관리 닫기</button><button type="button" class="cs-btn" data-cs="import">📥 베가스 코드 붙여넣기</button>' : '')
+      + '<button type="button" class="cs-btn" data-cs="reload" title="수가표 오더 다시 불러오기" aria-label="다시 불러오기">↻</button>'
+      + '<input type="search" class="cs-in" id="csQ" placeholder="' + (S.manage ? '세트명·코드·분류 검색' : '🔍 시술명·범위·분류 검색') + '" autocomplete="off" value="' + esc(S.q) + '"></div>'
       + '<div id="csBody"></div></div>';
   }
 
@@ -538,5 +567,12 @@
     if (S.manage && !S.loaded) loadSets(false);
   }
 
-  window.ConsultSetsTab = { render: render, reload: function () { return S.manage ? loadSets(true) : load(true); }, _state: S };
+  /** 예전 세트 마스터(consultSets) 편집 화면 — 트리 헤더에서 뺀 뒤 복구·관리용 진입점 (원장·상담 권한일 때만) */
+  function manage(on) {
+    if (!S.el || !H().canEdit) return false;
+    S.manage = on !== false; S.el.innerHTML = shell(); draw();
+    if (S.manage && !S.loaded) loadSets(false);
+    return true;
+  }
+  window.ConsultSetsTab = { render: render, manage: manage, reload: function () { return S.manage ? loadSets(true) : load(true); }, _state: S };
 })();

@@ -131,7 +131,7 @@
       // 편집창 = 슬림 바 + 스크롤 본문(.cc-edit-body) + 하단 바 — 하단 바가 본문(원장 메모)을 덮지 않는다
       +   T + '#ccInput{display:flex;flex-direction:column;height:calc(100vh - 150px);min-height:560px;padding:0;overflow:hidden}'
       +   T + '.cc-edit-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 .75rem}'
-      +   T + '.cc-stickybar{position:relative;margin:0;border-radius:0 0 var(--r-sm) var(--r-sm)}'
+      +   T + '#ccInput .cc-stickybar{position:relative;margin:0;border-radius:0 0 var(--r-sm) var(--r-sm)}'   // id 로 뒤쪽 기본 규칙(음수 margin)보다 우선
       +   T + '.cc-slim{padding:.55rem .75rem 0}'
       +   T + '.cc-col-sets{position:sticky;top:8px;max-height:calc(100vh - 24px);overflow-y:auto}'
       +   T + '.cc-col-sets .cs-panel{margin:0}'

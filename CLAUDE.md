@@ -801,3 +801,19 @@
   홈 오늘 공지·날짜 패널·출퇴근 탭 공지는 예전 `_noticeRowHtml` 그대로. 공지 데이터·규칙 변경 없음(공지 댓글 기능은 원래 없음).
 - 💡 수정요청사항 목록은 ▼/▲ 버튼만 추가(2줄 말줄임·메타·완료·삭제 그대로).
 - 테스트: `node --test test/consult/desk-alerts.test.mjs test/ui/staff-notice-accordion.test.mjs`.
+
+## 🎨 상담 차트 3층 하이라키 UI · 📦 세트 트리 = treatmentSets (2026-12-24 · 원장님 20:58/21:21)
+
+- 데이터(작업 A): 세트 트리 원천 = 수가표 시트 → 홈페이지 저장소 sync-price(`build-internal-orders.py`, 30분 launchd) → `~/.lumi-sync-price/internal-orders.json`
+  → **`scripts/sync-treatment-sets.mjs --apply`** → `treatmentSets/{ts_…}`(145건 · 18카테고리 · 85시술명 · VIP PROGRAM·HOT PROGRAM 제외). 규칙 읽기 signedIn · 쓰기 false(Admin SDK 만).
+  상태 `treatmentSetsSync/state`. 패널은 쓰지 않는다. 예전 `consultSets` 편집 UI 는 코드·컬렉션 보존, 진입은 `ConsultSetsTab.manage(true)` 만(트리 헤더에서 ⚙·📥 제거).
+- 화면(작업 B, 표현만 — id·data-act·저장·금액 계산·`_chartCanEdit` 불변): 4단 `22/18/38/22fr`(1440px ≈ 305/249/527/305).
+  1층 = 차콜 정체성(이름·#차트·📞 + [수정]=좌측 카드 연락처 행) · 2층 = 저장 하나만 `.cc-btn.pri` · 3층 = `--text-muted` 10~11px 접이식.
+  상태색은 알러지 pill(`--red`)·수납완료 토글 활성(`--green`)·가격 확인(`--orange`) 세 곳만. 토큰은 `#tab-consultChart{--cc-*}` 별칭(:root 에 새 색 없음).
+  · ⚠ 주의: 비면 회색 `＋ 주의 추가`, 있으면 빨간 pill + × · 입력칸은 `cautionOpen` 때만(Enter 저장 · Esc 닫기).
+  · 좌측 카드 1장 `.cc-ctx-card` compact 행(오늘 주소증 → 원장 창 #ccCC 로 이동 / 공유 메모 / 바우처 / 사진 / 최근 경과) — `S.ctxOpen[key]` 펼침.
+  · 편집창 = 슬림 바 2줄(날짜·역할 세그먼트·배지 / 방문유형·구분) + `#ccEditBody` 스크롤 + 하단 바. ≥1100px 에서 `#ccInput` 은 flex 열(높이 100vh−150) → 하단 바가 원장 메모를 덮지 않는다.
+    스텝 창은 기본 접힘(`staffToggle`, 스텝 계정·roleJump 'staff' 는 펼침 — DOM 은 늘 있어 absorbInputs 그대로).
+  · 하단 바: 합계·잔금 + `할인 · 예약금 ▾`(#ccPayAdj 안 #ccDisc·#ccDep) → 가격 확인 줄 #ccPendLine → 저장(Primary)·베가스 복사(Outline)·수납대기(Ghost)·수납완료(☐ 토글, paid 일 때만 초록 ✅).
+  · 오더 줄의 `원내`/`숨김` 태그는 `sourceSetId` 로 패널 문서(`ConsultSetsTab._state.ts`)를 찾아 표시(오더 필드 추가 없음).
+- 테스트: `node --test test/consult`(`consult-chart-hierarchy.test.mjs` 6 · `treatment-sets-*` · `sync-treatment-sets`) · 규칙 `test/rules/treatment-sets.rules.test.mjs`(에뮬레이터).
