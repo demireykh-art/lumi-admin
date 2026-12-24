@@ -90,3 +90,49 @@ test('예전 care 트랙 — 표시는 되지만 새 예약은 막는다', () =>
   assert.equal(B.isSlotAvailable({ config: CFG, trackId: 'skin', date: TUE, start: '10:00' }).ok, true);
   assert.equal(B.isSlotAvailable({ config: CFG, trackId: 'yoo', date: TUE, start: '10:00', staff: { employees: EMP, leaveRequests: [lv('d1', '반차(오전)', 'approved')] } }).reason, 'noSlot');
 });
+
+// ── 2026-12-24 실데이터 갭: 운영 employees 에 유경훈 문서가 없어 yoo 트랙이 매일 noStaff ──
+//   원장님이 14:17 등록(doc id '유경훈', staffId 'ykh', email highkickyoo@gmail.com) → 코드 변경 없이 데이터로 해소.
+//   아래는 같은 일이 다시 생기지 않게 실데이터 모양(테스트 계정 consult_1 포함)으로 고정.
+const LIVE_DOCS = [
+  { id: '유경훈', name: '유경훈', role: 'doctor', status: 'active', resignDate: '', joinDate: '2020-02-01', isTestAccount: false, staffId: 'ykh', email: 'highkickyoo@gmail.com' },
+  { id: '김민정', name: '김민정', role: 'doctor', status: 'active', resignDate: '', joinDate: '2026-02-02', isTestAccount: false },
+  { id: 'consult_1', name: 'consult_1', role: 'doctor', status: 'active', resignDate: '', joinDate: '2026-09-15', isTestAccount: true, email: 'consult_1@lumi.local' }
+];
+const names = (r) => r.staffing.members.map(m => m.name);
+
+test('① ykh(유경훈·doctor·active) 등록 → yoo 트랙 담당 1명·슬롯 열림', () => {
+  const r = day('yoo', [], TUE, LIVE_DOCS);
+  assert.equal(r.open, true); assert.deepEqual(names(r), ['유경훈']);
+  assert.ok(B.slotsForDay({ config: CFG, trackId: 'yoo', date: TUE, staff: { employees: LIVE_DOCS, leaveRequests: [] } }).slots.length > 0);
+  // 등록 전(유경훈 문서 없음) 상태 재현 → noStaff
+  assert.equal(day('yoo', [], TUE, LIVE_DOCS.filter(e => e.id !== '유경훈')).offReason, 'noStaff');
+});
+
+test('② isTestAccount:true 원장은 담당에서 제외 (이름이 같아도)', () => {
+  const r = day('yoo', [], TUE, [{ id: 't', name: '유경훈', role: 'doctor', status: 'active', isTestAccount: true }]);
+  assert.equal(r.offReason, 'noStaff'); assert.deepEqual(names(r), []);
+});
+
+test('③ 테스트 doctor(consult_1)는 yoo·kim 트랙 어디에도 안 잡힘', () => {
+  for (const t of ['yoo', 'kim']) assert.ok(!names(day(t, [], TUE, LIVE_DOCS)).includes('consult_1'), t);
+  assert.deepEqual(names(day('kim', [], TUE, LIVE_DOCS)), ['김민정']);
+  // consult_1 만 남으면 원장 트랙은 닫힘(테스트 계정으로 열리지 않음)
+  const onlyTest = LIVE_DOCS.filter(e => e.isTestAccount);
+  assert.equal(day('yoo', [], TUE, onlyTest).offReason, 'noStaff'); assert.equal(day('kim', [], TUE, onlyTest).offReason, 'noStaff');
+});
+
+test('④ 매칭은 role + 이름(부분일치)만 — 이메일·staffId 는 쓰지 않음', () => {
+  // 이메일 오타(highkicyoo)여도 이름이 맞으면 담당
+  assert.deepEqual(names(day('yoo', [], TUE, [{ ...LIVE_DOCS[0], email: 'highkicyoo@gmail.com', staffId: '' }])), ['유경훈']);
+  // 이메일·staffId 가 유경훈 것이어도 이름이 다르면 담당 아님
+  assert.equal(day('yoo', [], TUE, [{ id: 'x', name: '다른원장', role: 'doctor', status: 'active', email: 'highkickyoo@gmail.com', staffId: 'ykh' }]).offReason, 'noStaff');
+  // role 이 doctor 가 아니면 이름이 같아도 담당 아님
+  assert.equal(day('yoo', [], TUE, [{ ...LIVE_DOCS[0], role: 'desk' }]).offReason, 'noStaff');
+});
+
+test('입사일이 미래면 그 날짜 전엔 담당 제외', () => {
+  const emp = [{ ...LIVE_DOCS[0], joinDate: '2027-01-01' }];
+  assert.equal(day('yoo', [], TUE, emp).offReason, 'noStaff');
+  assert.deepEqual(names(day('yoo', [], SAT, emp)), ['유경훈']);
+});
