@@ -180,7 +180,7 @@
       + T + '.cc-cpill{display:inline-flex;align-items:center;gap:2px;height:26px;box-sizing:border-box;padding:0 4px 0 10px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--cc-danger);background:var(--cc-danger-bg);border:1px solid var(--cc-danger-line);max-width:100%}'
       + T + '.cc-cpill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
       + T + '.cc-cpill .cc-x{color:var(--cc-danger);font-size:13px;padding:0 4px}'
-      + T + '.cc-cadd{height:24px;box-sizing:border-box;padding:0 10px;border-radius:999px;border:0;background:var(--cc-soft);color:var(--cc-mute);font-size:11px;font-weight:600;font-family:inherit;cursor:pointer}'
+      + T + '.cc-cadd{height:24px;box-sizing:border-box;padding:0 10px;border-radius:999px;border:0;background:transparent;color:var(--cc-mute);font-size:11px;font-weight:600;font-family:inherit;cursor:pointer}'
       + T + '.cc-cin{display:flex;gap:6px;width:100%;margin-top:2px}'
       // ② 좌측 카드 1장 + compact 행 (라벨 62px · 행 최소 32px · 값 없으면 회색 1줄 · 클릭 = 그 행만 펼침)
       + T + '.cc-ctx-card{background:#fff;border:1px solid var(--cc-line);border-radius:var(--r-sm);overflow:hidden}'

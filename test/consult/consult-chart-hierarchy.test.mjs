@@ -17,6 +17,14 @@ test('① 주의: 빨간 2px 박스 없음 · 비면 회색 pill · 입력칸은
   assert.ok(tab.includes("eid === 'ccCautionIn') { S.cautionOpen = false; renderContext(); }"), 'Esc 닫기');
 });
 
+test('① 빈 상태: ＋ 주의 추가 는 테두리·배경 없는 회색 24px pill · 빨간 pill 은 등록된 주의에만 (B-1/2)', () => {
+  assert.ok(/\.cc-cadd\{height:24px;[^}]*border:0;background:transparent;color:var\(--cc-mute\);font-size:11px/.test(tab), '빈 pill: 배경·테두리 없음');
+  assert.ok(/\.cc-cpill\{[^}]*height:26px;[^}]*border-radius:999px;[^}]*color:var\(--cc-danger\);background:var\(--cc-danger-bg\);border:1px solid var\(--cc-danger-line\)/.test(tab), '등록 pill');
+  const ctx = slice(tab, 'function renderContext()', 'function roleLabel');
+  assert.ok(/h \+= cautions\.map\(function \(c\) \{\s*return '<span class="cc-cpill"/.test(ctx), 'cc-cpill 은 cautions 배열에서만 생성');
+  assert.ok(!/cc-danger/.test(slice(tab, "'.cc-cadd{", "'.cc-cin{")), '빈 상태 규칙에 빨강 없음');
+});
+
 test('② 좌측 카드 1장 · compact 행(라벨 62px · aria-expanded) · 상시 textarea 없음', () => {
   assert.ok(tab.includes(".cc-crow-h .lb{flex:0 0 62px") && tab.includes('min-height:32px'));
   const ctx = slice(tab, 'function renderContext()', 'function roleLabel');
