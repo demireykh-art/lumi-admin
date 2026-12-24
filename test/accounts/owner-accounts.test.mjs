@@ -66,7 +66,7 @@ test('다른 계정 변화 없음 — 5종·staff@·개인계정', () => {
 test('staff.html·mobile-ui.js 가 role-accounts.js 의 대표원장 상수를 쓴다 · 직원 명단 로직에 넣지 않는다', () => {
   assert.ok(html.includes('RoleAccounts.isOwnerAccount(e)) return \'shared\''));
   assert.ok(html.includes('RoleAccounts.sharedUser(email, SHARED_ACCOUNT_ID)'));
-  assert.ok(html.includes('role-accounts.js?v=20261224b'));
+  assert.ok(html.includes('role-accounts.js?v=20261224c'));
   assert.equal((html.match(/isOwnerAccount\(e\)\)\?'대표원장':'공용'/g) || []).length, 2);
   // 대표원장 이메일을 직접 하드코딩해 직원 명단·employees 에 넣는 코드가 없다
   assert.ok(!/employees[^\n]*clinic\.lumi@gmail\.com/.test(html));

@@ -706,9 +706,9 @@
 - 역할표 **`role-accounts.js`**(`window.RoleAccounts`, 순수) **코드 상수** — settings 문서는 권한 목록 5종 말고는 직원 누구나 쓸 수 있어서(역할표를 넣으면 아무나 원장 창으로 바꿀 수 있음) 코드에 둔다.
   항목: 표시명(데스크·간호팀·피부팀·Dr1·Ct1) · chartRole(desk 미지정=전체 / nurse·skin staff / dr1 doctor / ct1 consultant) · chartVisible · crmAccess(desk·ct1) · dr1 담당의 기본값 김민정.
 - 연결(staff.html): 공용 로그인 `currentUser = RoleAccounts.sharedUser(email)` → `_chartMyRole`·`_chartCanEdit`·`_chartDefaultTab` 이 그대로 chartRole 을 쓴다 ·
-  `_chartVisibleNow` 에 `RoleAccounts.chartVisible` 추가(crmAccess 없이 상담 차트·설문) · `showTop` 맨 앞 `RoleAccounts.isBlockedView`(staffAdmin·stockAlerts·erpDashboard·sns·dailySales 차단).
+  `_chartVisibleNow` 에 `RoleAccounts.chartVisible` 추가(crmAccess 없이 상담 차트·설문) · `showTop` 맨 앞 `RoleAccounts.isBlockedView`(staffAdmin·stockAlerts·erpDashboard·sns·dailySales 차단 — **dailySales 는 💵 매출 결산 스위치(settings/dailySales) 켠 계정만 예외 통과**, 호출부가 `{canDailySales:_dsCanSeeSales()}` 를 넘김 · 12/24 17:53 desk@).
   CRM·현황판·예약 편집은 여전히 crmAccess(규칙 `isBookingEditor`·`isCrmUser`) — dr1·nurse·skin 은 예약판 조회만, CRM 없음.
-  관리자 메뉴·데이터는 원래 bizAdmins·adminHigh·snsAccess·dailySales 목록 + 규칙이 막는다 → 5종을 그 목록에 넣지 않는 한 서버에서도 막힌다(권한 목록 쓰기는 `isAdmin()` 만, 12/23 cdbc729).
+  관리자 메뉴·데이터는 원래 bizAdmins·adminHigh·snsAccess·dailySales 목록 + 규칙이 막는다(매출 결산은 스위치를 켜면 5종도 열린다 — 나머지 4화면은 목록과 무관하게 화면 차단) → 5종을 그 목록에 넣지 않는 한 서버에서도 막힌다(권한 목록 쓰기는 `isAdmin()` 만, 12/23 cdbc729).
 - ✏️ **상담 차트 3창 전체 편집 개방 (2026-12-24 · 원장님 00:25 "전 스텝 모든 창다 수정가능하도록하자")** — 편집 범위를 chartRole 과 분리했다.
   `_chartCanEdit(section)` 은 doctor·consult·staff 모두 true(= `RoleAccounts.canEditSection`, `CHART_EDIT_ALL`). 상담 차트에 들어올 수 있는 계정(직원·관리자·5종)은 원장/실장/스텝 창 전부 편집 —
   🔒·readonly·진단 태그·오더·세트·저장 섹션 게이트가 모두 이 함수 하나를 거친다. 옛 상담 차팅·현황판 수납 전환·세트 ⚙ 관리도 같은 함수라 같이 열린다.

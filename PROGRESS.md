@@ -1,3 +1,11 @@
+# PROGRESS — 💵 매출 결산 스위치 ON 인 업무용 공용계정(desk@) 진입 허용 (2026-12-24)
+
+원장님 17:53 "desk계정에 매출보고 할수잇게해줘 / 권한이 켜져있는데 왜 안되지?"
+
+- [x] 원인: role-accounts.js BLOCKED_VIEWS 의 dailySales 무조건 차단이 settings/dailySales.emails 스위치를 무시(3090413 도입).
+- [x] `isBlockedView(email, view, opts)` — dailySales 는 `opts.canDailySales === true` 일 때만 통과. staff.html showTop 가드가 `_dsCanSeeSales()` 를 넘김. 나머지 4화면 차단·FORBIDDEN_LISTS·규칙 그대로.
+- [x] `role-accounts.js?v=20261224c` · 테스트 test/accounts 16 (추가 2: 스위치 ON/OFF 순수·showTop 가드 하네스).
+
 # PROGRESS — 🖥️ 상담 차트 데스크톱 4단 레이아웃 (베가스형 동선, 2026-12-24)
 
 원장님 12:55 "실제 입력하는 창이 너무 우측에 있어서 위치를 변경" · 13:05 개편안 확정.

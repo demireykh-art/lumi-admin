@@ -32,7 +32,9 @@
     ct1:   { local: 'ct1',   label: 'Ct1',    chartRole: 'consultant', chartVisible: true, crmAccess: true,  invCat: '',        bookingTrack: '',     isNew: true }
   };
 
-  // 업무용 공용계정에서 절대 열지 않는 화면 (showTop 라우터 가드 — 데이터는 firestore.rules 가 다시 막는다)
+  // 업무용 공용계정에서 열지 않는 화면 (showTop 라우터 가드 — 데이터는 firestore.rules 가 다시 막는다)
+  //   예외: 💵 매출 결산(dailySales)은 ⚙ 관리자 설정의 매출 결산 스위치(settings/dailySales.emails)가 켜진 계정만 통과
+  //   (원장님 12/24 17:53 desk@ 매출보고 — opts.canDailySales 로 호출부가 넘긴다)
   var BLOCKED_VIEWS = ['staffAdmin', 'stockAlerts', 'erpDashboard', 'sns', 'dailySales'];
   // 생성 스크립트가 절대 손대지 않는 권한 목록 (관리자·민감 권한)
   var FORBIDDEN_LISTS = ['bizAdmins', 'adminHigh', 'dailySales', 'snsAccess'];
@@ -83,7 +85,11 @@
   }
 
   function chartVisible(email) { var a = accountFor(email); return !!(a && a.chartVisible); }
-  function isBlockedView(email, view) { return isRoleAccount(email) && BLOCKED_VIEWS.indexOf(view) >= 0; }
+  function isBlockedView(email, view, opts) {
+    if (!isRoleAccount(email) || BLOCKED_VIEWS.indexOf(view) < 0) return false;
+    if (view === 'dailySales' && opts && opts.canDailySales === true) return false;
+    return true;
+  }
 
   /** 상담 차트 편집 판정 (staff.html _chartCanEdit 과 같은 규칙 — 테스트용).
    *  12/24 원장님 결정: chartRole 과 상관없이 세 창(doctor·consult·staff) 모두 편집. chartRole 은 defaultTab 에만 쓴다. */

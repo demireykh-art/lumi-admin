@@ -12502,9 +12502,10 @@
             // 📣 SNS 는 관리자 전용 — 홈 타일을 숨기는 것만으로는 부족해 라우터에서도 막는다.
             //    (데이터 자체는 firestore.rules 의 snsSeries 규칙이 서버에서 차단한다)
             // 🧑‍💼 업무용 공용계정(desk·nurse·skin·dr1·ct1)은 관리자 화면을 열지 않는다 — 실수로 관리자 목록에 들어가도 화면에서 한 번 더 막는다.
-            if(window.RoleAccounts && currentUser && RoleAccounts.isBlockedView(currentUser.email, view)){
+            if(window.RoleAccounts && currentUser && RoleAccounts.isBlockedView(currentUser.email, view, {canDailySales: (typeof _dsCanSeeSales==='function') && _dsCanSeeSales()})){
                 console.warn('[업무용 공용계정] 관리자 화면 차단:', view); showTopHome(); return false;
             }
+            //    ↑ 💵 매출 결산만 예외 — 매출 결산 스위치(settings/dailySales)가 켜진 계정은 통과(원장님 12/24 17:53 desk@).
             if(view==='sns' && !isSnsAdmin()){ alert('SNS 탭 권한이 없는 계정입니다.'); showTopHome(); return; }
             // 💬 상담 CRM — 공용 재고계정은 홈 버튼만 숨겨진 게 아니라 라우터에서도 막는다 (서버 권한은 lumi-crm 이 다시 판정)
             // 👤 일반 직원 개인계정은 상담 화면(CRM·상담·상담 차트·만족도 설문)을 열지 않는다 — 홈 행·더 보기·탭바·딥링크(?open=crm)·
@@ -26896,7 +26897,7 @@
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261224a"></script>
     <script src="ymd-dow.js?v=20261223a"></script>
-    <script src="role-accounts.js?v=20261224b"></script>
+    <script src="role-accounts.js?v=20261224c"></script>
     <script src="mobile-nav.js?v=20261222d"></script>
     <script src="mobile-ui.js?v=20261224a"></script>
     <script src="consult-chart-lib.js?v=20261223c"></script>

@@ -31,7 +31,10 @@ test('역할 계정 아님 → 예전 공용계정 그대로 · 도메인 다르
 
 test('관리자 화면 차단 목록', () => {
   for (const v of ['staffAdmin', 'stockAlerts', 'erpDashboard', 'sns', 'dailySales'])
-    for (const k of ['desk', 'nurse', 'skin', 'dr1', 'ct1']) assert.equal(RA.isBlockedView(`${k}@lumiclinic.co.kr`, v), true);
+    for (const k of ['desk', 'nurse', 'skin', 'dr1', 'ct1']) {
+      assert.equal(RA.isBlockedView(`${k}@lumiclinic.co.kr`, v), true);
+      assert.equal(RA.isBlockedView(`${k}@lumiclinic.co.kr`, v, { canDailySales: false }), true);
+    }
   for (const v of ['booking', 'consultChart', 'notice', 'inventory']) assert.equal(RA.isBlockedView('dr1@lumiclinic.co.kr', v), false);
   assert.equal(RA.isBlockedView('clinic.lumi@gmail.com', 'staffAdmin'), false);
 });
@@ -71,7 +74,7 @@ test('staff.html 연결 마커', () => {
   const html = readFileSync(new URL('staff.html', root), 'utf8');
   assert.match(html, /<script src="role-accounts\.js\?v=\d+[a-z]"><\/script>/);
   assert.match(html, /RoleAccounts\.sharedUser\(email, SHARED_ACCOUNT_ID\)/);
-  assert.match(html, /RoleAccounts\.isBlockedView\(currentUser\.email, view\)/);
+  assert.match(html, /RoleAccounts\.isBlockedView\(currentUser\.email, view, \{canDailySales: \(typeof _dsCanSeeSales==='function'\) && _dsCanSeeSales\(\)\}\)/);
   assert.match(html, /RoleAccounts\.chartVisible\(currentUser\.email\)/);
 });
 
@@ -110,10 +113,50 @@ test('민감 메뉴 차단 유지 — BLOCKED_VIEWS·FORBIDDEN_LISTS·권한 목
   assert.deepEqual(RA.BLOCKED_VIEWS, ['staffAdmin', 'stockAlerts', 'erpDashboard', 'sns', 'dailySales']);
   assert.deepEqual(RA.FORBIDDEN_LISTS, ['bizAdmins', 'adminHigh', 'dailySales', 'snsAccess']);
   const html = readFileSync(new URL('staff.html', root), 'utf8');
-  assert.match(html, /role-accounts\.js\?v=20261224b/);
+  assert.match(html, /role-accounts\.js\?v=20261224c/);
   assert.match(html, /RoleAccounts\.sharedUser/);
   assert.match(html, /RoleAccounts\.isBlockedView/);
   assert.match(html, /RoleAccounts\.chartVisible/);
   const rules = readFileSync(new URL('firestore.rules', root), 'utf8');
   for (const l of ['bizAdmins', 'adminHigh', 'snsAccess', 'dailySales', 'crmAccess']) assert.ok(rules.includes(l), l);
+});
+
+// ── 12/24 17:53 💵 매출 결산 스위치 ON 인 업무용 공용계정은 dailySales 통과 ──
+test('매출 결산 스위치 ON → dailySales 만 통과, 다른 관리자 화면 4종은 계속 차단', () => {
+  // 스위치 ON desk@ → 통과
+  assert.equal(RA.isBlockedView('desk@lumiclinic.co.kr', 'dailySales', { canDailySales: true }), false);
+  assert.equal(RA.isBlockedView('DESK@lumiclinic.co.kr', 'dailySales', { canDailySales: true }), false);
+  // 스위치 OFF desk@·nurse@·skin@·dr1@·ct1@ → 차단
+  for (const k of ['desk', 'nurse', 'skin', 'dr1', 'ct1']) {
+    assert.equal(RA.isBlockedView(`${k}@lumiclinic.co.kr`, 'dailySales'), true, k);
+    assert.equal(RA.isBlockedView(`${k}@lumiclinic.co.kr`, 'dailySales', {}), true, k);
+    assert.equal(RA.isBlockedView(`${k}@lumiclinic.co.kr`, 'dailySales', { canDailySales: 'yes' }), true, k); // true 만 인정
+  }
+  // 스위치 ON 이어도 다른 관리자 화면은 그대로 차단
+  for (const v of ['staffAdmin', 'stockAlerts', 'erpDashboard', 'sns'])
+    for (const k of ['desk', 'nurse', 'skin', 'dr1', 'ct1'])
+      assert.equal(RA.isBlockedView(`${k}@lumiclinic.co.kr`, v, { canDailySales: true }), true, k + ' ' + v);
+  // 역할 계정 아님(대표원장·staff@) → 예전처럼 가드 대상 아님
+  assert.equal(RA.isBlockedView('ceo@lumiclinic.co.kr', 'dailySales'), false);
+  assert.equal(RA.isBlockedView('staff@lumiclinic.co.kr', 'dailySales'), false);
+});
+
+test('staff.html showTop 가드 — _dsCanSeeSales() 결과를 넘겨 스위치 ON 계정만 매출 결산 진입', () => {
+  const src = readFileSync(new URL('staff.html', root), 'utf8');
+  const i = src.indexOf('RoleAccounts.isBlockedView(currentUser.email, view,');
+  assert.ok(i > 0);
+  const line = src.slice(src.lastIndexOf('if(', i), src.indexOf('}', src.indexOf('{', i + 60)) + 1);
+  const run = (email, canDS) => {
+    let home = 0;
+    const fn = new Function('window', 'currentUser', 'RoleAccounts', '_dsCanSeeSales', 'showTopHome', 'console', 'view',
+      line + '; return true;');
+    const r = fn({ RoleAccounts: RA }, { email }, RA, () => canDS, () => { home++; }, { warn() {} }, 'dailySales');
+    return { passed: r === true, home };
+  };
+  assert.deepEqual(run('desk@lumiclinic.co.kr', true), { passed: true, home: 0 });
+  assert.deepEqual(run('desk@lumiclinic.co.kr', false), { passed: false, home: 1 });
+  assert.deepEqual(run('nurse@lumiclinic.co.kr', false), { passed: false, home: 1 });
+  assert.deepEqual(run('dr1@lumiclinic.co.kr', false), { passed: false, home: 1 });
+  // _dsCanSeeSales 는 isBizAdmin·isAdminHigh·canDailySales(settings/dailySales) 판정
+  assert.match(src, /function _dsCanSeeSales\(\)\{ return !!\(isBizAdmin\|\|isAdminHigh\|\|canDailySales\); \}/);
 });
