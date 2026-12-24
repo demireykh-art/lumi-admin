@@ -828,9 +828,19 @@
   function setsHost() {
     return {
       canOrder: can('consult'), canEdit: can('doctor') || can('consult'),
-      applySet: applySet, procs: function () { return G('_procCache') || []; }, displayName: procName,
+      applySet: applySet, applyOrder: applyTreatmentOrder, procs: function () { return G('_procCache') || []; }, displayName: procName,
       by: by, toast: toast, ask: ask
     };
+  }
+  /** 📦 수가표 내부 오더(treatmentSets) 1건 → 오더 1건 (노트·진단 없음 · 단가 없으면 pricePending → 저장 전 확인) */
+  function applyTreatmentOrder(ts) {
+    var SLib = window.ConsultSetsLib;
+    if (!SLib || !S.draft || !can('consult') || !ts) return;
+    absorbInputs();
+    var o = SLib.orderFromTreatmentSet(ts, G('_uid')());
+    orders().push(o);
+    renderOrders(); markDirty();
+    toast('📦 ' + o.procName + (o.pricePending ? ' (가격 확인)' : ''));
   }
   function applySet(set) {
     var SLib = window.ConsultSetsLib;

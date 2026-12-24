@@ -3,8 +3,11 @@
    -----------------------------------------------------------
    · consult-chart-tab.js 4번째 열 레일(#ccSetsRail) 안 #ccSetsMount 에 그려진다(12/24 4단 레이아웃) — render(el, host).
    · 순수 로직은 consult-sets-lib.js (window.ConsultSetsLib).
-   · 데이터: consultSets/{setId} — 로그인 후 1회 읽기(클라이언트 정렬, orderBy 색인 없음).
-   · 카테고리 아코디언(시그니처만 펼침) · 검색 · [+ 오더] 원탭 · 단가 미입력 '가격 확인' 배지.
+   · 기본 화면(2026-12-24 v2): **treatmentSets**(수가표 내부 오더 145건, VIP·HOT 제외) 3단 트리 — 카테고리 → 시술명 → 범위 leaf.
+     where('active','==',true) 1회 읽기 · 클라이언트 정렬 · [＋] 1클릭 = 오더 1건(host.applyOrder) · 🕘 최근 사용 8개(localStorage).
+     원천은 수가표 시트 하나 — 시트를 고치면 sync-price(30분) → sync-treatment-sets.mjs 가 반영한다. 이 패널은 쓰지 않는다.
+   · ⚙ 관리(원장·상담 권한): 예전 세트 마스터 consultSets/{setId} — 아코디언·편집·베가스 붙여넣기 그대로(트리에서는 안 씀).
+   · 단가 미입력 '가격 확인' 배지(0원 아님).
    · 편집(원장·상담 권한, host.canEdit): 이름·코드·단가·VAT·순서·활성·메모·구성(수가표 오더·진단 태그·텍스트) → consultSets 저장(updatedBy/At).
    · 📥 베가스 코드 붙여넣기 모달: ConsultSetsLib.parseFeeCodeTable → 고른 분류·하위 묶음에 **없는 ID 만** 새로 만든다(기존 세트 덮어쓰기 없음).
    ⛔ 환자 정보는 이 패널·컬렉션에 들어가지 않는다.
@@ -18,8 +21,11 @@
   var S = {
     sets: [], loaded: false, loading: null, err: '',
     q: '', open: { '시그니처': true }, selId: '', edit: null, manage: false,
-    el: null, host: null, imp: null
+    el: null, host: null, imp: null,
+    // 📦 treatmentSets (수가표 내부 오더)
+    ts: [], tsLoaded: false, tsLoading: null, tsErr: '', tsOpen: {}, recent: null
   };
+  var TS_EMPTY = '수가표 연동 대기 중 — 시트 동기화 후 나타납니다';
 
   /* eslint-disable no-undef */
   function dbx() { try { return typeof db !== 'undefined' ? db : null; } catch (_) { return null; } }
@@ -61,6 +67,12 @@
       + '.cs-pend{display:inline-block;background:#fef3c7;color:#92400e;border-radius:6px;padding:0 6px;font-size:.72rem;margin-left:4px;font-weight:600}'
       + '.cs-off{display:inline-block;background:#e5e7eb;color:#4b5563;border-radius:6px;padding:0 6px;font-size:.72rem;margin-left:4px}'
       + '.cs-empty{color:#9ca3af;font-size:.8rem;padding:4px 18px}'
+      + '.cs-tsname{padding-left:12px}'
+      + '.cs-leaf{flex:1;min-width:0;font-size:.82rem;padding:4px 4px 4px 22px}'
+      + '.cs-price{color:#111827;font-size:.78rem;font-weight:600;white-space:nowrap}'
+      + '.cs-int{display:inline-block;background:#f3f4f6;color:#6b7280;border-radius:6px;padding:0 5px;font-size:.68rem;margin-left:4px}'
+      + '.cs-recent{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}'
+      + '.cs-chip{border:1px solid #c7d2fe;background:#eef2ff;border-radius:999px;padding:3px 10px;font-size:.78rem;cursor:pointer}'
       + '.cs-box{border:1px solid #e5e7eb;background:#fff;border-radius:8px;padding:8px;margin:6px 0}'
       + '.cs-box .ln{font-size:.82rem;margin:2px 0}'
       + '.cs-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}'
@@ -81,7 +93,28 @@
   }
 
   // ── 데이터 ──
+  /** 📦 treatmentSets — 수가표 내부 오더 (active 만, 클라이언트에서 showInSetTree·VIP/HOT 방어 필터 + 정렬) */
   async function load(force) {
+    if (S.tsLoaded && !force) return;
+    if (S.tsLoading && !force) return S.tsLoading;
+    var d = dbx();
+    if (!d) { S.tsErr = 'DB 없음'; return; }
+    S.tsLoading = (async function () {
+      try {
+        var snap = await d.collection('treatmentSets').where('active', '==', true).get();
+        S.ts = SL.visibleOrders(snap.docs.map(function (x) { var o = x.data() || {}; o.id = x.id; return o; }));
+        S.tsErr = '';
+        S.tsLoaded = true;
+      } catch (e) {
+        S.tsErr = (e && e.code === 'permission-denied') ? '세트 규칙 미배포(treatmentSets) — 잠시 뒤 다시 시도' : ('수가표 오더 불러오기 실패: ' + (e && e.message || e));
+        console.warn('[treatmentSets]', e && e.message || e);
+      } finally { S.tsLoading = null; }
+    })();
+    await S.tsLoading;
+    draw();
+  }
+  /** ⚙ 관리 — 예전 세트 마스터 consultSets (편집 UI 보존용) */
+  async function loadSets(force) {
     if (S.loaded && !force) return;
     if (S.loading && !force) return S.loading;
     var d = dbx();
@@ -180,7 +213,75 @@
     h += '</div>';
     return h;
   }
+  // ── 📦 수가표 오더 트리 ──
+  function recentIds() {
+    if (S.recent) return S.recent;
+    var raw = null;
+    try { raw = window.localStorage.getItem(SL.RECENT_KEY); } catch (_) { raw = null; }
+    S.recent = SL.parseRecent(raw);
+    return S.recent;
+  }
+  function rememberRecent(id) {
+    S.recent = SL.pushRecent(recentIds(), id);
+    try { window.localStorage.setItem(SL.RECENT_KEY, JSON.stringify(S.recent)); } catch (_) { /* 저장 못 해도 오더는 들어감 */ }
+  }
+  function findTs(id) { for (var i = 0; i < S.ts.length; i++) if (S.ts[i].id === id) return S.ts[i]; return null; }
+  function tsPrice(o) {
+    var t = SL.orderPriceText(o);
+    return t ? '<span class="cs-price">' + esc(t) + '</span>' : '<span class="cs-pend">가격 확인</span>';
+  }
+  function tsBadges(o) {
+    return (o.visibility === '숨김' || o.visibility === '원내만' ? '<span class="cs-int" title="홈페이지 비노출 내부 오더">내부</span>' : '')
+      + (o.deposit ? '<span class="cs-int" title="예약금 대상">예약금</span>' : '');
+  }
+  function tsAddBtn(o) {
+    return H().canOrder ? '<button type="button" class="cs-btn pri" data-cs="tsAdd" data-id="' + esc(o.id) + '" title="오더에 추가" aria-label="' + esc(SL.tsLabel(o)) + ' 오더 추가">＋</button>' : '';
+  }
+  function tsLeafRow(o, text) {
+    return '<div class="cs-row"><span class="cs-leaf">' + esc(text) + tsBadges(o) + '</span>' + tsPrice(o) + tsAddBtn(o) + '</div>';
+  }
+  function tsTreeHtml() {
+    var h = '';
+    var rec = recentIds().map(findTs).filter(Boolean);
+    if (rec.length && H().canOrder) {
+      h += '<div class="cs-muted">🕘 최근 사용</div><div class="cs-recent">' + rec.map(function (o) {
+        return '<button type="button" class="cs-chip" data-cs="tsAdd" data-id="' + esc(o.id) + '" title="오더에 추가">＋ ' + esc(SL.tsLabel(o)) + '</button>';
+      }).join('') + '</div>';
+    }
+    SL.buildOrderTree(S.ts).forEach(function (c) {
+      var open = !!S.tsOpen[c.cat];
+      h += '<button type="button" class="cs-cat" data-cs="tsToggle" data-id="' + esc(c.cat) + '"><span>' + esc(c.cat) + ' <span class="cs-code">' + c.count + '</span></span><span>' + (open ? '▾' : '▸') + '</span></button>';
+      if (!open) return;
+      h += '<div class="cs-list">';
+      c.names.forEach(function (n) {
+        if (n.leaves.length === 1) {                   // leaf 1개 = 시술명 줄에서 바로 추가
+          var o = n.leaves[0];
+          h += '<div class="cs-row cs-tsname"><span class="cs-leaf" style="padding-left:4px;font-weight:600">' + esc(n.name)
+            + (SL.tsLeaf(o) !== '(기본)' ? ' <span class="cs-code">' + esc(SL.tsLeaf(o)) + '</span>' : '') + tsBadges(o) + '</span>' + tsPrice(o) + tsAddBtn(o) + '</div>';
+          return;
+        }
+        var key = c.cat + '|' + n.name, no = !!S.tsOpen[key];
+        h += '<button type="button" class="cs-sub" data-cs="tsToggle" data-id="' + esc(key) + '"><span>' + esc(n.name) + ' <span class="cs-code">' + n.count + '</span></span><span>' + (no ? '▾' : '▸') + '</span></button>';
+        if (no) n.leaves.forEach(function (o) { h += tsLeafRow(o, SL.tsLeaf(o)); });
+      });
+      h += '</div>';
+    });
+    return h;
+  }
+  function tsBodyHtml() {
+    if (S.tsErr) return '<div class="cs-muted" style="color:#b45309">⚠ ' + esc(S.tsErr) + '</div>';
+    if (!S.tsLoaded) return '<div class="cs-muted">수가표 오더 불러오는 중…</div>';
+    if (!S.ts.length) return '<div class="cs-muted" id="csEmpty">' + TS_EMPTY + '</div>';
+    if (S.q.trim()) {
+      var res = SL.searchOrders(S.ts, S.q, 40);
+      return res.length ? res.map(function (o) {
+        return '<div class="cs-muted" style="margin-top:4px">' + esc(o.cat) + ' › ' + esc(o.name) + '</div>' + tsLeafRow(o, SL.tsLeaf(o));
+      }).join('') : '<div class="cs-muted">검색 결과 없음</div>';
+    }
+    return tsTreeHtml();
+  }
   function bodyHtml() {
+    if (!S.manage) return tsBodyHtml();
     if (S.err) return '<div class="cs-muted" style="color:#b45309">⚠ ' + esc(S.err) + '</div>';
     if (!S.loaded) return '<div class="cs-muted">세트 불러오는 중…</div>';
     var list = S.sets.slice();
@@ -201,7 +302,7 @@
   function shell() {
     var h = H();
     return '<div class="cs-panel">'
-      + '<div class="cs-head"><b>📦 세트</b><input type="search" class="cs-in" id="csQ" placeholder="세트명·코드·분류 검색" autocomplete="off" value="' + esc(S.q) + '">'
+      + '<div class="cs-head"><b>📦 ' + (S.manage ? '세트 마스터' : '세트오더') + '</b><input type="search" class="cs-in" id="csQ" placeholder="' + (S.manage ? '세트명·코드·분류 검색' : '시술명·범위·분류 검색') + '" autocomplete="off" value="' + esc(S.q) + '">'
       + (h.canEdit ? '<button type="button" class="cs-btn' + (S.manage ? ' on' : '') + '" data-cs="manage">⚙ 관리</button>' : '')
       + (h.canEdit && S.manage ? '<button type="button" class="cs-btn" data-cs="import">📥 베가스 코드 붙여넣기</button>' : '')
       + '<button type="button" class="cs-btn" data-cs="reload" title="세트 다시 불러오기">↻</button></div>'
@@ -340,7 +441,7 @@
       toast('📥 세트 ' + fresh.length + '건 가져옴');
       closeImport();
       S.open[p.cat] = true; if (p.sub) S.open[p.cat + '|' + p.sub] = true;
-      await load(true);
+      await loadSets(true);
     } catch (e) { alert('가져오기 실패: ' + (e && e.message || e)); }
   }
   function onImportClick(ev) {
@@ -361,6 +462,15 @@
     var a = t.getAttribute('data-cs'), id = t.getAttribute('data-id');
     switch (a) {
       case 'toggle': S.open[id] = !S.open[id]; draw(); break;
+      case 'tsToggle': S.tsOpen[id] = !S.tsOpen[id]; draw(); break;
+      case 'tsAdd': {
+        var ts = findTs(id);
+        if (!ts || !H().canOrder || !H().applyOrder) break;
+        H().applyOrder(ts);
+        rememberRecent(ts.id);
+        if (!S.q.trim()) draw();                     // 검색 중이면 결과 목록을 그대로 둔다
+        break;
+      }
       case 'pick':
         if (S.edit && S.edit.id !== id && !(await ask('편집 중인 세트를 저장하지 않고 닫을까요?'))) break;
         if (S.edit) S.edit = null;
@@ -394,9 +504,9 @@
           price: p.price != null && isFinite(Number(p.price)) ? Math.round(Number(p.price)) : null, vatIncluded: p.vatIncluded !== false });
         draw(); break;
       }
-      case 'manage': S.manage = !S.manage; S.el.innerHTML = shell(); draw(); break;
+      case 'manage': S.manage = !S.manage; S.el.innerHTML = shell(); draw(); if (S.manage && !S.loaded) loadSets(false); break;
       case 'import': openImport(); break;
-      case 'reload': await load(true); break;
+      case 'reload': if (S.manage) await loadSets(true); else await load(true); break;
     }
   }
   function onInput(ev) {
@@ -412,7 +522,7 @@
   }
 
   /**
-   * host: { canOrder, canEdit, applySet(set), procs(), displayName(p), by(), toast(m), ask(m) }
+   * host: { canOrder, canEdit, applyOrder(treatmentSet), applySet(set), procs(), displayName(p), by(), toast(m), ask(m) }
    */
   function render(el, host) {
     if (!el || !SL) return;
@@ -424,8 +534,9 @@
     el.addEventListener('change', stop);
     el.addEventListener('keydown', onKey);
     draw();
-    if (!S.loaded) load(false);
+    if (!S.tsLoaded) load(false);
+    if (S.manage && !S.loaded) loadSets(false);
   }
 
-  window.ConsultSetsTab = { render: render, reload: function () { return load(true); }, _state: S };
+  window.ConsultSetsTab = { render: render, reload: function () { return S.manage ? loadSets(true) : load(true); }, _state: S };
 })();

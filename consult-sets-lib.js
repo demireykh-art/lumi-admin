@@ -10,6 +10,8 @@
    · 단가 미입력(isPricePending·pendingCount) — price:null 은 0원이 아니다. 합계에서 빼고 저장 전에 채운다.
    · 시드 계획(planSeedSets — 비어 있는 필드만 채움, 멱등)
    · 베가스 기타비급여코드 CSV/TSV 파서(parseFeeCodeTable·parseFeeCodeRows)
+   · v2 (2026-12-24): 수가표 내부 오더 treatmentSets 3단 트리(buildOrderTree) · 검색(searchOrders) ·
+     오더 변환(orderFromTreatmentSet) · 최근 사용(pushRecent) — 세트 패널 기본 화면은 이것을 읽는다(consultSets 는 ⚙ 관리에만).
 
    ⛔ 환자 정보 없음. 세트·코드 카탈로그(코드·명칭·단가·VAT·과세·카테고리·메모)만 다룬다.
    =========================================================== */
@@ -372,6 +374,81 @@
   function parseFeeCodeTable(text, opts) {
     return parseFeeCodeRows(parseDelimited(text, opts && opts.delimiter));
   }
+  // ── 📦 수가표 내부 오더 트리 (treatmentSets · 2026-12-24 v2) ──
+  // 원천: 수가표 시트 → sync-price(build-internal-orders.py) → scripts/sync-treatment-sets.mjs → treatmentSets/{ts_…}
+  // 3단 트리: 카테고리(카테고리 탭 순서) → 시술명(시트 등장 순) → 범위 leaf. VIP PROGRAM·HOT PROGRAM 은 넣지 않는다.
+  var TS_EXCLUDED_CATS = ['VIP PROGRAM', 'HOT PROGRAM'];
+  var RECENT_KEY = 'staff_chart_recent_orders_v1';
+  var RECENT_MAX = 8;
+  function tsVisible(o) {
+    return !!o && o.active !== false && o.showInSetTree !== false && TS_EXCLUDED_CATS.indexOf(String(o.cat || '').trim()) < 0;
+  }
+  function tsNum(v, dflt) { var n = Number(v); return isFinite(n) ? n : dflt; }
+  function tsSort(a, b) {
+    return tsNum(a.catOrder, 999) - tsNum(b.catOrder, 999) || tsNum(a.order, 1e6) - tsNum(b.order, 1e6) || String(a.id || '').localeCompare(String(b.id || ''));
+  }
+  /** 정렬된 화면용 목록 (보이는 것만, 입력 불변) */
+  function visibleOrders(orders) { return (orders || []).filter(tsVisible).slice().sort(tsSort); }
+  function tsLeaf(o) { return o.leaf || o.range || '(기본)'; }
+  function tsLabel(o) { return o.label || ((o.name || '') + (o.range ? ' ' + o.range : '')); }
+  /**
+   * treatmentSets 문서 목록 → [{cat, catOrder, grp, count, names:[{name, count, leaves:[doc]}]}]
+   */
+  function buildOrderTree(orders) {
+    var cats = [], byCat = {};
+    visibleOrders(orders).forEach(function (o) {
+      var c = byCat[o.cat];
+      if (!c) { c = byCat[o.cat] = { cat: o.cat, catOrder: tsNum(o.catOrder, 999), grp: o.catGrp || '', count: 0, names: [], _n: {} }; cats.push(c); }
+      var n = c._n[o.name];
+      if (!n) { n = c._n[o.name] = { name: o.name, count: 0, leaves: [] }; c.names.push(n); }
+      n.leaves.push(o); n.count++; c.count++;
+    });
+    cats.forEach(function (c) { delete c._n; });
+    return cats;
+  }
+  /** 카테고리·시술명·범위·설명·라벨 검색 (공백·괄호·가운뎃점 무시, 모든 낱말 포함) */
+  function searchOrders(orders, query, limit) {
+    var words = String(query || '').trim().split(/\s+/).map(norm).filter(Boolean);
+    if (!words.length) return [];
+    var res = [];
+    visibleOrders(orders).forEach(function (o) {
+      var hay = norm([o.cat, o.name, o.range, o.desc, o.label].join(' '));
+      for (var i = 0; i < words.length; i++) if (hay.indexOf(words[i]) < 0) return;
+      var nn = norm(o.name);
+      res.push({ o: o, score: nn.indexOf(words[0]) === 0 ? 0 : (nn.indexOf(words[0]) > 0 ? 1 : 2) });
+    });
+    res.sort(function (a, b) { return a.score - b.score || tsSort(a.o, b.o); });
+    return res.slice(0, limit || 30).map(function (x) { return x.o; });
+  }
+  /** 가격 표시: priceDisplay(시트 F열, 예 700,000원~) → 숫자 → null(가격 확인) */
+  function orderPriceText(o) {
+    if (o && o.priceDisplay && /\d/.test(o.priceDisplay)) return o.priceDisplay;
+    var p = priceOrNull(o && o.price);
+    return p == null ? '' : String(p).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '원';
+  }
+  /** treatmentSets 문서 → confirmedOrders 1건 (ConsultChartLib.orderFromProc 와 같은 필드 + sourceSetId, 단가 없으면 pricePending) */
+  function orderFromTreatmentSet(ts, orderId) {
+    var unit = priceOrNull(ts && ts.price);
+    var o = {
+      orderId: orderId, procId: null, procName: tsLabel(ts || {}), code: '',
+      orderType: 'single', qty: 1, unitPrice: unit, price: unit,
+      vatIncluded: !ts || ts.vatIncluded !== false, voucherRef: '', paymentStatus: 'pending', depositApplied: 0,
+      vegasPaymentRef: '', note: '', sourceSetId: (ts && ts.id) || '', category: (ts && ts.cat) || ''
+    };
+    if (unit == null) o.pricePending = true;
+    return o;
+  }
+  /** 최근 사용(앞이 최신, 중복 제거, 최대 8개) — 입력 불변 */
+  function pushRecent(list, id, max) {
+    max = max || RECENT_MAX;
+    var out = [String(id)];
+    (Array.isArray(list) ? list : []).forEach(function (x) { if (typeof x === 'string' && x && x !== String(id) && out.length < max) out.push(x); });
+    return out;
+  }
+  function parseRecent(raw) {
+    try { var a = JSON.parse(raw || '[]'); return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string' && x; }).slice(0, RECENT_MAX) : []; } catch (_) { return []; }
+  }
+
   /** 파서 결과 1건 → 세트 문서 (가져오기 화면용) */
   function feeItemToSet(item, cat, sub, order) {
     return normalizeSet({ cat: cat, sub: sub || '', name: item.name, code: item.code, order: order,
@@ -386,6 +463,10 @@
     setToOrders: setToOrders, appendNoteText: appendNoteText,
     masterToDocs: masterToDocs, planSeedSets: planSeedSets,
     parseMoney: parseMoney, parseDelimited: parseDelimited, mapHeader: mapHeader, parseTaxable: parseTaxable,
-    parseFeeCodeRows: parseFeeCodeRows, parseFeeCodeTable: parseFeeCodeTable, feeItemToSet: feeItemToSet
+    parseFeeCodeRows: parseFeeCodeRows, parseFeeCodeTable: parseFeeCodeTable, feeItemToSet: feeItemToSet,
+    TS_EXCLUDED_CATS: TS_EXCLUDED_CATS, RECENT_KEY: RECENT_KEY, RECENT_MAX: RECENT_MAX,
+    tsVisible: tsVisible, visibleOrders: visibleOrders, buildOrderTree: buildOrderTree, searchOrders: searchOrders,
+    orderPriceText: orderPriceText, orderFromTreatmentSet: orderFromTreatmentSet, tsLeaf: tsLeaf, tsLabel: tsLabel,
+    pushRecent: pushRecent, parseRecent: parseRecent
   };
 });
