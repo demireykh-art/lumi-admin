@@ -771,4 +771,6 @@
   768~1099 은 예전 2열(레일은 오른쪽 열 아래), 모바일은 세그먼트 '오늘 입력'에 레일이 같이 보인다.
 - 세트 mount `#ccSetsMount` 는 renderInput 때마다 레일 안에 **새로 만든다**(ConsultSetsTab.render 가 el 에 리스너를 붙이므로 같은 요소 재사용 금지). render 계약·applySet·권한(canC||canD) 그대로.
   세트 텍스트 항목은 `S.activeRole`(focusin·roleJump) 창에 붙는다 — 원장 메모·스텝 메모, 기본은 실장 상담 노트. 오더·진단 태그는 예전과 같다.
-- 헤더 좌측 정렬은 별도 작업(44032afe). 테스트 `test/consult/consult-chart-layout.test.mjs`.
+- 헤더 좌측 정렬(12/24 원장님 12:55): `.cc-bar` = ← 검색 · `#ccPtTitle`(이름 · `#차트번호` · 📞 전체 전화번호 `tel:` 링크 `#ccPtPhone` — 출처 `consultClients.phone`, 없으면 생략, 읽기 전용) · + 새 방문 · ↻ 새로고침 이 왼쪽에 붙는다(`.cc-pt` flex:0 1 auto — 예전 flex:1 이 버튼을 우측 끝으로 밀었음).
+  탭 헤더(← 홈 · 🩺 상담 차트 · 📝 설문 · 💬 CRM)도 `#tab-consultChart .view-head` 범위 CSS 로만 좌측 정렬(공통 `.view-head`·`.view-title` 은 그대로). 연락처 로드·저장 뒤 `renderTitle()` 재호출. 캐시 `consult-chart-tab.js?v=20261224b`.
+  테스트 `test/consult/consult-chart-layout.test.mjs` · `consult-chart-header.test.mjs`.

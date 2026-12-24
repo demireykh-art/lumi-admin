@@ -160,3 +160,10 @@ main 3a60126 기준. 원장님 지시(12/22 15:33 "출퇴근 오류 많이나서
 - [x] role 'shared' 유지 → 권한·메뉴 변화 없음. 5종·staff@·개인계정 변화 없음. 운영 Firestore 수정 없음. 규칙 변경 없음.
 - [x] lumi-crm `staffAuth.ts` 표시명 '대표원장' + `staffDisplayName` → `대표원장(clinic.lumi)`. 권한 판정 그대로.
 - [ ] 과거 `createdBy:'공용계정'` 기록은 그대로 둠(구분 불가).
+
+## 🩺 상담 차트 헤더 좌측 정렬 (2026-12-24 · 원장님 12:55)
+- [x] `.cc-bar`: 이름 · #차트번호 · 📞 전화번호(consultClients.phone 전체 번호, tel 링크, 없으면 생략) 밀착 + + 새 방문 · ↻ 새로고침 좌측. `.cc-pt` flex:1 → 0 1 auto.
+- [x] 탭 헤더 📝 설문 · 💬 CRM 좌측 — `#tab-consultChart .view-head` 범위 CSS 만(다른 탭 영향 없음). 라벨·핸들러·권한(consultChartCrmBtn display:none 가드) 그대로.
+- [x] '070 전화' 전용 버튼은 상담 차트에 없음 → 💬 CRM(title '070 AI 접수 · 통합 수신함')으로 해석, 새 버튼 안 만듦. lumi-crm 변경 없음.
+- [x] 테스트 `consult-chart-header.test.mjs` 5건. 전체 647 중 637 통과(실패 10 = 에뮬레이터 필요한 test/rules/*). 캐시 `consult-chart-tab.js?v=20261224b`.
+- [ ] 우측 입력 패널 재배치는 원장님 베가스 참고 스크린샷 대기.

@@ -109,7 +109,10 @@
       + T + '.cc-badge.pend{background:#fef3c7;color:#92400e}'
       + T + '.cc-badge.dirty{background:#fef3c7;color:#92400e}' + T + '.cc-badge.saved{background:#dcfce7;color:#166534}'
       + T + '.cc-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:.6rem 0}'
-      + T + '.cc-bar .cc-pt{flex:1;min-width:120px;font-size:1rem;font-weight:700}'
+      // 헤더 좌측 정렬(12/24 원장님 12:55): 이름 · #차트번호 · 전화번호 밀착 + 버튼도 바로 옆 (flex:1 로 우측 끝에 밀리던 것 해제)
+      + T + '.cc-bar .cc-pt{flex:0 1 auto;min-width:0;font-size:1rem;font-weight:700;display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 8px}'
+      + T + '.cc-bar .cc-pt-ph{font-size:.85rem;font-weight:600;color:var(--text-secondary,#6b7280);text-decoration:none;font-variant-numeric:tabular-nums;white-space:nowrap}'
+      + T + '.view-head{justify-content:flex-start;flex-wrap:wrap;row-gap:.35rem}' + T + '.view-head .view-title{flex:0 1 auto}'
       + T + '.cc-seg{display:none}'
       // 🖥️ 데스크톱 4단(베가스형 동선, 12/24): 컨텍스트 27 · 타임라인 22 · 메인 편집창 36(히어로) · 세트 레일 15
       + T + '.cc-grid{display:grid;grid-template-columns:minmax(0,27fr) minmax(0,22fr) minmax(0,36fr) minmax(0,15fr);gap:10px;align-items:start}'
@@ -376,7 +379,11 @@
   }
   function renderTitle() {
     var p = S.patient || {};
-    if ($('ccPtTitle')) $('ccPtTitle').innerHTML = esc(p.patientName || '(이름 없음)') + (p.chartNo ? ' <span class="cc-muted">#' + esc(p.chartNo) + '</span>' : '');
+    var ph = Lib.normalizePhone(S.client && S.client.phone);
+    // 이름 · #차트번호 · 전화번호(consultClients.phone, 전체 번호 · 읽기 전용) — 없는 값은 칸 없이 생략
+    if ($('ccPtTitle')) $('ccPtTitle').innerHTML = '<span class="cc-pt-nm">' + esc(p.patientName || '(이름 없음)') + '</span>'
+      + (p.chartNo ? '<span class="cc-muted cc-pt-no">#' + esc(p.chartNo) + '</span>' : '')
+      + (ph ? '<a class="cc-pt-ph" id="ccPtPhone" href="tel:' + esc(ph) + '" title="전화 걸기">📞 ' + esc(Lib.formatPhone(ph)) + '</a>' : '');
   }
   async function loadPatientData() {
     var dbx = G('db'), p = S.patient;
@@ -415,6 +422,7 @@
       var snap = await dbx.collection('consultClients').doc(id).get();
       S.client = snap.exists ? snap.data() : null;
     } catch (e) { console.warn('consultClients 로드 스킵:', e && e.message || e); S.clientError = String(e && e.message || e); }
+    renderTitle();
   }
   async function loadFollowups() {
     var dbx = G('db');
@@ -501,7 +509,7 @@
       });
       S.client = Object.assign({}, S.client || {}, next);
       S.clientError = '';
-      renderContext();
+      renderContext(); renderTitle();
       return true;
     } catch (e) { alert('저장 실패: ' + (e && e.message || e)); return false; }
   }

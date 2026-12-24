@@ -27,5 +27,5 @@ test('3창·roleJump·저장 버튼·sticky 바 유지', () => {
   for (const k of ['cc-role doctor', 'cc-role consult', 'cc-role staff', 'data-act="roleJump"', 'data-act="save"', 'data-act="copyDraft"', 'data-act="payWaiting"', 'data-act="payPaid"', 'id="ccSub"', 'id="ccDue"', 'position:sticky;bottom:0'])
     assert.ok(tab.includes(k), k);
   assert.ok(html.includes('id="consultChartCrmBtn" style="display:none"'), 'CRM 버튼 가드');
-  assert.ok(html.includes('consult-chart-tab.js?v=20261224a') && html.includes('consult-sets-tab.js?v=20261224a'));
+  assert.ok(html.includes('consult-chart-tab.js?v=20261224b') && html.includes('consult-sets-tab.js?v=20261224a'));
 });
