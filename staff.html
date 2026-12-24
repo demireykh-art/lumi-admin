@@ -1724,6 +1724,8 @@
                     <div class="card-title view-head">
                         <button class="view-btn" onclick="showTopHome()">← 홈</button>
                         <span class="view-title">🩺 상담 차트</span>
+                        <button class="view-btn" id="consultChartSurveyBtn" onclick="showTop('survey')" title="만족도 설문">📝 설문</button>
+                        <button class="view-btn" id="consultChartCrmBtn" style="display:none" onclick="showTop('crm')" title="070 AI 접수 · 통합 수신함">💬 CRM</button>
                     </div>
                     <div id="consultChartBody"></div>
                 </div>
@@ -12491,6 +12493,10 @@
         let _feeSearchInit=''; // showTop 진입 시 세팅
         async function showTop(view, opts){
             opts=opts||{};
+            // 🩺 옛 상담 화면(tab-consult · renderConsult) → 새 상담 차트 한 화면으로 위임 (원장님 12/24 12:40).
+            //    CRM '← 상담'·수가표 '상담으로'(_feeBack)·모바일/더 보기 등 showTop('consult') 를 부르는 모든 곳이 같은 tab-consultChart 를 연다.
+            //    옛 화면 코드·데이터는 지우지 않고 opts.legacyConsult 로만 열린다(기본 진입 없음).
+            if(view==='consult' && !opts.legacyConsult) view='consultChart';
             // 설문 탭을 벗어나면 실시간 구독을 끊는다 (다시 들어올 때 새로 구독)
             if(view!=='survey' && typeof surveyDetach==='function') surveyDetach();
             // 📣 SNS 는 관리자 전용 — 홈 타일을 숨기는 것만으로는 부족해 라우터에서도 막는다.
@@ -26888,7 +26894,7 @@
     <script src="notice-images.js?v=20261224a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
-    <script src="crm-tab.js?v=20261222b"></script>
+    <script src="crm-tab.js?v=20261224a"></script>
     <script src="ymd-dow.js?v=20261223a"></script>
     <script src="role-accounts.js?v=20261224b"></script>
     <script src="mobile-nav.js?v=20261222d"></script>

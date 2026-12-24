@@ -1,3 +1,12 @@
+# PROGRESS — 🩺 CRM '← 상담'·옛 상담 화면 → 새 상담 차트 한 화면 통합 (2026-12-24)
+
+원장님 12:40 "crm에서 상담 버튼으로 가면 안쓰는 창 … 최근에 만든 차팅 창을 옮겨오면 … 두곳다 동일한 창".
+
+- [x] staff.html `showTop` 맨 앞(권한 가드보다 먼저) `view==='consult'` → `'consultChart'` 위임 — CRM ← 상담·수가표 '상담으로'(_feeBack)·숨긴 홈 행·더 보기 consult 행 모두 같은 tab-consultChart(`ConsultChartTab.open()` 재사용, 복제 없음). 옛 화면은 `opts.legacyConsult` 로만 열림.
+- [x] 상담 차트 헤더 ← 홈 · 📝 설문(`consultChartSurveyBtn`) · 💬 CRM(`consultChartCrmBtn`, `CrmTab.syncButtons` = canSee 기준) · `crm-tab.js?v=20261224a`. CRM '← 상담' 라벨 유지.
+- [x] 옛 tab-consult·renderConsult·_consultBack·데이터 보존(삭제·마이그레이션 없음). ?open=consult 딥링크는 원래 consultChart 라 변경 없음.
+- [x] 테스트 test/ui/staff-consult-unify.test.mjs 5 + staff-crm-focus 캐시 버전 갱신 · 전체 639 중 629 통과(실패 10 = 에뮬레이터 필요한 test/rules).
+
 # PROGRESS — ✏️ 상담 차트 3창(원장·실장·스텝) 전 계정 전체 편집 개방 (2026-12-24)
 
 원장님 00:25 "전 스텝 모든 창다 수정가능하도록하자".

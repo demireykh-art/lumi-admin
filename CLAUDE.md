@@ -756,3 +756,10 @@
   모바일 내 계정 시트·더 보기 부제, 관리자 설정 권한 목록(💵 매출·📣 SNS)의 종류 칸도 '대표원장'. 승인자 기록(`_staffApproverName`)은 예전처럼 로그인 이메일.
   과거 문서의 `createdBy:'공용계정'` 은 바꾸지 않는다. lumi-crm 은 `web/src/core/staffAuth.ts` `OWNER_ACCOUNTS`(같은 목록) — 상단 `대표원장(clinic.lumi)`.
 - 테스트: `node --test test/accounts` (`owner-accounts.test.mjs`).
+
+## 🩺 옛 상담 화면 → 상담 차트 통합 (2026-12-24 · 원장님 12:40)
+
+- `showTop('consult')` 는 맨 앞에서 `consultChart` 로 바뀐다(권한 가드보다 먼저) → CRM 헤더 **← 상담**(라벨 유지)·수가표 '상담으로'(`_feeBack`)·더 보기 consult 행 등 어디서 불러도 같은 🩺 상담 차트(`ConsultChartTab.open()`, 열려 있던 환자 유지).
+- 옛 `tab-consult`·`renderConsult`·`_consultBack` 코드와 데이터는 그대로 — `showTop('consult',{legacyConsult:true})` 로만 열린다.
+- 상담 차트 헤더: ← 홈 · 📝 설문(`consultChartSurveyBtn`) · 💬 CRM(`consultChartCrmBtn`, `CrmTab.syncButtons` 가 `canSee` 기준으로 켬 · `crm-tab.js?v=20261224a`).
+- 테스트: `node --test test/ui` (`staff-consult-unify.test.mjs`).

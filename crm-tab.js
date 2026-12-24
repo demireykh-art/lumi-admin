@@ -139,7 +139,7 @@
   /** 홈·상담 화면의 CRM 버튼 노출 (staff.html 로그인 후 호출) */
   function syncButtons(visible) {
     var show = !!visible && !!origin();
-    ['topHomeCrmBtn', 'consultCrmBtn'].forEach(function (id) {
+    ['topHomeCrmBtn', 'consultCrmBtn', 'consultChartCrmBtn'].forEach(function (id) {
       var b = $(id);
       if (b) b.style.display = show ? (id === 'topHomeCrmBtn' ? 'flex' : '') : 'none';
     });
