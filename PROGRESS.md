@@ -132,3 +132,12 @@ main 3a60126 기준. 원장님 지시(12/22 15:33 "출퇴근 오류 많이나서
 - [x] 승인자 기록: 공용계정이면 '공용계정' 대신 로그인 이메일.
 - [x] 근태 기록 수정·연차 날짜에 (요일) — `ymd-dow.js` + 테스트 7건. 회귀 600 중 590 통과(실패 10 = 에뮬레이터 필요한 test/rules/*).
 - [ ] ceo@ 실로그인 검증(비밀번호 없음) — 원장님 확인 필요.
+
+## 👑 대표원장 계정 2개 '공용계정' 표시 제거 (2026-12-24 · 원장님 11:25)
+
+- [x] `role-accounts.js` `OWNER_ACCOUNTS`(clinic.lumi@gmail.com · ceo@lumiclinic.co.kr) · `isOwnerAccount` · `accountKindLabel` · `sharedUser()` → name '대표원장', isOwner.
+- [x] `staff.html resolveRole()` 맨 앞 대표원장이면 'shared'(Firestore 명단 무관) · 권한 목록 종류 칸 '대표원장' · 캐시 `role-accounts.js?v=20261224b`, `mobile-ui.js?v=20261224a`.
+- [x] `mobile-ui.js` 내 계정 시트·더 보기 부제 '대표원장'.
+- [x] role 'shared' 유지 → 권한·메뉴 변화 없음. 5종·staff@·개인계정 변화 없음. 운영 Firestore 수정 없음. 규칙 변경 없음.
+- [x] lumi-crm `staffAuth.ts` 표시명 '대표원장' + `staffDisplayName` → `대표원장(clinic.lumi)`. 권한 판정 그대로.
+- [ ] 과거 `createdBy:'공용계정'` 기록은 그대로 둠(구분 불가).

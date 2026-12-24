@@ -740,3 +740,19 @@
   수정 때 뺀 이미지·공지 삭제 때 전부를 Storage 에서 지운다(그 공지 폴더 안 경로만). `storage.rules` 의 `notices/` 는 로그인 전용 읽기 · 쓰기(이미지 형식 · 5MB) — 공개 와일드카드에서 `notices` 를 제외했다(OR 병합이라 제외 필수).
 - 표시: 다운로드 URL(토큰) — payslips 와 같은 방식(URL 은 직원만 읽는 notices 문서 안에만 있고 경로에 난수). 공지 목록 = 썸네일 그리드, 홈 = 첫 장 + `+N`, 탭 → 라이트박스(좌우·스와이프·Esc·배경 탭 닫기).
 - 테스트: `node --test test/ui` (`staff-notice-images.test.mjs`).
+
+## 👑 계정 체계 확정 · 대표원장 계정 (2026-12-24 · 원장님 11:25)
+
+- 👑 **대표원장 계정** (2개, 본인 전용 · 비공개 · 급여 등 중요내용 포함 — 공용계정 아님 · 직원 출퇴근·연차·급여 명단에 넣지 않음)
+  - clinic.lumi@gmail.com
+  - ceo@lumiclinic.co.kr
+- 🏥 **업무용 공용계정** (5개, Firebase Auth 전용 — 기존 유지)
+  - desk@lumiclinic.co.kr(데스크) · nurse@lumiclinic.co.kr(간호팀) · skin@lumiclinic.co.kr(피부팀) · dr1@lumiclinic.co.kr(김민정 원장님) · ct1@lumiclinic.co.kr(김리윤 실장님)
+  - (staff@lumiclinic.co.kr 재고 공용계정도 예전 '공용계정' 그대로)
+- 👤 **직원 개인계정** (9명, 급여·출퇴근·식사·연차 전용) — 김민정 부원장 1 · 실장 1 · 데스크 2 · 간호 2 · 피부 3
+- 구현: 목록은 **`role-accounts.js` `OWNER_ACCOUNTS`** 한 곳(`isOwnerAccount`·`accountKindLabel`). `resolveRole()` 이 Firestore 를 읽기 전에 이 목록이면 `'shared'` 를 돌려준다
+  → settings/staff 에서 빠지거나 employees 에 없어도 로그인 유지. **role 은 'shared' 그대로**라 `isSharedAccount()` 분기·관리자 판정(bizAdmins·adminHigh·crmAccess·dailySales)·메뉴가 예전과 100% 같다.
+  `sharedUser()` 가 `{name:'대표원장', isOwner:true}` 를 붙여 헤더·내정보·공지/수정요청/인계/로그 작성자(currentUser.name)가 '대표원장'으로 저장·표시된다.
+  모바일 내 계정 시트·더 보기 부제, 관리자 설정 권한 목록(💵 매출·📣 SNS)의 종류 칸도 '대표원장'. 승인자 기록(`_staffApproverName`)은 예전처럼 로그인 이메일.
+  과거 문서의 `createdBy:'공용계정'` 은 바꾸지 않는다. lumi-crm 은 `web/src/core/staffAuth.ts` `OWNER_ACCOUNTS`(같은 목록) — 상단 `대표원장(clinic.lumi)`.
+- 테스트: `node --test test/accounts` (`owner-accounts.test.mjs`).

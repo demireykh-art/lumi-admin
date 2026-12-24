@@ -110,7 +110,7 @@ test('민감 메뉴 차단 유지 — BLOCKED_VIEWS·FORBIDDEN_LISTS·권한 목
   assert.deepEqual(RA.BLOCKED_VIEWS, ['staffAdmin', 'stockAlerts', 'erpDashboard', 'sns', 'dailySales']);
   assert.deepEqual(RA.FORBIDDEN_LISTS, ['bizAdmins', 'adminHigh', 'dailySales', 'snsAccess']);
   const html = readFileSync(new URL('staff.html', root), 'utf8');
-  assert.match(html, /role-accounts\.js\?v=20261224a/);
+  assert.match(html, /role-accounts\.js\?v=20261224b/);
   assert.match(html, /RoleAccounts\.sharedUser/);
   assert.match(html, /RoleAccounts\.isBlockedView/);
   assert.match(html, /RoleAccounts\.chartVisible/);

@@ -224,7 +224,7 @@
     return {
       tabs: state.tabs, isShared: isShared(), isFineshotOnly: fsOnly(), mobileTabs: state.mobileTabs,
       reqOpen: call('_reqOpenCount') || 0,
-      userName: u.name || u.id || '', userSub: u.role === 'shared' ? '공용계정' : '급여명세서 · 계정 정보',
+      userName: u.name || u.id || '', userSub: u.isOwner ? '대표원장 계정' : (u.role === 'shared' ? '공용계정' : '급여명세서 · 계정 정보'),
       crmPushLabel: crmBtn ? crmBtn.textContent.trim() : '',
       show: {
         notice: true, request: true,
@@ -337,7 +337,7 @@
     if (L('isBizAdmin')) items.push({ icon: '⚙️', title: '관리자 설정', action: { fn: 'openAdminSettings' } });
     if (!fsSolo()) items.push({ icon: '⋯', title: '더 보기', action: { view: 'more' } });
     items.push({ icon: '🚪', title: '로그아웃', action: { fn: 'logout' }, danger: true });
-    var role = u.role === 'shared' ? '공용계정' : '개인계정';
+    var role = u.isOwner ? '대표원장' : (u.role === 'shared' ? '공용계정' : '개인계정');
     var head = '<div class="mui-profile-card"><span class="mui-avatar-lg" aria-hidden="true">' + esc(Nav.avatarInitial(u.name || u.id)) + '</span>'
       + '<span class="mui-more-text"><span class="mui-more-title">' + esc(u.name || u.id || '') + '</span>'
       + '<span class="mui-more-sub">' + esc((u.email || '') + (u.email ? ' · ' : '') + role) + '</span></span></div>';

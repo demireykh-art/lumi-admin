@@ -37,6 +37,12 @@
   // 생성 스크립트가 절대 손대지 않는 권한 목록 (관리자·민감 권한)
   var FORBIDDEN_LISTS = ['bizAdmins', 'adminHigh', 'dailySales', 'snsAccess'];
 
+  // 👑 대표원장 계정 (원장님 2026-12-24 11:25 — 본인 전용·급여 등 중요내용 포함 · 공용계정 아님 · 직원 명단에 넣지 않음)
+  //   권한·메뉴는 예전과 100% 같게 role 'shared' 분기를 그대로 탄다(isSharedAccount 기반 화면 동일). 표시명만 '대표원장' + isOwner.
+  //   settings/staff 명단과 무관하게 인식한다(resolveRole 이 먼저 본다) → 나중에 명단에서 빠져도 로그인이 막히지 않는다.
+  var OWNER_ACCOUNTS = ['clinic.lumi@gmail.com', 'ceo@lumiclinic.co.kr'];
+  var OWNER_LABEL = '대표원장';
+
   function emailOf(local) { return local + '@' + DOMAIN; }
   function norm(email) { return String(email || '').trim().toLowerCase(); }
 
@@ -52,11 +58,20 @@
     return out;
   }
   function isRoleAccount(email) { return !!accountFor(email); }
+  /** 대표원장 계정인가 — 소문자 정확 일치(도메인까지) */
+  function isOwnerAccount(email) { return OWNER_ACCOUNTS.indexOf(norm(email)) >= 0; }
+  /** 계정 종류 표기 — 대표원장 / 공용계정 / 개인계정 */
+  function accountKindLabel(user) {
+    var u = user || {};
+    if (u.isOwner || isOwnerAccount(u.email)) return OWNER_LABEL;
+    return u.role === 'shared' ? '공용계정' : '개인계정';
+  }
 
-  /** 공용계정 로그인 때 currentUser 모양 — 역할 계정이 아니면 예전과 같은 {name:'공용계정'} */
+  /** 공용계정 로그인 때 currentUser 모양 — 대표원장 2계정은 {name:'대표원장', isOwner:true}, 역할 계정도 아니면 예전과 같은 {name:'공용계정'} */
   function sharedUser(email, sharedId) {
     var e = norm(email);
     var u = { id: sharedId || 'lumistaff', name: '공용계정', role: 'shared', email: e };
+    if (isOwnerAccount(e)) { u.name = OWNER_LABEL; u.isOwner = true; return u; }
     var a = accountFor(e);
     if (a) {
       u.name = a.label;
@@ -121,6 +136,7 @@
 
   return {
     DOMAIN: DOMAIN, ACCOUNTS: ACCOUNTS, BLOCKED_VIEWS: BLOCKED_VIEWS, FORBIDDEN_LISTS: FORBIDDEN_LISTS,
+    OWNER_ACCOUNTS: OWNER_ACCOUNTS, OWNER_LABEL: OWNER_LABEL, isOwnerAccount: isOwnerAccount, accountKindLabel: accountKindLabel,
     emailOf: emailOf, accountFor: accountFor, isRoleAccount: isRoleAccount, sharedUser: sharedUser,
     chartVisible: chartVisible, isBlockedView: isBlockedView, canEditSection: canEditSection, defaultTab: defaultTab, CHART_EDIT_ALL: CHART_EDIT_ALL,
     planProvision: planProvision, validatePassword: validatePassword

@@ -5159,7 +5159,7 @@
                 const onEmails=list(dsDoc);
                 const shared=new Set(sharedEmails);
                 // 공용 계정 먼저, 그 밖에 권한을 준 계정을 뒤에
-                const rowsData=sharedEmails.map(e=>({email:e,kind:'공용'}))
+                const rowsData=sharedEmails.map(e=>({email:e,kind:(window.RoleAccounts&&RoleAccounts.isOwnerAccount(e))?'대표원장':'공용'}))
                     .concat(onEmails.filter(e=>!shared.has(e)).map(e=>({email:e,kind:'개인'})));
                 const addBtn='<button onclick="addDailySalesPerm()" style="background:#166534;color:#fff;border:none;'
                     +'font-size:.85rem;padding:.5rem 1rem;font-weight:600;border-radius:var(--r-sm);cursor:pointer">'
@@ -5241,7 +5241,7 @@
                 const sharedEmails=list(staffDoc);
                 const onEmails=list(snsDoc);
                 const shared=new Set(sharedEmails);
-                const rowsData=sharedEmails.map(e=>({email:e,kind:'공용'}))
+                const rowsData=sharedEmails.map(e=>({email:e,kind:(window.RoleAccounts&&RoleAccounts.isOwnerAccount(e))?'대표원장':'공용'}))
                     .concat(onEmails.filter(e=>!shared.has(e)).map(e=>({email:e,kind:'개인'})));
                 const addBtn='<button onclick="addSnsPerm()" style="background:#166534;color:#fff;border:none;'
                     +'font-size:.85rem;padding:.5rem 1rem;font-weight:600;border-radius:var(--r-sm);cursor:pointer">'
@@ -5428,6 +5428,9 @@
         // 조회 실패 시 throw(호출부에서 재시도) — null 은 '조회 성공 + 명단에 없음(권한없음)'만 의미
         async function resolveRole(email){
             const e=String(email||'').toLowerCase();
+            // 👑 대표원장 2계정(role-accounts.js OWNER_ACCOUNTS)은 settings/staff·employees 와 무관하게 예전과 같은 'shared' 분기
+            //    (권한·메뉴 동일) — 명단에서 빠져도 로그인이 막히지 않는다. 표시명은 sharedUser() 가 '대표원장' 으로.
+            if(window.RoleAccounts && RoleAccounts.isOwnerAccount(e)) return 'shared';
             const [staffDoc,empDoc]=await Promise.all([
                 db.collection('settings').doc('staff').get(),
                 db.collection('settings').doc('employees').get(),
@@ -26887,9 +26890,9 @@
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261222b"></script>
     <script src="ymd-dow.js?v=20261223a"></script>
-    <script src="role-accounts.js?v=20261224a"></script>
+    <script src="role-accounts.js?v=20261224b"></script>
     <script src="mobile-nav.js?v=20261222d"></script>
-    <script src="mobile-ui.js?v=20261222d"></script>
+    <script src="mobile-ui.js?v=20261224a"></script>
     <script src="consult-chart-lib.js?v=20261223c"></script>
     <script src="consult-sets-lib.js?v=20261222c"></script>
     <script src="consult-sets-tab.js?v=20261222d"></script>
