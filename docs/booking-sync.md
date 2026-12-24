@@ -71,7 +71,7 @@
   공휴일(통합앱 `KR_HOLIDAYS_DEFAULT`)은 워커가 모른다 → clinicSchedule 에 없는 공휴일은 운영일로 계산될 수 있음. apply 전에 휴무일 목록 읽기 + 공휴일 표 공유 필요.
 - `close_day` 실행(휴무 등록/해제) 경로 미정 — 스파이크 `tools/hol*.py` 참고.
 - 정원(capacity) > 1 트랙은 네이버 상품 정원과 맞춰야 함(현재 3트랙 모두 1).
-- 네이버에서 들어온 예약을 appointments 로 수집하는 쪽(Phase 2 수집, `naver_{id}`)이 붙기 전에는 네이버 예약이 예약판 점유에 안 잡힌다 —
+- (2026-12-24 수집 쪽 Phase 1 구현 — `docs/naver-mail-sync.md`, staff@ 네이버 예약 알림 메일 → `appointments/naver_{예약번호}`, dry-run 검증 단계.) 수집이 apply 로 켜지기 전에는 네이버 예약이 예약판 점유에 안 잡힌다 —
   그 슬롯을 우리가 다시 '열어도' 네이버는 정원 1로 막혀 있어 이중 예약은 안 되지만, 예약판 표시는 어긋난다.
 - 규칙 에뮬레이터 테스트(`test/rules/appointments.rules.test.mjs` Q1~Q3)는 맥에 Java 가 없어 아직 못 돌렸다.
 

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 네이버 예약 메일 → 예약판 워커 5분 주기 (맥 스튜디오). docs/naver-mail-sync.md
+     설치:  cp scripts/naver-mail-worker/kr.co.lumiclinic.naver-mail-sync.plist ~/Library/LaunchAgents/
+            launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/kr.co.lumiclinic.naver-mail-sync.plist
+     지금 1회: launchctl kickstart -p gui/$(id -u)/kr.co.lumiclinic.naver-mail-sync
+     중지:     launchctl bootout gui/$(id -u)/kr.co.lumiclinic.naver-mail-sync
+     로그:     ~/Library/Logs/lumi-naver-mail-sync.log (예약번호·이름은 가린 값만 찍힌다) -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>kr.co.lumiclinic.naver-mail-sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/kevin/lumi/lumi-admin/scripts/naver-mail-worker/run.sh</string>
+  </array>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>/Users/kevin/Library/Logs/lumi-naver-mail-sync.log</string>
+  <key>StandardErrorPath</key><string>/Users/kevin/Library/Logs/lumi-naver-mail-sync.log</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>HOME</key><string>/Users/kevin</string><key>LANG</key><string>ko_KR.UTF-8</string></dict>
+</dict>
+</plist>

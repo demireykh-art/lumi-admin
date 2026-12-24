@@ -1,0 +1,69 @@
+{
+  "_comment": "합성 픽스처 — 가짜 이름·예약번호·2099년 날짜만. 실제 메일 원문 금지.",
+  "messages": [
+    {
+      "messageId": "fx-m01",
+      "threadId": "fx-t01",
+      "internalDate": 1798095000000,
+      "date": "2026-12-24T04:28:58Z",
+      "subject": "[네이버 예약] 루미의원 새로운 예약이 접수 되었습니다.",
+      "text": "루미의원 예약 알림\n예약자명 홍*동님\n예약신청 일시 2026.12.24. 13:28:58\n예약번호 123456789\n예약상품 유경훈 원장님\n이용일시 2099.01.16.(금) 오전 10:00\n결제상태 -\n결제수단 -\n선택메뉴 파인샷 상담\n요청사항 주차 가능한가요\n파트너센터에서 확인하세요.\n",
+      "from": "\"네이버 예약\" <naverbooking_noreply@navercorp.com>"
+    },
+    {
+      "messageId": "fx-m02",
+      "threadId": "fx-t01",
+      "internalDate": 1798095600000,
+      "date": "2026-12-24T04:40:00Z",
+      "subject": "[네이버 예약] 루미의원 새로운 예약이 확정 되었습니다.",
+      "text": "루미의원 예약 알림\n예약자명 홍*동님\n예약신청 일시 2026.12.24. 13:40:00\n예약번호 123456789\n예약상품 유경훈 원장님\n이용일시 2099.01.16.(금) 오전 10:00\n결제상태 -\n결제수단 -\n선택메뉴 파인샷 상담\n요청사항 주차 가능한가요\n파트너센터에서 확인하세요.\n",
+      "from": "\"네이버 예약\" <naverbooking_noreply@navercorp.com>"
+    },
+    {
+      "messageId": "fx-m03",
+      "threadId": "fx-t03",
+      "internalDate": 1798097110000,
+      "date": "2026-12-24T05:05:10Z",
+      "subject": "[네이버 예약] 루미의원 새로운 예약이 확정 되었습니다.",
+      "text": "",
+      "html": "<html><body><table>\n<tr><th>예약자명</th><td>김*수님</td></tr>\n<tr><th>예약신청 일시</th><td>2026.12.24. 14:05:10</td></tr>\n<tr><th>예약번호</th><td>123456780</td></tr>\n<tr><th>예약상품</th><td>김민정 원장님</td></tr>\n<tr><th>이용일시</th><td>2099.01.17.(토)&nbsp;오후 12:30</td></tr>\n<tr><th>결제상태</th><td>-</td></tr><tr><th>선택메뉴</th><td>-</td></tr><tr><th>요청사항</th><td>-</td></tr>\n</table><a href=\"https://partner.booking.naver.com/bizes/597156/booking-list-view/bookings/123456780\">예약 확인</a></body></html>",
+      "from": "\"네이버 예약\" <naverbooking_noreply@navercorp.com>"
+    },
+    {
+      "messageId": "fx-m04",
+      "threadId": "fx-t04",
+      "internalDate": 1798098000000,
+      "date": "2026-12-24T05:20:00Z",
+      "subject": "[네이버 예약] 루미의원 새로운 예약이 확정 되었습니다.",
+      "text": "루미의원 예약 알림\n예약자명 홍*동님\n예약신청 일시 2026.12.24. 14:20:00\n예약번호 123456781\n예약상품 피부관리\n이용일시 2099.01.18.(일) 오후 3:00\n결제상태 -\n결제수단 -\n선택메뉴 -\n요청사항 -\n파트너센터에서 확인하세요.\n",
+      "from": "\"네이버 예약\" <naverbooking_noreply@navercorp.com>"
+    },
+    {
+      "messageId": "fx-m05",
+      "threadId": "fx-t05",
+      "internalDate": 1798101600000,
+      "date": "2026-12-24T06:00:00Z",
+      "subject": "[네이버 예약] 루미의원 고객님이 예약을 변경 하셨습니다.",
+      "text": "루미의원 예약 변경 알림\n예약자명 김*수님\n예약변경 일시 2026.12.24. 15:00:00\n신규예약내역\n예약번호 123456782\n예약상품 김민정 원장님\n이용일시 2099.01.19.(월) 오후 2:00\n선택메뉴 -\n요청사항 -\n예약취소내역\n예약번호 123456780\n예약상품 김민정 원장님\n이용일시 2099.01.17.(토) 오후 12:30\n",
+      "from": "\"네이버 예약\" <naverbooking_noreply@navercorp.com>"
+    },
+    {
+      "messageId": "fx-m06",
+      "threadId": "fx-t01",
+      "internalDate": 1798105200000,
+      "date": "2026-12-24T07:00:00Z",
+      "subject": "[네이버 예약] 루미의원 고객님이 예약을 취소하셨습니다.",
+      "text": "루미의원 예약 알림\n예약자명 홍*동님\n예약취소 일시 2026.12.24. 16:00:00\n예약번호 123456789\n예약상품 유경훈 원장님\n이용일시 2099.01.16.(금) 오전 10:00\n결제상태 -\n결제수단 -\n선택메뉴 파인샷 상담\n요청사항 주차 가능한가요\n환불금액 0원\n환불수수료 0원\n취소사유 개인 일정\n파트너센터에서 확인하세요.\n",
+      "from": "\"네이버 예약\" <naverbooking_noreply@navercorp.com>"
+    },
+    {
+      "messageId": "fx-m07",
+      "threadId": "fx-t07",
+      "internalDate": 1798105300000,
+      "date": "2026-12-24T07:01:00Z",
+      "subject": "[네이버 예약] 정산 안내",
+      "text": "안내",
+      "from": "\"네이버 예약\" <naverbooking_noreply@navercorp.com>"
+    }
+  ]
+}

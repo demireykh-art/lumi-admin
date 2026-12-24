@@ -774,3 +774,15 @@
 - 헤더 좌측 정렬(12/24 원장님 12:55): `.cc-bar` = ← 검색 · `#ccPtTitle`(이름 · `#차트번호` · 📞 전체 전화번호 `tel:` 링크 `#ccPtPhone` — 출처 `consultClients.phone`, 없으면 생략, 읽기 전용) · + 새 방문 · ↻ 새로고침 이 왼쪽에 붙는다(`.cc-pt` flex:0 1 auto — 예전 flex:1 이 버튼을 우측 끝으로 밀었음).
   탭 헤더(← 홈 · 🩺 상담 차트 · 📝 설문 · 💬 CRM)도 `#tab-consultChart .view-head` 범위 CSS 로만 좌측 정렬(공통 `.view-head`·`.view-title` 은 그대로). 연락처 로드·저장 뒤 `renderTitle()` 재호출. 캐시 `consult-chart-tab.js?v=20261224b`.
   테스트 `test/consult/consult-chart-layout.test.mjs` · `consult-chart-header.test.mjs`.
+
+## 📧 네이버 예약 메일 수집 → 예약판 (2026-12-24 · Phase 1 = dry-run · 원장님 14:17)
+
+- 설계 **`docs/naver-mail-sync.md`**. staff@lumiclinic.co.kr 의 네이버 예약 알림 메일(발신 `naverbooking_noreply@navercorp.com`, 제목 4종)만 읽어 `appointments/naver_{예약번호}` 로 반영.
+  ⛔ ceo@ 등 다른 메일함 금지 — `gmail.mjs` 가 위임 sub 상수 + `users/me/profile` 로 staff@ 아니면 중단, scope `gmail.readonly` 만.
+- 코드 `scripts/naver-mail-worker/`: **`naver-mail-lib.mjs`**(순수 — `parseNaverMail`·`planAppointment`·`resolveLocks`·`simulate`·가리기) · `gmail.mjs` · `worker.mjs` · `auth-setup.mjs`(자격 B 키체인) · `run.sh` + launchd `kr.co.lumiclinic.naver-mail-sync.plist`(5분).
+- 매핑: 접수 → requested · 확정 → confirmed(+slotLocks, 꽉 차면 거절 대신 `conflict` + 검토) · 취소 → cancelled(내 잠금 해제) · 변경 = 예약취소내역 cancelled + 신규예약내역 requested.
+  트랙 유경훈 → yoo · 김민정 → kim · 피부관리/항노화주사(공용 7033917)·모르는 상품 → `track:''` + `naver.needsTrack`(확정이어도 requested → 데스크가 [예약 잡기]).
+- 멱등 = `naver.events[received|confirmed|cancelled]` + `naverMailMessages/{gmailId}`. 상태는 앞으로만(늦게 온 접수·취소 뒤 확정은 기록만), 데스크가 채운 칸·내원 이후 상태는 덮지 않는다.
+- 쓰기 조건: `--apply` **그리고** `naverMailSync/state.allowApply === true`(콘솔에서 켬). 기본 dry-run = Firestore 쓰기 0건. 콘솔은 예약번호 끝 4자리·가린 이름만. bookingSyncQueue·bookingConfig 안 건드림.
+- 미결: 네이버 접수(requested)를 점유로 볼지(지금은 점유 아님) · 7033917 트랙 자동 판정.
+- 테스트: `node --test test/booking/naver-mail.test.mjs` (합성 픽스처 `fixtures/sample-mails.json` 7건 · 24케이스).

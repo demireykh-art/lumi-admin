@@ -6,3 +6,9 @@ firebase-debug.*.log
 *.log
 .env
 .env.local
+
+# 네이버 메일 워커 — 자격·미리보기는 저장소 밖에 둔다
+**/gmail-staff-sa*.json
+**/lumi-svc*.json
+**/naver-mail-sync.env
+scripts/naver-mail-worker/*preview*.json
