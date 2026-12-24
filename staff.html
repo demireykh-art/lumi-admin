@@ -862,6 +862,24 @@
         .nm-ac-item.on,.nm-ac-item:hover{background:#eef2ff}
         .nf-chips{display:flex;gap:.35rem;margin-top:.45rem}
         .nf-chip{min-height:36px;padding:.3rem .85rem;font-size:.8rem;font-weight:700;background:#fff;color:#4b5563;border:1px solid #d1d5db;border-radius:999px;cursor:pointer}
+        /* 📢 공지 아코디언 (notice-accordion-lib.js · 베가스 05) — 메타 + 제목 2줄 · 첫 항목만 펼침 */
+        .na-item{border:1px solid #e5e7eb;border-radius:var(--r-sm);background:#fff;margin-bottom:.25rem}
+        .na-item.done{background:#f9fafb}
+        .na-head{display:flex;align-items:flex-start;gap:.5rem;padding:.35rem .55rem;cursor:pointer}
+        .na-head input[type=checkbox]{margin-top:.15rem;width:18px;height:18px;flex-shrink:0;cursor:pointer}
+        .na-hmain{flex:1;min-width:0}
+        .na-meta{font-size:.7rem;color:#6b7280;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .na-meta .na-today{display:inline-block;background:#eef2ff;color:#4338ca;font-weight:700;border-radius:999px;padding:0 .35em;margin-right:.25rem}
+        .na-title{font-size:.86rem;font-weight:700;color:#111827;line-height:1.35;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+        .na-item.done .na-title{text-decoration:line-through;color:#9ca3af}
+        .na-chev{flex-shrink:0;background:none;border:none;color:#6b7280;font-size:.8rem;min-width:28px;min-height:28px;cursor:pointer;padding:0}
+        .na-body{padding:0 .6rem .55rem 2.3rem}
+        .na-info{display:grid;grid-template-columns:auto 1fr;gap:.15rem .6rem;font-size:.78rem;margin:.1rem 0 .4rem}
+        .na-info dt{color:#6b7280;font-weight:700}
+        .na-info dd{margin:0;color:#111827;word-break:break-word}
+        .na-text{font-size:.85rem;line-height:1.45;white-space:pre-wrap;word-break:break-word;color:#111827}
+        .na-item.done .na-text{color:#9ca3af;text-decoration:line-through}
+        .na-acts{display:flex;gap:.3rem;justify-content:flex-end;margin-top:.4rem}
         .nf-chip.on{background:#ede9fe;color:#5b21b6;border-color:#c4b5fd}
         .nm-modal{position:fixed;inset:0;z-index:99000;background:rgba(17,24,39,.45);align-items:flex-start;justify-content:center;padding:max(5vh,env(safe-area-inset-top)) .75rem 1rem;box-sizing:border-box;overflow-y:auto}
         .nm-modal-card{width:100%;max-width:520px;background:#fff;border-radius:14px;padding:1rem;box-sizing:border-box;box-shadow:0 12px 32px rgba(0,0,0,.2)}
@@ -14577,7 +14595,12 @@
                 wrap.innerHTML='<div style="padding:1.25rem;text-align:center;color:#9ca3af;font-size:.85rem">조건에 맞는 공지가 없습니다.</div>';
                 return;
             }
-            // 날짜별 그룹
+            // 📢 아코디언(베가스 05): 메타 + 제목 2줄로 접고, 첫 항목만 펼친다 — 날짜는 각 줄 메타에 있어서 날짜 머리줄 없음
+            if(window.NoticeAccLib){
+                wrap.innerHTML=list.map((n,i)=>_noticeAccRowHtml(n,i)).join('');
+                return;
+            }
+            // (lib 를 못 읽었을 때) 예전 날짜별 그룹
             const byDate={};
             list.forEach(n=>{ (byDate[n.date]=byDate[n.date]||[]).push(n); });
             const dates=Object.keys(byDate).sort((a,b)=>b.localeCompare(a));
@@ -14614,6 +14637,39 @@
             _renderNoticeCalendar();
             _renderNoticeTodayBar();
             if(_noticeSelDate) _renderNoticeDayPanel();
+        }
+        // ── 📢 공지 목록 아코디언 (notice-accordion-lib.js) ──
+        let _noticeAccState={};             // {공지 id: 펼침 여부} — 누른 적 없는 공지는 목록 첫 항목만 펼침
+        function toggleNoticeAcc(id, idx){
+            _noticeAccState=NoticeAccLib.toggle(_noticeAccState, id, idx);
+            renderNoticeList();
+        }
+        function _noticeAccRowHtml(n, idx){
+            const L=window.NoticeAccLib;
+            const done=!!n.done;
+            const id=_esc(n.id);
+            const open=L.isOpen(n.id, idx, _noticeAccState);
+            const sp=L.splitNotice(n.text);
+            const names=(window.NoticeLib&&_noticeDir) ? NoticeLib.mentionedNames(String(n.text||''), _noticeNames()) : [];
+            const today=n.date===_todayYmd();
+            const meta=`${today?'<span class="na-today">오늘</span>':''}${_esc(L.metaLine(n, _noticeDir||[]))}`;
+            const head=`<div class="na-head" onclick="toggleNoticeAcc('${id}',${idx})">
+                    <input type="checkbox" ${done?'checked':''} aria-label="완료" onclick="event.stopPropagation()" onchange="toggleNoticeDone('${id}')">
+                    <div class="na-hmain">
+                        <div class="na-meta">${meta}</div>
+                        <div class="na-title">${_noticeBodyHtml(sp.title, done)}</div>
+                    </div>
+                    <button type="button" class="na-chev" aria-expanded="${open?'true':'false'}" aria-label="${open?'접기':'펼치기'}" onclick="event.stopPropagation();toggleNoticeAcc('${id}',${idx})">${open?'▲':'▼'}</button>
+                </div>`;
+            if(!open) return `<div class="na-item${done?' done':''}" data-notice-id="${id}">${head}</div>`;
+            const rows=L.infoRows(n, names);
+            const info=rows.length?`<dl class="na-info">${rows.map(r=>`<dt>${_esc(r.label)}</dt><dd>${_noticeBodyHtml(r.value, false)}</dd>`).join('')}</dl>`:'';
+            const text=sp.rest?`<div class="na-text">${_noticeBodyHtml(sp.rest, done)}</div>`:'';
+            const acts=`<div class="na-acts">
+                    <button onclick="event.stopPropagation();editNotice('${id}')" style="background:none;border:1px solid #d1d5db;color:#4b5563;padding:.15rem .45rem;border-radius:var(--r-sm);font-size:.7rem;cursor:pointer;min-height:28px">수정</button>
+                    <button onclick="event.stopPropagation();deleteNotice('${id}')" style="background:none;border:1px solid #ef4444;color:#dc2626;padding:.15rem .45rem;border-radius:var(--r-sm);font-size:.7rem;cursor:pointer;min-height:28px">×</button>
+                </div>`;
+            return `<div class="na-item open${done?' done':''}" data-notice-id="${id}">${head}<div class="na-body">${info}${text}${_noticeImgsHtml(n, false)}${acts}</div></div>`;
         }
         function _noticeRowHtml(n, home){
             const done=!!n.done;
@@ -14775,6 +14831,8 @@
                 : (home?'white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
                        :'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap');
             const meta=`<div style="margin-top:.2rem;font-size:.7rem;color:#9ca3af">${_esc(n.createdBy||'')}${n.createdBy?' · ':''}${_esc(home?String(n.createdAt||'').slice(0,10):_reqFmtTime(n.createdAt))}${(!home&&done&&n.doneBy)?' · 완료 '+_esc(n.doneBy):''}</div>`;
+            // 💡 목록: 공지 아코디언과 같은 펼침 표시(▼/▲) — 2줄 말줄임·메타·완료/삭제는 예전 그대로
+            const chev=(!home&&String(n.text||'').length)?`<button type="button" class="na-chev" aria-expanded="${expanded?'true':'false'}" aria-label="${expanded?'접기':'펼치기'}" onclick="event.stopPropagation();toggleRequestExpand('${id}')">${expanded?'▲':'▼'}</button>`:'';
             const note=(!home&&n.note)?`<div style="margin-top:.2rem;font-size:.75rem;color:#6b7280;white-space:pre-wrap">↳ ${_esc(n.note)}</div>`:'';
             const canDel=!home&&((n.byEmail&&n.byEmail===_reqMyEmail())||_reqIsAdmin());
             const del=canDel?`<button onclick="event.stopPropagation();deleteRequest('${id}')" style="background:none;border:1px solid #ef4444;color:#dc2626;padding:.15rem .45rem;border-radius:var(--r-sm);font-size:.7rem;cursor:pointer;flex-shrink:0">삭제</button>`:'';
@@ -14784,7 +14842,7 @@
                     <div style="font-size:.85rem;line-height:1.4;word-break:break-word;${clamp};${strike}">${_esc(n.text||'')}</div>
                     ${note}${meta}
                 </div>
-                ${del}
+                ${chev}${del}
             </div>`;
         }
         function renderRequestList(){
@@ -26893,6 +26951,7 @@
     <script src="notice-mention-lib.js?v=20261222b"></script>
     <script src="notice-images-lib.js?v=20261224a"></script>
     <script src="notice-images.js?v=20261224a"></script>
+    <script src="notice-accordion-lib.js?v=20261224a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261224a"></script>
@@ -26912,7 +26971,8 @@
     <script src="resource-shadow-tab.js?v=20261224a"></script>
     <script src="booking-board-tab.js?v=20261224b"></script>
     <script src="consult-board-lib.js?v=20261222e"></script>
-    <script src="consult-board-tab.js?v=20261222e"></script>
+    <script src="desk-alerts-lib.js?v=20261224a"></script>
+    <script src="consult-board-tab.js?v=20261224a"></script>
     <script>
         // 🔐 세션 복원 시작 — 반드시 mobile-ui.js 뒤. 앞에서 부르면 복원이 빠를 때 showApp 이 window.MobileUi 생성 전에 돌아
         //   탭바 구성(setTabs)·모바일 홈 착지(afterLogin)가 빠진다.

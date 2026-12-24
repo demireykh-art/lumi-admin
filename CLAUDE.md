@@ -788,3 +788,16 @@
   예약판 마감·[예약 잡기](옛 잠금 해제)·되돌리기(네이버 접수로 가면 잠금 유지)·슬롯 동기화·섀도우 계산기·메일 워커. **다른 채널 requested 와 `blockingStatuses` 설정은 그대로.** 트랙 미정(7033917)은 점유 아님.
 - 미결: 7033917 트랙 자동 판정.
 - 테스트: `node --test test/booking/naver-mail.test.mjs` (합성 픽스처 `fixtures/sample-mails.json` 7건 · 24케이스) · `naver-hold.test.mjs`(점유 7) · `booking-board.test.mjs`(점유 트랜잭션 2).
+
+## 🔔 베가스 UI B 묶음 — 데스크 대기 경과 알림 카드 · 공지 아코디언 (2026-12-24 · 원장님 20:53)
+
+- **알림 카드**(베가스 01): 🗂 데스크 현황판 3단 보드 위 `#cbAlerts`. 계산 **`desk-alerts-lib.js`**(`window.DeskAlertsLib`, 순수·쓰기 없음) — `buildAlerts({appointments, visits, date, now, track})`.
+  · late = 예약(예약대기·예약금대기·확정) 시각 10분↑ 경과 미접수(30분↑ 긴급) · wait = 접수 후 로비 대기 15분↑(`arrivedAt`, 30분↑ 긴급) ·
+    stay = 상담실 30 / 마취실 40 / 시술실 60분↑(`deskUpdatedAt`) · move = 최근 10분 안 단계 이동(정보). 기준은 `THRESHOLDS`.
+  · 실시간 입실 로그·방 번호는 없어서 장소는 단계 이름(`PLACES` 로비·상담실·마취실·시술실). 펼침 3행 = 환자(차트#│성별│만나이│VIP│국적 — visits/appointments 에 값이 있을 때만) · 시술(담당│시술) · 입실/예약 정보.
+  · 화면(consult-board-tab.js): 긴급 → 주의 → 정보, 기본 5건 + 더 보기, 행은 기본 접힘, 피드 전체 접기 `localStorage.lumi_cb_alerts_v1`. [차트] = 카드와 같은 `openChart`. 30초마다 다시 그림.
+- **공지 아코디언**(베가스 05): 📢 공지 탭 `#noticeList` 만 `_noticeAccRowHtml` — 메타(`2026.09.08(화) 09:30 · 실장 김직원`, 날짜 = n.date, 시각 = createdAt KST, 작성일이 다르면 `· 작성 MM.DD HH:MM`) + 제목(첫 줄) 2줄.
+  첫 항목만 펼침(`_noticeAccState` 로 누른 값 기억). 펼치면 일시/장소/대상(본문 `일시:`·`장소:`·`대상:` 줄 → 없으면 공지 날짜·@멘션) → 나머지 본문 → 이미지 → 수정/×. 순수 로직 **`notice-accordion-lib.js`**(`window.NoticeAccLib`).
+  홈 오늘 공지·날짜 패널·출퇴근 탭 공지는 예전 `_noticeRowHtml` 그대로. 공지 데이터·규칙 변경 없음(공지 댓글 기능은 원래 없음).
+- 💡 수정요청사항 목록은 ▼/▲ 버튼만 추가(2줄 말줄임·메타·완료·삭제 그대로).
+- 테스트: `node --test test/consult/desk-alerts.test.mjs test/ui/staff-notice-accordion.test.mjs`.
