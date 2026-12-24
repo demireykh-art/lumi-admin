@@ -7,6 +7,7 @@ rules_version = '2';
 //  - 공개 사이트(lumiclinic.co.kr)가 익명으로 이미지를 표시해야 하므로 읽기는 공개
 //  - 업로드/수정/삭제는 로그인한(직원) 사용자만
 //  - 단, 급여명세서(payslips/)는 예외로 본인·관리자만
+//  - 공지 이미지(notices/)는 로그인한 직원만 읽기·쓰기
 //
 // ⚠️ 규칙 평가 방식 주의
 //   Storage 규칙은 "매칭되는 규칙 중 하나라도 허용하면 허용" 이다.
@@ -35,13 +36,25 @@ service firebase.storage {
       allow read, write: if request.auth != null;
     }
 
+    // ── 📢 공지 이미지 (통합앱 📢 공지 · 일정, 2026-12-24) ──
+    // 경로: notices/{공지 문서 id}/{timestamp}-{rand}.{jpg|png|webp}
+    // 직원 내부 자료라 공개 읽기에서 빠진다(아래 와일드카드에서 'notices' 제외).
+    // 쓰기는 로그인 + 이미지 형식 + 5MB 이하. 삭제는 로그인만.
+    match /notices/{noticeId}/{fileName} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp)');
+      allow delete: if request.auth != null;
+    }
+
     // ── 그 외 (홈페이지 이미지 등) ──
     // payslips/ 는 위 규칙만 적용되도록 여기서 제외한다.
     // 첫 폴더명을 따로 묶어야 비교할 수 있다. ({x=**} 는 경로(Path)라
     // matches() 같은 문자열 함수를 쓸 수 없다 — 에뮬레이터로 확인함)
     match /{prefix}/{rest=**} {
-      allow read:  if prefix != 'payslips';
-      allow write: if request.auth != null && prefix != 'payslips';
+      allow read:  if prefix != 'payslips' && prefix != 'notices';
+      allow write: if request.auth != null && prefix != 'payslips' && prefix != 'notices';
     }
 
     // 폴더 없이 최상위에 바로 올라간 파일

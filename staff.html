@@ -1507,8 +1507,10 @@
                             <!-- 📢 @멘션: 자동완성 팝오버(입력란 바로 아래) + 직원 태그 칩 -->
                             <div id="noticeMentionAc" class="nm-ac" role="listbox" style="display:none"></div>
                             <div id="noticeMentionChips" class="nm-chips" aria-label="직원 태그" style="display:none"></div>
+                            <!-- 📢 공지 이미지 첨부 (notice-images.js) -->
+                            <div id="noticeAddImgs"></div>
                             <div style="text-align:right;margin-top:.4rem">
-                                <button type="button" onclick="addNotice()" style="display:inline-block;padding:.45rem 1.1rem;font-size:.85rem;font-weight:700;background:#4338ca;color:#fff;border:none;border-radius:var(--r-sm);cursor:pointer">이 날짜에 추가</button>
+                                <button type="button" id="noticeAddBtn" onclick="addNotice()" style="display:inline-block;padding:.45rem 1.1rem;font-size:.85rem;font-weight:700;background:#4338ca;color:#fff;border:none;border-radius:var(--r-sm);cursor:pointer">이 날짜에 추가</button>
                             </div>
                         </div>
                     </div>
@@ -14263,17 +14265,38 @@
             const date=(dateEl?.value||_noticeSelDate||_todayYmd());
             const text=(textEl?.value||'').trim();
             if(!text){ alert('공지 내용을 입력하세요.'); textEl?.focus(); return; }
+            if(window.NoticeImages&&NoticeImages.isBusy('add')) return;
+            const addBtn=document.getElementById('noticeAddBtn'); if(addBtn) addBtn.disabled=true;
             try{
-                await db.collection('notices').add({
+                // 📢 이미지: 문서 id 를 먼저 만들고 notices/{id}/ 에 올린 뒤 set (업로드 실패 → 올린 파일 정리 + 저장 안 함)
+                const ref=db.collection('notices').doc();
+                const doc={
                     date, text, done:false,
                     mentions:_noticeMentionsFor(text),   // 📢 본문에 남은 @이름 → 소문자 이메일(없으면 employees id)
                     createdAt:new Date().toISOString(),
                     createdBy:currentUser?.name||currentUser?.id||'staff'
-                });
+                };
+                let up=null;
+                if(window.NoticeImages&&NoticeImages.count('add')){
+                    up=await NoticeImages.commit('add', ref.id);
+                    if(up.images.length) doc.images=up.images;
+                }
+                try{ await ref.set(doc); }
+                catch(e){ if(up) await NoticeImages.deletePaths(up.uploaded); throw e; }
+                if(window.NoticeImages) NoticeImages.reset('add');
                 // 스냅샷 리스너가 UI 자동 갱신
                 if(textEl){ textEl.value=''; textEl.style.height='auto'; textEl.focus(); }
                 _nmAcClose('add'); _nmRenderChips('add');   // 칩 선택 상태 초기화(본문 기준)
             }catch(e){ alert('공지 저장 실패: '+(e?.message||e)); }
+            finally{ if(addBtn) addBtn.disabled=false; }
+        }
+        // 📢 공지 이미지 라이트박스 (notice-images.js)
+        function openNoticeLightbox(id, idx){
+            const n=(_notices||[]).find(x=>x.id===id);
+            if(n&&window.NoticeImages) NoticeImages.openLightbox(n.images, idx);
+        }
+        function _noticeImgsHtml(n, home){
+            return (window.NoticeImages&&n&&Array.isArray(n.images)&&n.images.length) ? NoticeImages.gridHtml(n.id, n.images, home) : '';
         }
         async function toggleNoticeDone(id){
             const n=_notices.find(x=>x.id===id); if(!n) return;
@@ -14301,12 +14324,13 @@
                     style="display:block;width:100%;box-sizing:border-box;padding:.5rem .6rem;font-size:.9rem;border:1px solid #d1d5db;border-radius:var(--r-sm);font-family:inherit;line-height:1.4;resize:vertical;min-height:88px"></textarea>
                 <div id="noticeEditAc" class="nm-ac" role="listbox" style="display:none"></div>
                 <div id="noticeEditChips" class="nm-chips" aria-label="직원 태그" style="display:none"></div>
+                <div id="noticeEditImgs"></div>
                 <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.8rem">
                     <button type="button" onclick="closeNoticeEdit()" style="min-height:40px;padding:.45rem 1rem;font-size:.85rem;font-weight:700;background:#fff;border:1px solid #d1d5db;color:#374151;border-radius:var(--r-sm);cursor:pointer">취소</button>
                     <button type="button" id="noticeEditSaveBtn" onclick="saveNoticeEdit()" style="min-height:40px;padding:.45rem 1.1rem;font-size:.85rem;font-weight:700;background:#4338ca;color:#fff;border:none;border-radius:var(--r-sm);cursor:pointer">저장</button>
                 </div>
             </div>`;
-            m.addEventListener('click',e=>{ if(e.target===m) closeNoticeEdit(); });
+            m.addEventListener('click',e=>{ if(e.target===m&&!(window.NoticeImages&&NoticeImages.isBusy('edit'))) closeNoticeEdit(); });
             document.body.appendChild(m);
             return m;
         }
@@ -14316,6 +14340,7 @@
             const m=_ensureNoticeEditModal();
             document.getElementById('noticeEditDate').value=n.date||'';
             document.getElementById('noticeEditText').value=String(n.text||'');
+            if(window.NoticeImages) NoticeImages.mountEditor('edit', document.getElementById('noticeEditImgs'), n.images);   // 기존 이미지 유지·삭제·추가
             m.style.display='flex';
             _noticeDirLoad().then(()=>_nmRenderChips('edit')).catch(()=>{});
             _nmRenderChips('edit');   // 본문에 이미 있는 @이름 → 칩 선택 상태
@@ -14323,6 +14348,7 @@
         function closeNoticeEdit(){
             const m=document.getElementById('noticeEditModal'); if(m) m.style.display='none';
             _nmAcClose('edit'); _noticeEditId=null;
+            if(window.NoticeImages) NoticeImages.reset('edit');
         }
         async function saveNoticeEdit(){
             const id=_noticeEditId;
@@ -14331,16 +14357,31 @@
             const d=(document.getElementById('noticeEditDate')?.value||'').trim();
             if(!t){ alert('공지 내용을 입력하세요.'); return; }
             if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){ alert('날짜를 선택하세요.'); return; }
+            if(window.NoticeImages&&NoticeImages.isBusy('edit')) return;
             const btn=document.getElementById('noticeEditSaveBtn'); if(btn) btn.disabled=true;
             try{
-                await db.collection('notices').doc(id).update({text:t, date:d, mentions:_noticeMentionsFor(t), updatedAt:new Date().toISOString()});
+                const patch={text:t, date:d, mentions:_noticeMentionsFor(t), updatedAt:new Date().toISOString()};
+                let up=null, removed=[];
+                if(window.NoticeImages){
+                    up=await NoticeImages.commit('edit', id);
+                    const had=Array.isArray(n.images)&&n.images.length;
+                    if(had||up.images.length) patch.images=up.images;   // 이미지 없던 공지는 필드를 만들지 않는다
+                    removed=NoticeImagesLib.removedPaths(n.images, up.images, id);
+                }
+                try{ await db.collection('notices').doc(id).update(patch); }
+                catch(e){ if(up) await NoticeImages.deletePaths(up.uploaded); throw e; }
+                if(removed.length) NoticeImages.deletePaths(removed);   // 뺀 이미지는 Storage 에서도 지움(유지한 파일은 그대로)
                 closeNoticeEdit();
             }catch(e){ alert('수정 실패: '+(e?.message||e)); }
             finally{ if(btn) btn.disabled=false; }
         }
         async function deleteNotice(id){
             if(!confirm('이 공지를 삭제하시겠습니까?')) return;
-            try{ await db.collection('notices').doc(id).delete(); }
+            const n=(_notices||[]).find(x=>x.id===id);
+            try{
+                await db.collection('notices').doc(id).delete();
+                if(n&&window.NoticeImages&&window.NoticeImagesLib) NoticeImages.deletePaths(NoticeImagesLib.removedPaths(n.images, [], id));
+            }
             catch(e){ alert('삭제 실패: '+(e?.message||e)); }
         }
         // 로컬 캐시(공지)를 최초 1회 Firestore로 마이그레이션 (원 기기에서만 실행됨)
@@ -14580,7 +14621,7 @@
                 <button onclick="event.stopPropagation();deleteNotice('${n.id}')" style="background:none;border:1px solid #ef4444;color:#dc2626;padding:.15rem .45rem;border-radius:var(--r-sm);font-size:.7rem;cursor:pointer">×</button>`;
             return `<div style="display:flex;align-items:flex-start;gap:.5rem;padding:.5rem .6rem;border:1px solid #e5e7eb;border-radius:var(--r-sm);background:${bg};margin-bottom:.3rem">
                 <input type="checkbox" ${done?'checked':''} onclick="event.stopPropagation()" onchange="toggleNoticeDone('${n.id}')" style="margin-top:.15rem;width:18px;height:18px;flex-shrink:0;cursor:pointer">
-                <div onclick="toggleNoticeExpand('${n.id}')" style="flex:1;min-width:0;font-size:.85rem;word-break:break-word;${wrapStyle};line-height:1.4;cursor:pointer;${strike}">${_noticeBodyHtml(bodyText, done)}${caret}${meta}</div>
+                <div onclick="toggleNoticeExpand('${n.id}')" style="flex:1;min-width:0;font-size:.85rem;word-break:break-word;${wrapStyle};line-height:1.4;cursor:pointer;${strike}">${_noticeBodyHtml(bodyText, done)}${caret}${meta}${_noticeImgsHtml(n, home)}</div>
                 <div style="display:flex;gap:.2rem;flex-shrink:0">${actions}</div>
             </div>`;
         }
@@ -15061,6 +15102,8 @@
             const [y,m]=dateStr.split('-').map(Number);
             if(y!==_noticeCalMonth.getFullYear()||m-1!==_noticeCalMonth.getMonth()) _noticeCalMonth=new Date(y,m-1,1);
             _noticeDayLabelFor=null;
+            const imgEl=document.getElementById('noticeAddImgs');   // 📢 이미지 첨부 칸 (처음 열 때 한 번 — 날짜를 바꿔도 고른 이미지는 유지)
+            if(imgEl&&window.NoticeImages&&!imgEl.firstChild) NoticeImages.mountEditor('add', imgEl, []);
             _renderNoticeDayPanel();
             _renderNoticeCalendar();
         }
@@ -26838,6 +26881,8 @@
     <script src="erp-dashboard-tab.js?v=20261220g"></script>
     <script src="erp-admin.js?v=20261219a"></script>
     <script src="notice-mention-lib.js?v=20261222b"></script>
+    <script src="notice-images-lib.js?v=20261224a"></script>
+    <script src="notice-images.js?v=20261224a"></script>
     <script src="survey-lib.js?v=20261215c"></script>
     <script src="survey-tab.js?v=20261215c"></script>
     <script src="crm-tab.js?v=20261222b"></script>

@@ -729,3 +729,14 @@
   빠듯 = 배치는 되지만 간호·피부 여유 0 또는 공간 마지막 1자리. 기존 예약은 점유 상태(blockingStatuses)만 시작순으로 점유표에 올린다.
 - 화면 **`resource-shadow-tab.js`**(`window.ResourceShadowPanel.render(el, ctx)`) — 예약판 배너 아래 `#bbShadowMount`(booking-board-tab.js `renderShadow`), 접이식(localStorage `lumi_rs_shadow_v1`). 시술·원장·인원 선택 → 그날 열린 30분 슬롯별 배지 + 원인 한 줄.
 - 스크립트 순서 `booking-lib.js` → … → `resource-recipes.js` → `resource-scheduler-lib.js` → `resource-shadow-tab.js` → `booking-board-tab.js`. 테스트 `node --test test/booking`(`resource-scheduler.test.mjs`).
+
+## 🖼 공지 이미지 첨부 (📢 공지 · 일정, 2026-12-24 · 원장님 #28423)
+
+- 코드: **`notice-images-lib.js`**(`window.NoticeImagesLib`, 순수 — 정규화·선택 검사·경로·삭제 대상·진행률·미리보기) + **`notice-images.js`**(`window.NoticeImages`, 화면 — 압축·편집기·업로드·라이트박스).
+  staff.html 은 마운트 `#noticeAddImgs`(날짜 패널 작성칸, `openNoticeDay` 에서 처음 한 번 mount) · `#noticeEditImgs`(수정 모달) · `addNotice`/`saveNoticeEdit`/`deleteNotice` 훅 · `_noticeImgsHtml` · `openNoticeLightbox` 만.
+- 데이터: `notices/{id}.images = [{url, path, name, w, h, size}]` **옵셔널** — 이미지 없는 공지는 필드를 만들지 않는다. firestore 규칙 변경 없음(`notices` = signedIn).
+- 압축: 캔버스 재인코딩(EXIF 제거) · 긴 변 1600px · JPEG 0.85(WebP 입력은 WebP, PNG 는 흰 배경 JPEG) → 0.72 → 0.6. 장당 5MB · 공지당 10장 · PNG/JPG/WebP.
+- Storage: `notices/{공지 id}/{timestamp}-{rand}.{ext}` — 새 공지는 `db.collection('notices').doc()` 로 id 를 먼저 만들고 올린 뒤 `set`. 업로드·저장 실패면 이번에 올린 파일을 지우고 저장 안 함.
+  수정 때 뺀 이미지·공지 삭제 때 전부를 Storage 에서 지운다(그 공지 폴더 안 경로만). `storage.rules` 의 `notices/` 는 로그인 전용 읽기 · 쓰기(이미지 형식 · 5MB) — 공개 와일드카드에서 `notices` 를 제외했다(OR 병합이라 제외 필수).
+- 표시: 다운로드 URL(토큰) — payslips 와 같은 방식(URL 은 직원만 읽는 notices 문서 안에만 있고 경로에 난수). 공지 목록 = 썸네일 그리드, 홈 = 첫 장 + `+N`, 탭 → 라이트박스(좌우·스와이프·Esc·배경 탭 닫기).
+- 테스트: `node --test test/ui` (`staff-notice-images.test.mjs`).
