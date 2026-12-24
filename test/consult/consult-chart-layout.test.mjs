@@ -5,12 +5,12 @@ import fs from 'node:fs';
 const tab = fs.readFileSync(new URL('../../consult-chart-tab.js', import.meta.url), 'utf8');
 const html = fs.readFileSync(new URL('../../staff.html', import.meta.url), 'utf8');
 
-test('4열 그리드 비율 27/22/36/15 (합 100)', () => {
+test('4열 그리드 비율 22/18/38/22 (합 100 · 3층 하이라키 12/24)', () => {
   const m = tab.match(/\.cc-grid\{display:grid;grid-template-columns:minmax\(0,(\d+)fr\) minmax\(0,(\d+)fr\) minmax\(0,(\d+)fr\) minmax\(0,(\d+)fr\)/);
   assert.ok(m, '4열 선언');
   const v = m.slice(1).map(Number);
   assert.equal(v.reduce((a, b) => a + b, 0), 100);
-  assert.ok(v[2] >= 35 && v[2] <= 38 && v[3] >= 13 && v[3] <= 15 && v[0] >= 24 && v[0] <= 28 && v[1] >= 20 && v[1] <= 24);
+  assert.deepEqual(v, [22, 18, 38, 22]);
   assert.ok(!tab.includes('280px minmax(0,1fr) 400px'), '예전 3열 제거');
 });
 

@@ -64,7 +64,7 @@ test('openFromLink(patient): consultClients 문서의 chartNo·name 으로 환�
   assert.equal(env.T._state.view, 'chart');
   assert.equal(env.T._state.patient.chartNo, '12345');
   assert.equal(env.T._state.patient.patientName, '김하나');
-  assert.match(env.els.ccCtx.innerHTML, /010-1234-5678/);
+  assert.match(env.els.ccPtTitle.innerHTML, /010-1234-5678/);   // 3층 하이라키: 연락처는 정체성 줄(수정 = 좌측 카드 연락처 행 펼침)
 });
 
 test('openFromLink(patient): 문서가 없으면 안내 + 검색 화면', async () => {

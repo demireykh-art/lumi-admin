@@ -93,51 +93,54 @@
       + T + '.cc-in{width:100%;box-sizing:border-box;padding:.5rem .6rem;font-size:.85rem;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text)}'
       + T + 'textarea.cc-in{resize:vertical;line-height:1.5}'
       + T + '.cc-btn{padding:.45rem .8rem;font-size:.8rem;font-weight:600;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text);cursor:pointer;white-space:nowrap}'
-      + T + '.cc-btn.pri{background:var(--text);border-color:var(--text);color:#fff}'
-      + T + '.cc-btn.warn{background:#fff7ed;border-color:#fdba74;color:#9a3412}'
-      + T + '.cc-btn.ok{background:#ecfdf5;border-color:#6ee7b7;color:#065f46}'
+      + T + '.cc-btn.pri{background:var(--cc-ink);border-color:var(--cc-ink);color:#fff;font-weight:700}'            // 2층 Primary — 저장 하나만
+      + T + '.cc-btn.ol{background:#fff;border-color:#ddd7cf;color:var(--cc-ink)}'                                     // Outline
+      + T + '.cc-btn.gh{background:transparent;border-color:transparent;color:var(--cc-sub)}'                          // Ghost
+      + T + '.cc-btn.tg{background:transparent;border-color:transparent;color:var(--cc-sub)}'                          // 수납완료 토글(꺼짐)
+      + T + '.cc-btn.tg.on{background:#fff;border-color:var(--cc-ok);color:var(--cc-ok);font-weight:700}'               // 이미 수납완료일 때만 초록
       + T + '.cc-btn:disabled{opacity:.45;cursor:default}'
       + T + '.cc-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
       + T + '.cc-muted{font-size:.72rem;color:var(--text-secondary)}'
       + T + '.cc-plist{display:flex;flex-direction:column;gap:6px;margin-top:.6rem}'
       + T + '.cc-pitem{display:flex;align-items:center;gap:8px;text-align:left;width:100%;background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:.55rem .7rem;cursor:pointer;font-family:inherit;color:var(--text)}'
       + T + '.cc-pitem b{font-size:.9rem}'
-      + T + '.cc-chip{display:inline-block;font-size:.68rem;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#4338ca;margin:0 3px 3px 0}'
-      + T + '.cc-badge{display:inline-block;font-size:.64rem;font-weight:700;padding:1px 7px;border-radius:999px;background:#f3f4f6;color:#374151}'
-      + T + '.cc-badge.first{background:#dbeafe;color:#1d4ed8}' + T + '.cc-badge.revisit{background:#e0e7ff;color:#4338ca}'
-      + T + '.cc-badge.waiting{background:#fff7ed;color:#c2410c}' + T + '.cc-badge.paid{background:#dcfce7;color:#166534}'
-      + T + '.cc-badge.pend{background:#fef3c7;color:#92400e}'
-      + T + '.cc-badge.dirty{background:#fef3c7;color:#92400e}' + T + '.cc-badge.saved{background:#dcfce7;color:#166534}'
+      + T + '.cc-chip{display:inline-flex;align-items:center;gap:2px;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--cc-tag-bg);color:var(--cc-ink);margin:0 3px 3px 0}'
+      + T + '.cc-badge{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--cc-soft);color:var(--cc-sub)}'
+      + T + '.cc-badge.first,' + T + '.cc-badge.revisit,' + T + '.cc-badge.waiting{background:var(--cc-soft);color:var(--cc-sub)}'
+      + T + '.cc-badge.paid{background:#fff;color:var(--cc-ok);box-shadow:inset 0 0 0 1px var(--cc-ok)}'
+      + T + '.cc-badge.pend{background:#fff;color:var(--cc-warn);box-shadow:inset 0 0 0 1px var(--cc-warn)}'
+      + T + '.cc-badge.dirty{background:var(--cc-ink);color:#fff}' + T + '.cc-badge.saved{background:transparent;color:var(--cc-mute)}'
+      + T + '.cc-tag-int{display:inline-block;font-size:9.5px;font-weight:700;padding:0 5px;border-radius:4px;background:var(--cc-tag-bg);color:var(--cc-tag);margin-left:4px;vertical-align:1px}'
       + T + '.cc-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:.6rem 0}'
       // 헤더 좌측 정렬(12/24 원장님 12:55): 이름 · #차트번호 · 전화번호 밀착 + 버튼도 바로 옆 (flex:1 로 우측 끝에 밀리던 것 해제)
       + T + '.cc-bar .cc-pt{flex:0 1 auto;min-width:0;font-size:1rem;font-weight:700;display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 8px}'
       + T + '.cc-bar .cc-pt-ph{font-size:.85rem;font-weight:600;color:var(--text-secondary,#6b7280);text-decoration:none;font-variant-numeric:tabular-nums;white-space:nowrap}'
       + T + '.view-head{justify-content:flex-start;flex-wrap:wrap;row-gap:.35rem}' + T + '.view-head .view-title{flex:0 1 auto}'
       + T + '.cc-seg{display:none}'
-      // 🖥️ 데스크톱 4단(베가스형 동선, 12/24): 컨텍스트 27 · 타임라인 22 · 메인 편집창 36(히어로) · 세트 레일 15
-      + T + '.cc-grid{display:grid;grid-template-columns:minmax(0,27fr) minmax(0,22fr) minmax(0,36fr) minmax(0,15fr);gap:10px;align-items:start}'
+      // 🖥️ 데스크톱 4단 · 3층 하이라키(12/24 원장님 20:58): 컨텍스트 22 · 타임라인 18 · 메인 편집창 38 · 📦 세트 트리 22
+      //   1층(정체성·상태) = 차콜 --text · 2층(행동) = 진한 Primary 저장 하나 · 3층(참고) = --text-muted 10~11px 접이식
+      //   상태색은 알러지(--red) · 수납완료 활성(--green) · 가격 확인(--orange) 세 곳만. :root 토큰을 이 탭 안에서 별칭으로만 쓴다(새 색 없음).
+      + '#tab-consultChart{--cc-ink:var(--text,#2c2c2c);--cc-sub:var(--text-secondary,#6b6b6b);--cc-mute:var(--text-muted,#9a9a9a);--cc-line:var(--border,#e8e4df);--cc-soft:#f1eee9;'
+      +   '--cc-danger:var(--red,#a85a5a);--cc-danger-bg:#fbf1f0;--cc-danger-line:#e6c4c1;--cc-ok:var(--green,#5a7a5a);--cc-warn:var(--orange,#c4956a);--cc-tag-bg:#f1ede7;--cc-tag:var(--primary-dark,#7a6b5a)}'
+      + T + '.cc-grid{display:grid;grid-template-columns:minmax(0,22fr) minmax(0,18fr) minmax(0,38fr) minmax(0,22fr);gap:10px;align-items:start}'
       + '@media (min-width:1100px){'
-      +   T + '.cc-col-ctx .cc-box{padding:.5rem .55rem;margin-bottom:8px;font-size:.8rem}'
       +   T + '.cc-col-tl .cc-filter{gap:4px}' + T + '.cc-col-tl .cc-filter input{flex-basis:100%}'
       +   T + '.cc-col-tl .cc-fchip{padding:.25rem .55rem;font-size:.7rem}'
       +   T + '#ccTimeline{max-height:calc(100vh - 200px);overflow-y:auto;padding-right:2px}'
       +   T + '.cc-col-tl .cc-card{padding:.5rem .55rem}' + T + '.cc-col-tl .cc-note{font-size:.78rem}'
-      +   T + '#ccDocMemo{min-height:110px}' + T + '#ccNote{min-height:220px}' + T + '#ccStaffMemo{min-height:90px}'
+      // 편집창 = 슬림 바 + 스크롤 본문(.cc-edit-body) + 하단 바 — 하단 바가 본문(원장 메모)을 덮지 않는다
+      +   T + '#ccInput{display:flex;flex-direction:column;height:calc(100vh - 150px);min-height:560px;padding:0;overflow:hidden}'
+      +   T + '.cc-edit-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 .75rem}'
+      +   T + '.cc-stickybar{position:relative;margin:0;border-radius:0 0 var(--r-sm) var(--r-sm)}'
+      +   T + '.cc-slim{padding:.55rem .75rem 0}'
       +   T + '.cc-col-sets{position:sticky;top:8px;max-height:calc(100vh - 24px);overflow-y:auto}'
-      +   T + '.cc-col-sets .cs-panel{padding:6px;margin:0}' + T + '.cc-col-sets .cs-head b{font-size:.82rem}'
-      +   T + '.cc-col-sets .cs-in{min-width:0;flex-basis:100%;font-size:.78rem}' + T + '.cc-col-sets .cs-btn{padding:4px 7px;font-size:.74rem}'
-      +   T + '.cc-col-sets .cs-cat,' + T + '.cc-col-sets .cs-sub,' + T + '.cc-col-sets .cs-name{font-size:.76rem}' + T + '.cc-col-sets .cs-sub{padding-left:8px}' + T + '.cc-col-sets .cs-grid{grid-template-columns:1fr}'
+      +   T + '.cc-col-sets .cs-panel{margin:0}'
       + '}'
       + '@media (min-width:768px) and (max-width:1099.98px){' + T + '.cc-grid{grid-template-columns:minmax(0,1fr) 380px}' + T + '.cc-col-ctx{grid-column:1}' + T + '.cc-col-tl{grid-column:1}' + T + '.cc-col-input{grid-column:2;grid-row:1 / span 2}' + T + '.cc-col-sets{grid-column:2}}'
       + T + '.cc-col{min-width:0}'
       + T + '.cc-box{background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:.6rem .7rem;margin-bottom:10px}'
       + T + '.cc-box h4{margin:0 0 .4rem;font-size:.78rem;font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px}'
       + T + '.cc-box h4 .sp{flex:1}'
-      + T + '.cc-caution{border:2px solid #dc2626;background:#fef2f2}'
-      + T + '.cc-caution h4{color:#b91c1c}'
-      + T + '.cc-cline{display:flex;align-items:flex-start;gap:6px;font-size:.82rem;color:#991b1b;font-weight:600;padding:2px 0}'
-      + T + '.cc-cline span{flex:1;white-space:pre-wrap}'
-      + T + '.cc-x{background:none;border:0;color:#9ca3af;font-size:.95rem;cursor:pointer;padding:0 4px;font-family:inherit}'
       + T + '.cc-memo{border-top:1px solid #f3f4f6;padding:.35rem 0;font-size:.8rem}'
       + T + '.cc-memo:first-of-type{border-top:0}'
       + T + '.cc-memo .meta{display:flex;align-items:center;gap:6px;font-size:.66rem;color:var(--text-secondary)}'
@@ -160,42 +163,77 @@
       + T + '.cc-card-btns{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}'
       + T + '.cc-card-btns .cc-btn{padding:.3rem .6rem;font-size:.72rem}'
       + T + '.cc-input{background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:.7rem .75rem}'
-      + T + '.cc-ihead{display:flex;align-items:center;gap:8px;margin-bottom:.6rem;flex-wrap:wrap}'
-      + T + '.cc-ihead input[type=date]{padding:.35rem .4rem;font-size:.8rem;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm)}'
       + T + '.cc-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}'
       + T + '.cc-lbl{display:block;font-size:.68rem;font-weight:600;color:var(--text-secondary);margin:0 0 3px}'
       + T + '.cc-field{margin-bottom:8px}'
       + T + '.cc-oresults{display:flex;flex-direction:column;gap:4px;margin-top:4px;max-height:240px;overflow-y:auto}'
       + T + '.cc-ores{display:flex;gap:6px;align-items:center;text-align:left;width:100%;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;padding:.4rem .55rem;font-size:.78rem;cursor:pointer;font-family:inherit;color:var(--text)}'
       + T + '.cc-ores span:first-child{flex:1}'
-      + T + '.cc-orow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;border-top:1px solid #f3f4f6;padding:.45rem 0;font-size:.8rem}'
-      + T + '.cc-orow .nm{font-weight:600;word-break:break-word}'
-      + T + '.cc-orow .ctl{display:flex;align-items:center;gap:6px;grid-column:1 / span 2;flex-wrap:wrap}'
       + T + '.cc-qty{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden}'
-      + T + '.cc-qty button{width:30px;height:30px;border:0;background:#f9fafb;font-size:1rem;cursor:pointer;font-family:inherit}'
       + T + '.cc-qty span{min-width:28px;text-align:center;font-weight:700}'
-      + T + '.cc-unit{width:110px;padding:.3rem .4rem;font-size:.78rem;font-family:inherit;border:1px solid var(--border);border-radius:6px;text-align:right}'
       + T + '.cc-amt{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}'
-      + T + '.cc-pay{border-top:2px solid var(--text);margin-top:8px;padding-top:8px;font-size:.82rem}'
-      + T + '.cc-pay .ln{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 0}'
-      + T + '.cc-pay .ln input{width:130px;padding:.3rem .4rem;font-size:.8rem;font-family:inherit;border:1px solid var(--border);border-radius:6px;text-align:right}'
-      + T + '.cc-pay .due{font-size:1rem;font-weight:800}'
-      + T + '.cc-pay .sub{font-size:.68rem;color:var(--text-secondary)}'
-      + T + '.cc-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}'
-      + T + '.cc-stickybar{position:sticky;bottom:0;z-index:3;background:#fff;border-top:1px solid var(--border);margin:10px -.75rem -.7rem;padding:.5rem .75rem .6rem;border-radius:0 0 var(--r-sm) var(--r-sm);box-shadow:0 -4px 10px rgba(0,0,0,.04)}'
-      + T + '.cc-stickybar .cc-actions{margin-top:6px}'
-      + T + '.cc-barsum{display:flex;gap:10px;align-items:baseline;font-size:.8rem;font-variant-numeric:tabular-nums}' + T + '.cc-barsum b{font-size:.95rem}'
-      + '@media (min-width:1100px){' + T + '.cc-stickybar .cc-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}'
-      + T + '.cc-lock{font-size:.66rem;color:#9ca3af;font-weight:600}'
-      + T + '.cc-rolenav{display:flex;gap:6px;margin:0 0 8px}'
-      + T + '.cc-rolenav button{flex:1;min-width:0;padding:.4rem .2rem;font-size:.78rem;font-weight:700;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text);cursor:pointer;white-space:nowrap}'
-      + T + '.cc-role{border:1px solid var(--border);border-left-width:4px;border-radius:var(--r-sm);padding:8px 10px;margin:10px 0;scroll-margin-top:72px}'
-      + T + '.cc-role.doctor{border-left-color:#0369a1;background:#f0f9ff}'
-      + T + '.cc-role.consult{border-left-color:#4338ca;background:#f5f3ff}'
-      + T + '.cc-role.staff{border-left-color:#16a34a;background:#f0fdf4}'
-      + T + '.cc-role-h{font-weight:800;font-size:.86rem;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}'
-      + T + '.cc-prow{display:flex;align-items:center;gap:6px;justify-content:space-between;border-top:1px solid #dcfce7;padding:.3rem 0;font-size:.8rem}'
       + T + '.cc-prow .nm{font-weight:600;word-break:break-word}'
+      + T + '.cc-x{background:none;border:0;color:var(--cc-mute);font-size:.95rem;cursor:pointer;padding:0 4px;font-family:inherit;line-height:1}'
+      + T + '.cc-lock{font-size:10px;color:var(--cc-mute);font-weight:600}'
+      // ① ⚠ 주의 · 알러지 — 비면 회색 pill 1줄, 있으면 빨간 pill(상태색 1곳), 입력칸은 '+ 추가' 때만 1줄
+      + T + '.cc-cautions{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 8px}'
+      + T + '.cc-cpill{display:inline-flex;align-items:center;gap:2px;height:26px;box-sizing:border-box;padding:0 4px 0 10px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--cc-danger);background:var(--cc-danger-bg);border:1px solid var(--cc-danger-line);max-width:100%}'
+      + T + '.cc-cpill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      + T + '.cc-cpill .cc-x{color:var(--cc-danger);font-size:13px;padding:0 4px}'
+      + T + '.cc-cadd{height:24px;box-sizing:border-box;padding:0 10px;border-radius:999px;border:0;background:var(--cc-soft);color:var(--cc-mute);font-size:11px;font-weight:600;font-family:inherit;cursor:pointer}'
+      + T + '.cc-cin{display:flex;gap:6px;width:100%;margin-top:2px}'
+      // ② 좌측 카드 1장 + compact 행 (라벨 62px · 행 최소 32px · 값 없으면 회색 1줄 · 클릭 = 그 행만 펼침)
+      + T + '.cc-ctx-card{background:#fff;border:1px solid var(--cc-line);border-radius:var(--r-sm);overflow:hidden}'
+      + T + '.cc-crow{border-top:1px solid var(--cc-soft)}' + T + '.cc-crow:first-child{border-top:0}'
+      + T + '.cc-crow-h{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;box-sizing:border-box;padding:6px 10px;background:none;border:0;font-family:inherit;text-align:left;color:var(--cc-ink);font-size:12px;cursor:pointer}'
+      + T + '.cc-crow-h.ro{cursor:default}'
+      + T + '.cc-crow-h .lb{flex:0 0 62px;font-size:10.5px;font-weight:600;color:var(--cc-mute)}'
+      + T + '.cc-crow-h .vl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      + T + '.cc-crow-h .vl.empty{color:var(--cc-mute);font-size:11px}'
+      + T + '.cc-crow-h .cv{flex:0 0 auto;color:var(--cc-mute);font-size:10px}'
+      + T + '.cc-crow-b{padding:0 10px 8px 80px;font-size:12px}'
+      + T + '.cc-pt-edit{border:0;background:none;color:var(--cc-mute);font-size:10.5px;font-weight:600;font-family:inherit;cursor:pointer;padding:0 2px;text-decoration:underline}'
+      // ③ 편집창 — 슬림 바 2줄 · 중립 흰 카드 3개(좌측 색 바 없음) · 스텝 창 기본 접힘
+      + T + '.cc-slim1{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:30px}'
+      + T + '.cc-slim1 input[type=date]{height:30px;box-sizing:border-box;padding:0 .4rem;font-size:12px;font-family:inherit;border:1px solid var(--cc-line);border-radius:var(--r-sm);color:var(--cc-ink);font-variant-numeric:tabular-nums}'
+      + T + '.cc-slim1 .day{font-size:11px;color:var(--cc-sub);font-variant-numeric:tabular-nums}'
+      + T + '.cc-rolenav{display:inline-flex;border:1px solid var(--cc-line);border-radius:var(--r-sm);overflow:hidden;height:30px}'
+      + T + '.cc-rolenav button{border:0;border-left:1px solid var(--cc-line);background:#fff;color:var(--cc-sub);font-size:11.5px;font-weight:700;font-family:inherit;padding:0 .6rem;cursor:pointer;white-space:nowrap}'
+      + T + '.cc-rolenav button:first-child{border-left:0}' + T + '.cc-rolenav button.on{background:var(--cc-soft);color:var(--cc-ink)}'
+      + T + '.cc-slim2{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin:6px 0 8px;font-size:12px}'
+      + T + '.cc-slim2 label{font-size:10.5px;font-weight:600;color:var(--cc-mute)}'
+      + T + '.cc-slim2 select{height:28px;padding:0 .4rem;width:auto;font-size:12px}'
+      + T + '.cc-role{background:#fff;border:1px solid var(--cc-soft);border-radius:var(--r-sm);padding:8px 10px;margin:0 0 8px;scroll-margin-top:8px}'
+      + T + '.cc-role-h{font-weight:800;font-size:12.5px;color:var(--cc-ink);margin-bottom:6px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}'
+      + T + '.cc-role-h .cc-muted{font-size:10px;font-weight:600;color:var(--cc-mute)}'
+      + T + 'button.cc-role-h{width:100%;background:none;border:0;padding:0;margin:0;font-family:inherit;text-align:left;cursor:pointer}'
+      + T + '.cc-role.staff.fold .cc-role-h{margin-bottom:0}'
+      + T + '.cc-role .cc-in{font-size:12px}'
+      + T + '.cc-tagrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px}' + T + '.cc-tagrow #ccTagIn{flex:1;min-width:90px;width:auto;height:26px;padding:0 .45rem}'
+      + T + '#ccDocMemo{min-height:86px}' + T + '#ccNote{min-height:66px}' + T + '#ccStaffMemo{min-height:52px}'
+      + T + '.cc-prow{display:flex;align-items:center;gap:6px;justify-content:space-between;border-top:1px solid var(--cc-soft);padding:.3rem 0;font-size:12px}'
+      + T + '.cc-prow .nm{font-weight:600;word-break:break-word}'
+      // 오더 칩 (세트 ＋ · 수가표 검색 → 즉시 합계·잔금)
+      + T + '.cc-orow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid var(--cc-soft);padding:5px 0;font-size:12px}'
+      + T + '.cc-orow:first-child{border-top:0}'
+      + T + '.cc-orow .nm{flex:1 1 140px;min-width:0;font-weight:600;word-break:break-word}'
+      + T + '.cc-orow .ctl{display:flex;align-items:center;gap:6px;margin-left:auto}'
+      + T + '.cc-qty button{width:24px;height:24px;border:0;background:var(--cc-soft);font-size:.9rem;cursor:pointer;font-family:inherit}'
+      + T + '.cc-unit{width:92px;height:24px;box-sizing:border-box;padding:0 .4rem;font-size:11.5px;font-family:inherit;border:1px solid var(--cc-line);border-radius:6px;text-align:right;font-variant-numeric:tabular-nums}'
+      + T + '.cc-paysum{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--cc-soft);margin-top:6px;padding-top:6px;font-size:12px;font-variant-numeric:tabular-nums}'
+      + T + '.cc-paysum b{font-weight:800}' + T + '.cc-paysum .sub{font-size:10px;color:var(--cc-mute)}'
+      // ④ 하단 바 — (1줄) 합계 · 잔금 + 할인·예약금 ▾ → (2줄) 저장(Primary) · 베가스 복사(Outline) · 수납대기(Ghost) · 수납완료(토글)
+      + T + '.cc-stickybar{position:sticky;bottom:0;z-index:3;background:#fff;border-top:1px solid var(--cc-line);margin:10px -.75rem -.7rem;padding:.5rem .75rem .55rem;border-radius:0 0 var(--r-sm) var(--r-sm)}'
+      + T + '.cc-barsum{display:flex;gap:12px;align-items:baseline;font-size:12px;color:var(--cc-sub);font-variant-numeric:tabular-nums}'
+      + T + '.cc-barsum b{font-size:15px;font-weight:800;color:var(--cc-ink)}' + T + '.cc-barsum .sp{flex:1}'
+      + T + '.cc-adjbtn{border:0;background:none;color:var(--cc-sub);font-size:11px;font-weight:600;font-family:inherit;cursor:pointer;padding:2px 0;white-space:nowrap}'
+      + T + '.cc-payadj{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:var(--cc-sub)}'
+      + T + '.cc-payadj label{display:flex;align-items:center;gap:4px}'
+      + T + '.cc-payadj input{width:110px;height:28px;box-sizing:border-box;padding:0 .4rem;font-size:12px;font-family:inherit;border:1px solid var(--cc-line);border-radius:6px;text-align:right;font-variant-numeric:tabular-nums}'
+      + T + '.cc-pend{margin-top:4px;font-size:10.5px;font-weight:700;color:var(--cc-warn)}'
+      + T + '.cc-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px}'
+      + T + '.cc-actions .cc-btn{height:36px;padding:0 .4rem;font-size:11.5px}'
+      + T + '.cc-hint{font-size:10px;color:var(--cc-mute);margin-top:4px}'
       + '@media (max-width:767.98px){'
       +   T + '.cc-seg{display:flex;gap:var(--sp-1);margin-bottom:var(--sp-2)}'
       +   T + '.cc-seg button{flex:1;min-height:var(--tap-min);font-size:.82rem;font-weight:700;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text-secondary)}'
@@ -205,13 +243,17 @@
       +   T + '.cc-grid[data-seg=input] .cc-col-input,' + T + '.cc-grid[data-seg=input] .cc-col-sets,' + T + '.cc-grid[data-seg=timeline] .cc-col-tl,' + T + '.cc-grid[data-seg=context] .cc-col-ctx{display:block}'
       +   T + '.cc-btn,' + T + '.cc-pitem,' + T + '.cc-fchip,' + T + '.cc-ores{min-height:var(--tap-min)}'
       +   T + '.cc-in,' + T + '.cc-filter select,' + T + '.cc-filter input{min-height:var(--tap-min);font-size:16px}'
-      +   T + '.cc-qty button{width:var(--tap-min);height:var(--tap-min)}'
-      +   T + '.cc-unit,' + T + '.cc-pay .ln input{min-height:var(--tap-min);font-size:16px}'
+      +   T + '.cc-unit{min-height:var(--tap-min);font-size:16px}'
       +   T + '.cc-unit{width:96px}'
       +   T + '.cc-bar,' + T + '.cc-row,' + T + '.cc-actions,' + T + '.cc-filter{gap:var(--sp-1)}'
       +   T + '.cc-x{min-width:var(--tap-min);min-height:var(--tap-min)}'
-      +   T + '.cc-rolenav{position:sticky;top:0;z-index:2;background:var(--bg,#fff);padding:4px 0}'
-      +   T + '.cc-rolenav button{min-height:var(--tap-min);font-size:.8rem}'
+      +   T + '.cc-rolenav{display:flex;width:100%;height:auto;position:sticky;top:0;z-index:2}'
+      +   T + '.cc-rolenav button{flex:1;min-height:var(--tap-min);font-size:.8rem}'
+      +   T + '.cc-crow-h{min-height:var(--tap-min)}' + T + '.cc-crow-b{padding-left:10px}'
+      +   T + '.cc-cadd,' + T + '.cc-cpill,' + T + '.cc-adjbtn,' + T + '.cc-pt-edit{min-height:36px}'
+      +   T + '.cc-actions{grid-template-columns:1fr 1fr}' + T + '.cc-actions .cc-btn{height:var(--tap-min)}'
+      +   T + '.cc-payadj input,' + T + '.cc-slim2 select,' + T + '.cc-tagrow #ccTagIn{min-height:var(--tap-min);font-size:16px}'
+      +   T + '.cc-qty button{width:var(--tap-min);height:var(--tap-min)}'
       +   T + '.cc-col-sets{margin-top:var(--sp-2)}'
       + '}';
     var st = document.createElement('style');
@@ -281,7 +323,7 @@
     body.addEventListener('focusin', function (e) {   // 세트 텍스트를 꽂을 활성 창
       var t = e.target && e.target.id;
       var r = { ccDocMemo: 'doctor', ccCC: 'doctor', ccNote: 'consult', ccCons: 'consult', ccStaffMemo: 'staff' }[t];
-      if (r) S.activeRole = r;
+      if (r && r !== S.activeRole) { S.activeRole = r; syncRoleNav(); }
     });
     S.mounted = true;
     return true;
@@ -340,6 +382,7 @@
     if ($('ccTlQ')) $('ccTlQ').value = '';
     syncFilterUi();
     S.visits = []; S.client = null; S.followups = [];
+    S.ctxOpen = {}; S.cautionOpen = false; S.phoneOpen = false;   // 접이식 행은 환자마다 닫힌 상태로 시작
     showView('chart');
     renderTitle();
     if ($('ccTimeline')) $('ccTimeline').innerHTML = '<div class="empty">로딩 중...</div>';
@@ -383,7 +426,8 @@
     // 이름 · #차트번호 · 전화번호(consultClients.phone, 전체 번호 · 읽기 전용) — 없는 값은 칸 없이 생략
     if ($('ccPtTitle')) $('ccPtTitle').innerHTML = '<span class="cc-pt-nm">' + esc(p.patientName || '(이름 없음)') + '</span>'
       + (p.chartNo ? '<span class="cc-muted cc-pt-no">#' + esc(p.chartNo) + '</span>' : '')
-      + (ph ? '<a class="cc-pt-ph" id="ccPtPhone" href="tel:' + esc(ph) + '" title="전화 걸기">📞 ' + esc(Lib.formatPhone(ph)) + '</a>' : '');
+      + (ph ? '<a class="cc-pt-ph" id="ccPtPhone" href="tel:' + esc(ph) + '" title="전화 걸기">📞 ' + esc(Lib.formatPhone(ph)) + '</a>' : '')
+      + (S.patient ? '<button type="button" class="cc-pt-edit" data-act="phoneEdit" aria-expanded="' + (S.phoneOpen ? 'true' : 'false') + '">' + (ph ? '수정' : '＋ 연락처') + '</button>' : '');
   }
   async function loadPatientData() {
     var dbx = G('db'), p = S.patient;
@@ -436,9 +480,21 @@
   }
 
   // ── C. 좌측 컨텍스트 ──────────────────────────────────────
+  // 3층 하이라키(12/24): ⚠ 주의는 pill 1줄(비면 회색 · 있으면 빨강 — 화면의 빨강은 여기뿐) → 카드 1장 compact 행.
+  //   행 헤더 = 라벨 62px + 요약 1줄(값 없으면 회색). 누르면 그 행만 펼침(S.ctxOpen[key], aria-expanded). 핸들러(cautionAdd·cautionOff·phoneSave·memo*)는 그대로.
+  function ctxRow(key, label, value, empty, bodyHtml, extra) {
+    var open = !!(S.ctxOpen && S.ctxOpen[key]) && !!bodyHtml;
+    var head = bodyHtml
+      ? '<button type="button" class="cc-crow-h" data-act="ctxRow" data-id="' + key + '" aria-expanded="' + (open ? 'true' : 'false') + '">'
+      : '<div class="cc-crow-h ro">';
+    head += '<span class="lb">' + label + '</span><span class="vl' + (empty ? ' empty' : '') + '"' + (extra || '') + '>' + value + '</span>'
+      + (bodyHtml ? '<span class="cv">' + (open ? '▴' : '▾') + '</span></button>' : '</div>');
+    return '<div class="cc-crow" data-row="' + key + '">' + head + (open ? '<div class="cc-crow-b">' + bodyHtml + '</div>' : '') + '</div>';
+  }
   function renderContext() {
     var el = $('ccCtx');
     if (!el) return;
+    S.ctxOpen = S.ctxOpen || {};
     var canC = can('doctor') || can('consult');
     var cautions = Lib.activeCautions(S.client);
     var memos = Lib.sortMemos((S.client && S.client.memos) || []);
@@ -447,49 +503,58 @@
     var remL = G('_voucherRemainingLabel'), effS = G('_voucherEffectiveStatus');
     var photos = S.visits.reduce(function (n, v) { return n + (((v.staffSection && v.staffSection.photos) || []).length); }, 0);
 
-    var h = '';
-    h += '<div class="cc-box cc-caution"><h4>⚠️ 주의 · 알러지<span class="sp"></span>' + (canC ? '' : '<span class="cc-lock">🔒 원장·상담만</span>') + '</h4>';
-    h += cautions.length ? cautions.map(function (c) {
-      return '<div class="cc-cline"><span>' + esc(c.text) + '</span>' + (canC ? '<button type="button" class="cc-x" title="주의 해제" data-act="cautionOff" data-id="' + esc(c.id) + '">×</button>' : '') + '</div>';
-    }).join('') : '<div class="cc-muted">등록된 주의사항 없음</div>';
-    if (canC) h += '<div class="cc-row" style="margin-top:6px"><input id="ccCautionIn" class="cc-in" style="flex:1;min-width:0" placeholder="예: 리도카인 알러지" maxlength="300"><button type="button" class="cc-btn" data-act="cautionAdd">+ 주의 추가</button></div>';
-    if (S.clientError) h += '<div class="cc-muted" style="color:var(--red);margin-top:4px">환자 메모 저장소를 못 읽었어요(규칙 배포 전일 수 있음).</div>';
+    var h = '<div class="cc-cautions" id="ccCautions" aria-label="주의 · 알러지">';
+    h += cautions.map(function (c) {
+      return '<span class="cc-cpill" title="' + esc(c.text) + '"><span>⚠ ' + esc(c.text) + '</span>' + (canC ? '<button type="button" class="cc-x" title="주의 해제" aria-label="주의 해제" data-act="cautionOff" data-id="' + esc(c.id) + '">×</button>' : '') + '</span>';
+    }).join('');
+    if (canC) h += '<button type="button" class="cc-cadd" data-act="cautionOpen" aria-expanded="' + (S.cautionOpen ? 'true' : 'false') + '">' + (cautions.length ? '+ 추가' : '＋ 주의 추가') + '</button>';
+    else if (!cautions.length) h += '<span class="cc-cadd" style="cursor:default">주의 · 알러지 없음</span>';
+    if (canC && S.cautionOpen) h += '<div class="cc-cin"><input id="ccCautionIn" class="cc-in" style="flex:1;min-width:0;height:28px;padding:0 .5rem" placeholder="예: 리도카인 알러지 (Enter 저장 · Esc 닫기)" maxlength="300" autocomplete="off"><button type="button" class="cc-btn ol" style="height:28px;padding:0 .6rem" data-act="cautionAdd">저장</button></div>';
     h += '</div>';
+    if (S.clientError) h += '<div class="cc-muted" style="color:var(--cc-danger);margin:0 0 6px">환자 메모 저장소를 못 읽었어요(규칙 배포 전일 수 있음).</div>';
 
-    var phNow = Lib.formatPhone(S.client && S.client.phone);
-    h += '<div class="cc-box"><h4>📞 연락처</h4>'
-      + '<div class="cc-row"><input id="ccPhoneIn" class="cc-in" type="tel" inputmode="tel" style="flex:1;min-width:0" placeholder="010-1234-5678" maxlength="20" value="' + esc(phNow) + '" autocomplete="off">'
-      + '<button type="button" class="cc-btn" data-act="phoneSave">저장</button></div>'
-      + (phNow ? '' : '<div class="cc-muted" style="margin-top:4px">등록된 연락처 없음 · CRM 문의와 자동 연결에 쓰여요</div>')
-      + '</div>';
+    h += '<div class="cc-ctx-card">';
+    // 연락처 편집 — 정체성 줄 [수정] 을 누르면 이 행이 열린다
+    if (S.phoneOpen) {
+      var phNow = Lib.formatPhone(S.client && S.client.phone);
+      h += '<div class="cc-crow" data-row="phone"><div class="cc-crow-h ro"><span class="lb">연락처</span><span class="vl" style="display:flex;gap:6px;white-space:normal">'
+        + '<input id="ccPhoneIn" class="cc-in" type="tel" inputmode="tel" style="flex:1;min-width:0;height:28px;padding:0 .5rem" placeholder="010-1234-5678" maxlength="20" value="' + esc(phNow) + '" autocomplete="off">'
+        + '<button type="button" class="cc-btn ol" style="height:28px;padding:0 .6rem" data-act="phoneSave">저장</button></span></div>'
+        + '<div class="cc-crow-b cc-muted" style="font-size:10px">CRM 문의와 자동 연결에 쓰여요 · 숫자만 저장</div></div>';
+    }
+    var cc = S.draft && S.draft.chiefComplaint;
+    h += '<div class="cc-crow" data-row="cc"><button type="button" class="cc-crow-h" data-act="ctxCC" title="원장 창 주소증으로"><span class="lb">오늘 주소증</span>'
+      + '<span class="vl' + (cc ? '' : ' empty') + '" id="ccCCPreview">' + (cc ? esc(cc) : '없음 — 원장 창에서 입력') + '</span><span class="cv">✎</span></button></div>';
 
-    h += '<div class="cc-box"><h4>📝 오늘 주소증</h4><div id="ccCCPreview" style="font-size:.84rem;white-space:pre-wrap">' + (S.draft && S.draft.chiefComplaint ? esc(S.draft.chiefComplaint) : '<span class="cc-muted">우측 입력에서 적어요</span>') + '</div></div>';
-
-    h += '<div class="cc-box"><h4>💬 공유 메모</h4>';
-    h += memos.length ? memos.map(function (m) {
+    var top = memos[0];
+    var memoBody = memos.map(function (m) {
       return '<div class="cc-memo' + (m.pinned ? ' pinned' : '') + '"><div class="meta"><span>' + esc(String(m.at || '').slice(0, 10)) + ' · ' + esc(m.author || '') + (m.role ? ' (' + esc(roleLabel(m.role)) + ')' : '') + '</span><span class="sp"></span>'
         + '<button type="button" class="cc-x" title="핀" data-act="memoPin" data-id="' + esc(m.id) + '">' + (m.pinned ? '📌' : '📍') + '</button>'
         + '<button type="button" class="cc-x" title="삭제" data-act="memoDel" data-id="' + esc(m.id) + '">×</button></div>'
         + '<div class="txt">' + esc(m.text) + '</div></div>';
-    }).join('') : '<div class="cc-muted">메모 없음</div>';
-    h += '<div class="cc-row" style="margin-top:6px"><textarea id="ccMemoIn" class="cc-in" rows="2" style="flex:1;min-width:0" placeholder="직원 공유 메모" maxlength="1000"></textarea><button type="button" class="cc-btn" data-act="memoAdd">+ 메모</button></div>';
-    h += '</div>';
+    }).join('')
+      + '<div class="cc-row" style="margin-top:6px;gap:6px"><textarea id="ccMemoIn" class="cc-in" rows="2" style="flex:1;min-width:0" placeholder="직원 공유 메모" maxlength="1000"></textarea><button type="button" class="cc-btn ol" data-act="memoAdd">+ 메모</button></div>';
+    h += ctxRow('memo', '공유 메모', top ? (top.pinned ? '📌 ' : '') + esc(top.text) + (memos.length > 1 ? ' <span class="cv">외 ' + (memos.length - 1) + '</span>' : '') : '없음 · 눌러서 추가', !top, memoBody);
 
-    h += '<div class="cc-box"><h4>🎫 바우처 <span class="cc-muted" style="font-weight:400">(표시만)</span></h4>';
-    if (!(S.patient && S.patient.chartNo)) h += '<div class="cc-muted">차트번호가 있어야 조회돼요</div>';
-    else h += vouchers.length ? vouchers.map(function (v) {
-      var eff = effS(v), st = VS[eff] || {};
-      return '<div class="cc-vch"><b>' + esc(v.productName || '바우처') + '</b><span class="cc-muted">' + esc(VT[v.type] || v.type || '') + '</span>'
-        + '<span style="font-weight:700">잔여 ' + esc(remL(v)) + '</span><span class="cc-badge" style="color:' + esc(st.color || '#374151') + ';background:' + esc(st.bg || '#f3f4f6') + '">' + esc(st.label || eff) + '</span></div>';
-    }).join('') : '<div class="cc-muted">보유 바우처 없음</div>';
-    h += '</div>';
-
-    h += '<div class="cc-box"><h4>📄 사진</h4><div style="font-size:.82rem">' + photos + '장 <span class="cc-muted">(방문 ' + S.visits.length + '회 합계)</span></div></div>';
-
-    h += '<div class="cc-box"><h4>📈 최근 경과</h4>';
-    h += S.followups.length ? S.followups.map(function (f) {
-      return '<div class="cc-memo"><div class="meta"><span>' + esc(f.date || '') + ' ' + '⭐'.repeat(Math.max(0, Math.min(5, Number(f.rating) || 0))) + '</span></div>' + (f.note ? '<div class="txt">' + esc(f.note) + '</div>' : '') + '</div>';
-    }).join('') : '<div class="cc-muted">경과 기록 없음</div>';
+    var vVal, vBody = '';
+    if (!(S.patient && S.patient.chartNo)) vVal = '차트번호가 있어야 조회돼요';
+    else if (!vouchers.length) vVal = '없음';
+    else {
+      var v0 = vouchers[0];
+      vVal = esc(v0.productName || '바우처') + ' · 잔여 ' + esc(remL(v0)) + (vouchers.length > 1 ? ' <span class="cv">외 ' + (vouchers.length - 1) + '</span>' : '');
+      vBody = vouchers.map(function (v) {
+        var eff = effS(v), st = VS[eff] || {};
+        return '<div class="cc-vch"><b>' + esc(v.productName || '바우처') + '</b><span class="cc-muted">' + esc(VT[v.type] || v.type || '') + '</span>'
+          + '<span style="font-weight:700">잔여 ' + esc(remL(v)) + '</span><span class="cc-badge">' + esc(st.label || eff) + '</span></div>';
+      }).join('') + '<div class="cc-muted" style="font-size:10px">표시만 · 차감은 베가스</div>';
+    }
+    h += ctxRow('voucher', '바우처', vVal, !vouchers.length, vBody);
+    h += ctxRow('photo', '사진', photos + '장 · 방문 ' + S.visits.length + '회', !photos, '');
+    var fu = S.followups;
+    h += ctxRow('follow', '최근 경과', fu.length ? esc(fu[0].date || '') + (fu[0].note ? ' · ' + esc(fu[0].note) : '') + (fu.length > 1 ? ' <span class="cv">외 ' + (fu.length - 1) + '</span>' : '') : '기록 없음', !fu.length,
+      fu.length ? fu.map(function (f) {
+        return '<div class="cc-memo"><div class="meta"><span>' + esc(f.date || '') + ' ' + '⭐'.repeat(Math.max(0, Math.min(5, Number(f.rating) || 0))) + '</span></div>' + (f.note ? '<div class="txt">' + esc(f.note) + '</div>' : '') + '</div>';
+      }).join('') : '');
     h += '</div>';
     el.innerHTML = h;
   }
@@ -692,65 +757,72 @@
     if (!el || !d) return;
     var canD = can('doctor'), canC = can('consult');
     var when = S.openedAt ? Lib.hm(S.openedAt) : '';
-    var h = '';
-    h += '<div class="cc-ihead"><input type="date" id="ccDate" value="' + esc(d.date || '') + '" aria-label="방문일"><span class="cc-muted" id="ccDay">' + esc(Lib.dateWithDay(d.date).slice(10)) + ' ' + esc(when) + '</span>'
-      + '<span style="flex:1"></span><span id="ccSaveBadge"></span><span id="ccPayBadge"></span></div>';
-    if (!S.currentId) h += '<div class="cc-muted" style="margin:-.3rem 0 .5rem">새 방문</div>';
     var canSt = can('staff');
+    if (S.staffOpen == null) { var mr = ''; try { mr = G('_chartMyRole')(); } catch (_) { mr = ''; } S.staffOpen = mr === 'staff'; }
+    var ar = S.activeRole || 'doctor';
     function lock(ok, txt) { return ok ? '' : ' <span class="cc-lock">🔒 ' + (txt || '읽기 전용') + '</span>'; }
-    // 역할 창 바로가기 (모바일 390px 에서도 한 줄 — 누르면 그 창으로 스크롤)
-    h += '<div class="cc-rolenav" id="ccRoleNav">'
-      + '<button type="button" data-act="roleJump" data-id="doctor">🩺 원장' + (canD ? '' : ' 🔒') + '</button>'
-      + '<button type="button" data-act="roleJump" data-id="consult">💬 실장' + (canC ? '' : ' 🔒') + '</button>'
-      + '<button type="button" data-act="roleJump" data-id="staff">🧑‍⚕️ 스텝' + (canSt ? '' : ' 🔒') + '</button>'
-      + '</div>';
-    h += '<div class="cc-grid2">'
-      + '<div><label class="cc-lbl" for="ccVType">방문유형</label><select id="ccVType" class="cc-in">' + opt('first', '초진', d.visitType) + opt('revisit', '재진', d.visitType) + '</select></div>'
-      + '<div><label class="cc-lbl" for="ccCat">구분</label><select id="ccCat" class="cc-in">' + opt('', '선택', d.category) + Lib.CATEGORIES.map(function (c) { return opt(c, c, d.category); }).join('') + '</select></div>'
-      + '</div>';
-    // ① 🩺 원장 창 — 담당의 · 주소증 · 진단 태그 · 원장 메모
+    var h = '';
+    // ── 슬림 바 1줄: 날짜 (요일 시각) · 🩺 원장 | 💬 실장 | 🧑‍⚕️ 스텝 · 미저장/저장됨 · 수납
+    h += '<div class="cc-slim"><div class="cc-slim1 cc-ihead"><input type="date" id="ccDate" value="' + esc(d.date || '') + '" aria-label="방문일"><span class="day" id="ccDay">' + esc(Lib.dateWithDay(d.date).slice(10)) + ' ' + esc(when) + '</span>'
+      + '<div class="cc-rolenav" id="ccRoleNav" role="group" aria-label="역할 창">'
+      + '<button type="button" data-act="roleJump" data-id="doctor"' + (ar === 'doctor' ? ' class="on"' : '') + '>🩺 원장' + (canD ? '' : ' 🔒') + '</button>'
+      + '<button type="button" data-act="roleJump" data-id="consult"' + (ar === 'consult' ? ' class="on"' : '') + '>💬 실장' + (canC ? '' : ' 🔒') + '</button>'
+      + '<button type="button" data-act="roleJump" data-id="staff"' + (ar === 'staff' ? ' class="on"' : '') + '>🧑‍⚕️ 스텝' + (canSt ? '' : ' 🔒') + '</button>'
+      + '</div><span style="flex:1"></span>' + (S.currentId ? '' : '<span class="cc-lock">새 방문</span>') + '<span id="ccSaveBadge"></span><span id="ccPayBadge"></span></div>';
+    // ── 슬림 바 2줄: 방문유형 · 구분 (인라인)
+    h += '<div class="cc-slim2">'
+      + '<label for="ccVType">방문유형</label><select id="ccVType" class="cc-in">' + opt('first', '초진', d.visitType) + opt('revisit', '재진', d.visitType) + '</select>'
+      + '<label for="ccCat">구분</label><select id="ccCat" class="cc-in">' + opt('', '선택', d.category) + Lib.CATEGORIES.map(function (c) { return opt(c, c, d.category); }).join('') + '</select>'
+      + '</div></div>';
+    h += '<div class="cc-edit-body" id="ccEditBody">';
+    // ① 🩺 원장 창 — 담당의 · 주소증(2열) · 진단 태그 1줄 · 원장 메모(86px)
     h += '<section class="cc-role doctor" id="ccRoleDoctor" data-role="doctor"><div class="cc-role-h">🩺 원장 <span class="cc-muted">진료 확인 · 진단 · 메모</span>' + lock(canD, '원장만') + '</div>';
-    h += '<div class="cc-field"><label class="cc-lbl" for="ccDoc">담당의</label><select id="ccDoc" class="cc-in">' + opt('', '선택', d.doctorName || '')
-      + Lib.doctorOptions(d.doctorName).map(function (n) { return opt(n, n, d.doctorName || ''); }).join('') + '</select></div>';
-    h += '<div class="cc-field"><label class="cc-lbl" for="ccCC">주소증</label><input id="ccCC" class="cc-in" value="' + esc(d.chiefComplaint || '') + '" placeholder="예: 입술 오돌토돌" autocomplete="off"></div>';
-    h += '<div class="cc-field"><label class="cc-lbl">진단 태그' + lock(canD, '원장만') + '</label><div id="ccTags"></div>'
-      + (canD ? '<div class="cc-row" style="margin-top:4px"><input id="ccTagIn" class="cc-in" style="flex:1;min-width:0" placeholder="태그 입력 후 Enter" autocomplete="off"><button type="button" class="cc-btn" data-act="tagAdd">추가</button></div>' : '')
-      + '</div>';
-    h += '<div class="cc-field"><label class="cc-lbl" for="ccDocMemo">원장 메모 (진료 확인·지시)' + lock(canD, '원장만') + '</label>'
-      + '<textarea id="ccDocMemo" class="cc-in" rows="3" placeholder="진료 확인 · 시술 지시"' + (canD ? '' : ' readonly') + '>' + esc((d.doctorSection && d.doctorSection.freeNote) || '') + '</textarea></div>';
+    h += '<div class="cc-grid2" style="grid-template-columns:minmax(0,2fr) minmax(0,3fr);margin-bottom:6px">'
+      + '<div><label class="cc-lbl" for="ccDoc">담당의</label><select id="ccDoc" class="cc-in">' + opt('', '선택', d.doctorName || '')
+      + Lib.doctorOptions(d.doctorName).map(function (n) { return opt(n, n, d.doctorName || ''); }).join('') + '</select></div>'
+      + '<div><label class="cc-lbl" for="ccCC">주소증</label><input id="ccCC" class="cc-in" value="' + esc(d.chiefComplaint || '') + '" placeholder="예: 입술 오돌토돌" autocomplete="off"></div></div>';
+    h += '<div class="cc-field"><label class="cc-lbl">진단 태그' + lock(canD, '원장만') + '</label><div class="cc-tagrow"><span id="ccTags"></span>'
+      + (canD ? '<input id="ccTagIn" class="cc-in" placeholder="태그 입력 후 Enter" autocomplete="off"><button type="button" class="cc-btn gh" style="padding:.2rem .5rem" data-act="tagAdd">추가</button>' : '')
+      + '</div></div>';
+    h += '<div class="cc-field" style="margin-bottom:0"><label class="cc-lbl" for="ccDocMemo">원장 메모 (진료 확인·지시)' + lock(canD, '원장만') + '</label>'
+      + '<textarea id="ccDocMemo" class="cc-in" rows="4" placeholder="진료 확인 · 시술 지시"' + (canD ? '' : ' readonly') + '>' + esc((d.doctorSection && d.doctorSection.freeNote) || '') + '</textarea></div>';
     h += '</section>';
-    // ② 💬 실장 창 — 상담자 · 상담 노트 · 세트 · 오더 · 금액
-    h += '<section class="cc-role consult" id="ccRoleConsult" data-role="consult"><div class="cc-role-h">💬 실장 <span class="cc-muted">상담 · 견적(세트) · 오더 · 금액</span>' + lock(canC) + '</div>';
+    // ② 💬 실장 창 — 상담자 · 상담 노트(66px) · 오더 칩 · 오더 검색 · 합계 요약
+    h += '<section class="cc-role consult" id="ccRoleConsult" data-role="consult"><div class="cc-role-h">💬 실장 <span class="cc-muted">상담 · 오더 · 금액</span>' + lock(canC) + '</div>';
     h += '<div class="cc-field"><label class="cc-lbl" for="ccCons">상담자</label><input id="ccCons" class="cc-in" value="' + esc(d.consultantName || '') + '" autocomplete="off"></div>';
     h += '<div class="cc-field"><label class="cc-lbl" for="ccNote">상담·지시 노트' + lock(canC) + '</label>'
-      + '<textarea id="ccNote" class="cc-in" rows="7" placeholder="# 마취연고&#10;1 14 > Jx.&#10;> 비용x"' + (canC ? '' : ' readonly') + '>' + esc((d.consultSection && d.consultSection.consultNote) || '') + '</textarea></div>';
-    h += '<div class="cc-field"><label class="cc-lbl">오더 ' + (canC ? '' : '<span class="cc-lock">🔒 읽기 전용</span>') + '</label>'
-      + (canC ? '<input type="search" id="ccOrderQ" class="cc-in" placeholder="🔍 수가표 검색 (시술명·분류·코드)" autocomplete="off"><div id="ccOrderRes" class="cc-oresults"></div>' : '')
-      + '<div id="ccOrders"></div></div>';
-    var pay = d.payment || {};
-    h += '<div class="cc-pay">'
-      + '<div class="ln"><span>합계</span><b id="ccSub">0</b></div>'
-      + '<div class="ln"><label for="ccDisc">할인</label><input id="ccDisc" inputmode="numeric" value="' + Lib.won(pay.discount || 0) + '"' + (canD || canC ? '' : ' readonly') + '></div>'
-      + '<div class="ln"><label for="ccDep">예약금</label><input id="ccDep" inputmode="numeric" value="' + Lib.won(pay.deposit || 0) + '"' + (canD || canC ? '' : ' readonly') + '></div>'
-      + '<div class="ln due"><span>잔금</span><span id="ccDue">0</span></div>'
-      + '<div class="ln sub"><span id="ccTaxLine"></span></div>'
-      + '<div class="ln sub" id="ccPendLine" style="display:none;color:#b45309;font-weight:700"></div>'
+      + '<textarea id="ccNote" class="cc-in" rows="3" placeholder="# 마취연고&#10;1 14 > Jx.&#10;> 비용x"' + (canC ? '' : ' readonly') + '>' + esc((d.consultSection && d.consultSection.consultNote) || '') + '</textarea></div>';
+    h += '<div class="cc-field" style="margin-bottom:0"><label class="cc-lbl">오더 <span class="cc-lock" style="font-weight:400">📦 세트 ＋ 또는 수가표 검색</span>' + (canC ? '' : ' <span class="cc-lock">🔒 읽기 전용</span>') + '</label>'
+      + '<div id="ccOrders"></div>'
+      + (canC ? '<input type="search" id="ccOrderQ" class="cc-in" style="margin-top:4px" placeholder="🔍 수가표 검색 (시술명·분류·코드)" autocomplete="off"><div id="ccOrderRes" class="cc-oresults"></div>' : '')
       + '</div>';
+    h += '<div class="cc-paysum"><span>합계 <b id="ccSub">0</b></span><span>잔금 <b id="ccDue">0</b></span></div><div class="cc-paysum sub" style="border:0;margin:0;padding:0"><span id="ccTaxLine" class="sub"></span></div>';
     h += '</section>';
-    // ③ 🧑‍⚕️ 스텝 창 — 준비 카드 현황 · 스텝 메모 · (저장된 방문) 준비 완료·재고 차감 화면 열기
-    h += '<section class="cc-role staff" id="ccRoleStaff" data-role="staff"><div class="cc-role-h">🧑‍⚕️ 스텝 <span class="cc-muted">시술 준비 · 진행 · 메모</span>' + lock(canSt) + '</div>'
-      + '<div id="ccPrep"></div>'
-      + '<div class="cc-field"><label class="cc-lbl" for="ccStaffMemo">스텝 메모' + lock(canSt) + '</label>'
-      + '<textarea id="ccStaffMemo" class="cc-in" rows="2" placeholder="준비·진행 관련 메모"' + (canSt ? '' : ' readonly') + '>' + esc((d.staffSection && d.staffSection.generalMemo) || '') + '</textarea></div>'
+    // ③ 🧑‍⚕️ 스텝 창 — 기본 접힘 1줄 헤더(스텝 계정은 펼침). 내용은 늘 DOM 에 있어 absorbInputs 가 그대로 읽는다
+    var so = !!S.staffOpen;
+    h += '<section class="cc-role staff' + (so ? '' : ' fold') + '" id="ccRoleStaff" data-role="staff">'
+      + '<button type="button" class="cc-role-h" data-act="staffToggle" aria-expanded="' + (so ? 'true' : 'false') + '" aria-controls="ccStaffBody">🧑‍⚕️ 스텝 <span class="cc-muted">시술 준비 · 진행 · 메모</span>' + lock(canSt) + '<span style="flex:1"></span><span class="cc-muted">' + (so ? '접기 ▴' : '펼치기 ▾') + '</span></button>'
+      + '<div id="ccStaffBody"' + (so ? '' : ' style="display:none"') + '><div id="ccPrep"></div>'
+      + '<div class="cc-field" style="margin:6px 0 0"><label class="cc-lbl" for="ccStaffMemo">스텝 메모' + lock(canSt) + '</label>'
+      + '<textarea id="ccStaffMemo" class="cc-in" rows="2" placeholder="준비·진행 관련 메모"' + (canSt ? '' : ' readonly') + '>' + esc((d.staffSection && d.staffSection.generalMemo) || '') + '</textarea></div></div>'
       + '</section>';
-    h += '<div class="cc-stickybar" id="ccStickyBar"><div class="cc-barsum"><span>합계 <b id="ccBarSub">0</b></span><span>잔금 <b id="ccBarDue">0</b></span></div>'
+    h += '</div>';
+    // ── 하단 바: (1줄) 합계 · 잔금 + 할인·예약금 ▾ → 가격 확인(있을 때만) → (2줄) 저장(Primary 하나) · 베가스 복사 · 수납대기 · 수납완료 토글
+    var pay = d.payment || {};
+    var adj = !!S.payAdjOpen, paid = pay.status === 'paid';
+    h += '<div class="cc-stickybar" id="ccStickyBar"><div class="cc-barsum"><span>합계 <b id="ccBarSub">0</b></span><span>잔금 <b id="ccBarDue">0</b></span><span class="sp"></span>'
+      + '<button type="button" class="cc-adjbtn" data-act="payAdjToggle" aria-expanded="' + (adj ? 'true' : 'false') + '" aria-controls="ccPayAdj" id="ccAdjBtn">할인 · 예약금 ' + (adj ? '▴' : '▾') + '</button></div>'
+      + '<div class="cc-payadj" id="ccPayAdj"' + (adj ? '' : ' style="display:none"') + '>'
+      + '<label for="ccDisc">할인 <input id="ccDisc" inputmode="numeric" value="' + Lib.won(pay.discount || 0) + '"' + (canD || canC ? '' : ' readonly') + '></label>'
+      + '<label for="ccDep">예약금 <input id="ccDep" inputmode="numeric" value="' + Lib.won(pay.deposit || 0) + '"' + (canD || canC ? '' : ' readonly') + '></label></div>'
+      + '<div class="cc-pend" id="ccPendLine" style="display:none"></div>'
       + '<div class="cc-actions">'
       + '<button type="button" class="cc-btn pri" data-act="save">💾 저장</button>'
-      + '<button type="button" class="cc-btn" data-act="copyDraft">📋 베가스 복사</button>'
-      + '<button type="button" class="cc-btn warn" data-act="payWaiting">⏳ 수납대기</button>'
-      + '<button type="button" class="cc-btn ok" data-act="payPaid">✅ 수납완료</button>'
+      + '<button type="button" class="cc-btn ol" data-act="copyDraft">📋 베가스 복사</button>'
+      + '<button type="button" class="cc-btn gh" data-act="payWaiting">⏳ 수납대기</button>'
+      + '<button type="button" class="cc-btn tg' + (paid ? ' on' : '') + '" data-act="payPaid" id="ccPaidBtn" aria-pressed="' + (paid ? 'true' : 'false') + '">' + (paid ? '✅ 수납완료' : '☐ 수납완료') + '</button>'
       + '</div>'
-      + '<div class="cc-muted" style="margin-top:6px">수납 결제는 베가스에서 합니다. 수납완료 = 베가스 수납 확인 표시.</div></div>';
+      + '<div class="cc-hint">수납 결제는 베가스에서 합니다 · 수납완료 = 베가스 수납 확인 표시</div></div>';
     el.innerHTML = h;
     // 세트 레일: 매번 새 mount 로 갈아 끼운다(render 가 el 에 리스너를 붙이므로 같은 요소 재사용 금지)
     var rail = $('ccSetsRail');
@@ -801,14 +873,23 @@
     var list = orders();
     el.innerHTML = list.length ? list.map(function (o) {
       var q = Lib.orderQty(o), unit = Lib.orderUnitPrice(o), pend = Lib.isPricePending(o);
-      return '<div class="cc-orow"><span class="nm">' + esc(o.procName || '(이름 없음)') + '</span><span class="cc-badge">' + (o.vatIncluded === false ? '비과세' : '과세') + '</span>'
-        + (pend ? '<span class="cc-badge pend">가격 확인</span>' : '')
+      var vis = internalVisibility(o);
+      return '<div class="cc-orow"><span class="nm">' + esc(o.procName || '(이름 없음)') + (vis ? '<span class="cc-tag-int" title="홈페이지 비노출 내부 오더">' + vis + '</span>' : '')
+        + (o.vatIncluded === false ? '<span class="cc-tag-int">비과세</span>' : '') + (pend ? ' <span class="cc-badge pend">가격 확인</span>' : '') + '</span>'
         + '<div class="ctl"><span class="cc-qty"><button type="button" data-act="qtyDec" data-id="' + esc(o.orderId) + '"' + (canC ? '' : ' disabled') + '>−</button><span>' + q + '</span><button type="button" data-act="qtyInc" data-id="' + esc(o.orderId) + '"' + (canC ? '' : ' disabled') + '>＋</button></span>'
         + '<input class="cc-unit" data-unit="' + esc(o.orderId) + '" inputmode="numeric" value="' + (pend ? '' : Lib.won(unit)) + '"' + (pend ? ' placeholder="가격 확인"' : '') + ' aria-label="단가"' + (canC ? '' : ' readonly') + '>'
         + '<span class="cc-amt" data-amt="' + esc(o.orderId) + '">' + (pend ? '—' : Lib.won(o.price) + '원') + '</span>'
         + (canC ? '<button type="button" class="cc-x" title="삭제" data-act="orderDel" data-id="' + esc(o.orderId) + '">×</button>' : '') + '</div></div>';
     }).join('') : '<div class="cc-muted" style="padding:.3rem 0">오더 없음</div>';
     renderMoney();
+  }
+  /** 세트 트리(treatmentSets)에서 온 내부 오더면 '원내' / '숨김' — 오더 필드는 늘리지 않고 패널이 읽어 둔 문서로만 판정 */
+  function internalVisibility(o) {
+    if (!o || !o.sourceSetId) return '';
+    var st = window.ConsultSetsTab && window.ConsultSetsTab._state;
+    var list = (st && st.ts) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === o.sourceSetId) return list[i].visibility === '원내만' ? '원내' : (list[i].visibility === '숨김' ? '숨김' : '');
+    return '';
   }
   function currentCalc() {
     var p = S.draft.payment || {};
@@ -823,6 +904,13 @@
     if ($('ccTaxLine')) $('ccTaxLine').textContent = '과세 ' + Lib.won(c.taxable) + ' (부가세 참고 ' + Lib.won(c.vat) + ') · 비과세 ' + Lib.won(c.nonTaxable);
     var pl = $('ccPendLine');
     if (pl) { pl.style.display = c.pendingCount ? '' : 'none'; pl.textContent = c.pendingCount ? '⚠ 가격 확인 필요 ' + c.pendingCount + '건 — 합계에서 빠져 있어요. 단가를 입력해야 저장됩니다.' : ''; }
+    var ab = $('ccAdjBtn'), p = (S.draft && S.draft.payment) || {};
+    if (ab) {
+      var parts = [];
+      if (Lib.toInt(p.discount)) parts.push('할인 ' + Lib.won(p.discount));
+      if (Lib.toInt(p.deposit)) parts.push('예약금 ' + Lib.won(p.deposit));
+      ab.textContent = (parts.length ? parts.join(' · ') : '할인 · 예약금') + ' ' + (S.payAdjOpen ? '▴' : '▾');
+    }
   }
   // 📦 세트 → 오더·노트·진단 (Phase 2 · ConsultSetsLib.setToOrders — orderFromProc 와 같은 형식, 단가 미입력은 pricePending)
   function setsHost() {
@@ -874,6 +962,20 @@
     if (sb) sb.innerHTML = S.dirty ? '<span class="cc-badge dirty">미저장</span>' : (S.currentId ? '<span class="cc-badge saved">저장됨</span>' : '');
     var st = S.draft && S.draft.payment && S.draft.payment.status;
     if (pb) pb.innerHTML = st === 'paid' ? '<span class="cc-badge paid">수납완료</span>' : (st === 'waiting' ? '<span class="cc-badge waiting">수납대기</span>' : '');
+    var tb = $('ccPaidBtn');
+    if (tb && tb.classList) { tb.classList.toggle('on', st === 'paid'); tb.textContent = st === 'paid' ? '✅ 수납완료' : '☐ 수납완료'; if (tb.setAttribute) tb.setAttribute('aria-pressed', st === 'paid' ? 'true' : 'false'); }
+  }
+  function setStaffOpen(on) {
+    S.staffOpen = !!on;
+    var b = $('ccStaffBody'), sec = $('ccRoleStaff');
+    if (b) b.style.display = on ? '' : 'none';
+    if (sec && sec.classList) sec.classList.toggle('fold', !on);
+    var hb = sec && sec.querySelector ? sec.querySelector('[data-act=staffToggle]') : null;
+    if (hb) { hb.setAttribute('aria-expanded', on ? 'true' : 'false'); var lb = hb.lastElementChild; if (lb) lb.textContent = on ? '접기 ▴' : '펼치기 ▾'; }
+  }
+  function syncRoleNav() {
+    var bs = document.querySelectorAll('#ccRoleNav button');
+    for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('on', bs[i].getAttribute('data-id') === (S.activeRole || 'doctor'));
   }
   function markDirty() { if (!S.dirty) { S.dirty = true; renderBadges(); } }
 
@@ -1023,7 +1125,7 @@
       case 'noticeClose': showNotice(''); break;
       case 'phoneSave': {
         var pi = $('ccPhoneIn');
-        if (pi && await savePhone(pi.value)) toast('📞 연락처 저장됨');
+        if (pi && await savePhone(pi.value)) { S.phoneOpen = false; renderTitle(); renderContext(); toast('📞 연락처 저장됨'); }
         break;
       }
       case 'openPatient':
@@ -1049,7 +1151,36 @@
         if (S.currentId) { var cur = findVisit(S.currentId); if (cur) loadVisitDraft(cur); else newVisitDraft(); }
         break;
       case 'seg': setSeg(id); break;
-      case 'roleJump': { S.activeRole = id; var rs = $({ doctor: 'ccRoleDoctor', consult: 'ccRoleConsult', staff: 'ccRoleStaff' }[id]); if (rs && rs.scrollIntoView) rs.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
+      case 'roleJump': {
+        S.activeRole = id;
+        if (id === 'staff' && !S.staffOpen) setStaffOpen(true);
+        syncRoleNav();
+        var rs = $({ doctor: 'ccRoleDoctor', consult: 'ccRoleConsult', staff: 'ccRoleStaff' }[id]); if (rs && rs.scrollIntoView) rs.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+      }
+      case 'staffToggle': setStaffOpen(!S.staffOpen); break;
+      case 'payAdjToggle': {
+        S.payAdjOpen = !S.payAdjOpen;
+        var pa = $('ccPayAdj'); if (pa) pa.style.display = S.payAdjOpen ? '' : 'none';
+        if (t.setAttribute) t.setAttribute('aria-expanded', S.payAdjOpen ? 'true' : 'false');
+        renderMoney();
+        if (S.payAdjOpen && $('ccDisc') && $('ccDisc').focus) $('ccDisc').focus();
+        break;
+      }
+      case 'ctxRow': S.ctxOpen = S.ctxOpen || {}; S.ctxOpen[id] = !S.ctxOpen[id]; renderContext(); break;
+      case 'ctxCC': {
+        setSeg('input');
+        var ccIn = $('ccCC');
+        if (ccIn) { if (ccIn.scrollIntoView) ccIn.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (ccIn.focus) ccIn.focus(); }
+        break;
+      }
+      case 'cautionOpen':
+        S.cautionOpen = !S.cautionOpen; renderContext();
+        if (S.cautionOpen && $('ccCautionIn') && $('ccCautionIn').focus) $('ccCautionIn').focus();
+        break;
+      case 'phoneEdit':
+        S.phoneOpen = !S.phoneOpen; renderTitle(); renderContext(); setSeg('context');
+        if (S.phoneOpen && $('ccPhoneIn') && $('ccPhoneIn').focus) $('ccPhoneIn').focus();
+        break;
       case 'openPrep': await openPrep(); break;
       case 'ftype': S.filter.type = id; renderTimeline(); break;
       case 'pick': {
@@ -1083,7 +1214,9 @@
         var ci = $('ccCautionIn'); var text = ci ? ci.value.trim() : '';
         if (!text) break;
         var base = ctxBase(); base.text = text;
+        S.cautionOpen = false;
         if (await clientOp(function (doc) { return Lib.addCaution(doc, base); })) toast('⚠️ 주의 추가됨');
+        else { S.cautionOpen = true; renderContext(); }
         break;
       }
       case 'cautionOff':
@@ -1137,6 +1270,12 @@
     if (t.closest && t.closest('#ccInput') && t.id !== 'ccOrderQ' && t.id !== 'ccTagIn') { absorbInputs(); markDirty(); }
   }
   function onKey(ev) {
+    if (ev.key === 'Escape' && !ev.isComposing) {
+      var eid = ev.target && ev.target.id;
+      if (eid === 'ccCautionIn') { S.cautionOpen = false; renderContext(); }
+      else if (eid === 'ccPhoneIn') { S.phoneOpen = false; renderTitle(); renderContext(); }
+      return;
+    }
     if (ev.key !== 'Enter' || ev.isComposing) return;
     var id = ev.target.id;
     if (id === 'ccTagIn') { ev.preventDefault(); var b = document.querySelector('#ccInput [data-act=tagAdd]'); if (b) b.click(); }
