@@ -1,3 +1,13 @@
+# PROGRESS — 🖥️ 상담 차트 데스크톱 4단 레이아웃 (베가스형 동선, 2026-12-24)
+
+원장님 12:55 "실제 입력하는 창이 너무 우측에 있어서 위치를 변경" · 13:05 개편안 확정.
+
+- [x] `.cc-grid` 3열(280px | 1fr | 400px) → 4열 `minmax(0,27fr) minmax(0,22fr) minmax(0,36fr) minmax(0,15fr)` — 컨텍스트 · 타임라인(내부 세로 스크롤) · 메인 편집창(히어로) · 📦 세트 레일(`#ccSetsRail`, sticky).
+- [x] 세트 mount 를 #ccInput(실장 창) 안 → 4번째 열로. ConsultSetsTab.render 계약·applySet 그대로, 텍스트 항목은 마지막에 포커스한 창(원장·스텝 메모, 기본 실장 노트)에 넣음. 레일 좁은 폭 스타일은 consult-chart-tab.js 의 `.cc-col-sets .cs-*`.
+- [x] 메인 편집창 하단 sticky 바(합계·잔금 + 4버튼). 태블릿 768~1099 은 2열 유지(레일은 오른쪽 열 아래), 모바일은 '오늘 입력' 아래에 레일.
+- [x] 헤더(Row 1·Row 2 좌측 정렬)는 44032afe 가 아직 대기라 손대지 않음.
+- [x] 테스트 test/consult/consult-chart-layout.test.mjs 3 · 전체 642 중 632 통과(실패 10 = 에뮬레이터 필요한 test/rules). 캐시 consult-chart-tab.js·consult-sets-tab.js ?v=20261224a.
+
 # PROGRESS — 🩺 CRM '← 상담'·옛 상담 화면 → 새 상담 차트 한 화면 통합 (2026-12-24)
 
 원장님 12:40 "crm에서 상담 버튼으로 가면 안쓰는 창 … 최근에 만든 차팅 창을 옮겨오면 … 두곳다 동일한 창".

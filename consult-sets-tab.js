@@ -1,7 +1,7 @@
 /* ===========================================================
    consult-sets-tab.js — 「🩺 상담 차트」 세트 미리보기 패널 (2026-12-22 · Phase 2 2/2)
    -----------------------------------------------------------
-   · consult-chart-tab.js 의 오늘 입력(#ccInput) 안 #ccSetsMount 에 그려진다 — render(el, host).
+   · consult-chart-tab.js 4번째 열 레일(#ccSetsRail) 안 #ccSetsMount 에 그려진다(12/24 4단 레이아웃) — render(el, host).
    · 순수 로직은 consult-sets-lib.js (window.ConsultSetsLib).
    · 데이터: consultSets/{setId} — 로그인 후 1회 읽기(클라이언트 정렬, orderBy 색인 없음).
    · 카테고리 아코디언(시그니처만 펼침) · 검색 · [+ 오더] 원탭 · 단가 미입력 '가격 확인' 배지.

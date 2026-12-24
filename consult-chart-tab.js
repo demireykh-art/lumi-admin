@@ -111,8 +111,21 @@
       + T + '.cc-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:.6rem 0}'
       + T + '.cc-bar .cc-pt{flex:1;min-width:120px;font-size:1rem;font-weight:700}'
       + T + '.cc-seg{display:none}'
-      + T + '.cc-grid{display:grid;grid-template-columns:280px minmax(0,1fr) 400px;gap:12px;align-items:start}'
-      + '@media (min-width:768px) and (max-width:1099.98px){' + T + '.cc-grid{grid-template-columns:minmax(0,1fr) 380px}' + T + '.cc-col-ctx{grid-column:1}' + T + '.cc-col-tl{grid-column:1}' + T + '.cc-col-input{grid-column:2;grid-row:1 / span 2}}'
+      // 🖥️ 데스크톱 4단(베가스형 동선, 12/24): 컨텍스트 27 · 타임라인 22 · 메인 편집창 36(히어로) · 세트 레일 15
+      + T + '.cc-grid{display:grid;grid-template-columns:minmax(0,27fr) minmax(0,22fr) minmax(0,36fr) minmax(0,15fr);gap:10px;align-items:start}'
+      + '@media (min-width:1100px){'
+      +   T + '.cc-col-ctx .cc-box{padding:.5rem .55rem;margin-bottom:8px;font-size:.8rem}'
+      +   T + '.cc-col-tl .cc-filter{gap:4px}' + T + '.cc-col-tl .cc-filter input{flex-basis:100%}'
+      +   T + '.cc-col-tl .cc-fchip{padding:.25rem .55rem;font-size:.7rem}'
+      +   T + '#ccTimeline{max-height:calc(100vh - 200px);overflow-y:auto;padding-right:2px}'
+      +   T + '.cc-col-tl .cc-card{padding:.5rem .55rem}' + T + '.cc-col-tl .cc-note{font-size:.78rem}'
+      +   T + '#ccDocMemo{min-height:110px}' + T + '#ccNote{min-height:220px}' + T + '#ccStaffMemo{min-height:90px}'
+      +   T + '.cc-col-sets{position:sticky;top:8px;max-height:calc(100vh - 24px);overflow-y:auto}'
+      +   T + '.cc-col-sets .cs-panel{padding:6px;margin:0}' + T + '.cc-col-sets .cs-head b{font-size:.82rem}'
+      +   T + '.cc-col-sets .cs-in{min-width:0;flex-basis:100%;font-size:.78rem}' + T + '.cc-col-sets .cs-btn{padding:4px 7px;font-size:.74rem}'
+      +   T + '.cc-col-sets .cs-cat,' + T + '.cc-col-sets .cs-sub,' + T + '.cc-col-sets .cs-name{font-size:.76rem}' + T + '.cc-col-sets .cs-sub{padding-left:8px}' + T + '.cc-col-sets .cs-grid{grid-template-columns:1fr}'
+      + '}'
+      + '@media (min-width:768px) and (max-width:1099.98px){' + T + '.cc-grid{grid-template-columns:minmax(0,1fr) 380px}' + T + '.cc-col-ctx{grid-column:1}' + T + '.cc-col-tl{grid-column:1}' + T + '.cc-col-input{grid-column:2;grid-row:1 / span 2}' + T + '.cc-col-sets{grid-column:2}}'
       + T + '.cc-col{min-width:0}'
       + T + '.cc-box{background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);padding:.6rem .7rem;margin-bottom:10px}'
       + T + '.cc-box h4{margin:0 0 .4rem;font-size:.78rem;font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px}'
@@ -166,6 +179,10 @@
       + T + '.cc-pay .due{font-size:1rem;font-weight:800}'
       + T + '.cc-pay .sub{font-size:.68rem;color:var(--text-secondary)}'
       + T + '.cc-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}'
+      + T + '.cc-stickybar{position:sticky;bottom:0;z-index:3;background:#fff;border-top:1px solid var(--border);margin:10px -.75rem -.7rem;padding:.5rem .75rem .6rem;border-radius:0 0 var(--r-sm) var(--r-sm);box-shadow:0 -4px 10px rgba(0,0,0,.04)}'
+      + T + '.cc-stickybar .cc-actions{margin-top:6px}'
+      + T + '.cc-barsum{display:flex;gap:10px;align-items:baseline;font-size:.8rem;font-variant-numeric:tabular-nums}' + T + '.cc-barsum b{font-size:.95rem}'
+      + '@media (min-width:1100px){' + T + '.cc-stickybar .cc-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}'
       + T + '.cc-lock{font-size:.66rem;color:#9ca3af;font-weight:600}'
       + T + '.cc-rolenav{display:flex;gap:6px;margin:0 0 8px}'
       + T + '.cc-rolenav button{flex:1;min-width:0;padding:.4rem .2rem;font-size:.78rem;font-weight:700;font-family:inherit;border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;color:var(--text);cursor:pointer;white-space:nowrap}'
@@ -182,7 +199,7 @@
       +   T + '.cc-seg button.on{background:var(--text);border-color:var(--text);color:#fff}'
       +   T + '.cc-grid{display:block}'
       +   T + '.cc-col{display:none}'
-      +   T + '.cc-grid[data-seg=input] .cc-col-input,' + T + '.cc-grid[data-seg=timeline] .cc-col-tl,' + T + '.cc-grid[data-seg=context] .cc-col-ctx{display:block}'
+      +   T + '.cc-grid[data-seg=input] .cc-col-input,' + T + '.cc-grid[data-seg=input] .cc-col-sets,' + T + '.cc-grid[data-seg=timeline] .cc-col-tl,' + T + '.cc-grid[data-seg=context] .cc-col-ctx{display:block}'
       +   T + '.cc-btn,' + T + '.cc-pitem,' + T + '.cc-fchip,' + T + '.cc-ores{min-height:var(--tap-min)}'
       +   T + '.cc-in,' + T + '.cc-filter select,' + T + '.cc-filter input{min-height:var(--tap-min);font-size:16px}'
       +   T + '.cc-qty button{width:var(--tap-min);height:var(--tap-min)}'
@@ -192,6 +209,7 @@
       +   T + '.cc-x{min-width:var(--tap-min);min-height:var(--tap-min)}'
       +   T + '.cc-rolenav{position:sticky;top:0;z-index:2;background:var(--bg,#fff);padding:4px 0}'
       +   T + '.cc-rolenav button{min-height:var(--tap-min);font-size:.8rem}'
+      +   T + '.cc-col-sets{margin-top:var(--sp-2)}'
       + '}';
     var st = document.createElement('style');
     st.id = 'ccStyle';
@@ -250,12 +268,18 @@
       +       '<div id="ccTimeline"></div>'
       +     '</div>'
       +     '<div class="cc-col cc-col-input"><div class="cc-input" id="ccInput"></div></div>'
+      +     '<div class="cc-col cc-col-sets" id="ccSetsRail"></div>'   // 📦 세트 미리보기 레일 (4번째 열 · 모바일은 오늘 입력 아래)
       +   '</div>'
       + '</div>';
     body.addEventListener('click', onClick);
     body.addEventListener('input', onInput);
     body.addEventListener('change', onChange);
     body.addEventListener('keydown', onKey);
+    body.addEventListener('focusin', function (e) {   // 세트 텍스트를 꽂을 활성 창
+      var t = e.target && e.target.id;
+      var r = { ccDocMemo: 'doctor', ccCC: 'doctor', ccNote: 'consult', ccCons: 'consult', ccStaffMemo: 'staff' }[t];
+      if (r) S.activeRole = r;
+    });
     S.mounted = true;
     return true;
   }
@@ -692,7 +716,6 @@
     h += '<div class="cc-field"><label class="cc-lbl" for="ccCons">상담자</label><input id="ccCons" class="cc-in" value="' + esc(d.consultantName || '') + '" autocomplete="off"></div>';
     h += '<div class="cc-field"><label class="cc-lbl" for="ccNote">상담·지시 노트' + lock(canC) + '</label>'
       + '<textarea id="ccNote" class="cc-in" rows="7" placeholder="# 마취연고&#10;1 14 > Jx.&#10;> 비용x"' + (canC ? '' : ' readonly') + '>' + esc((d.consultSection && d.consultSection.consultNote) || '') + '</textarea></div>';
-    if ((canC || canD) && window.ConsultSetsTab) h += '<div id="ccSetsMount"></div>';   // 📦 세트 미리보기 (Phase 2 · consult-sets-tab.js)
     h += '<div class="cc-field"><label class="cc-lbl">오더 ' + (canC ? '' : '<span class="cc-lock">🔒 읽기 전용</span>') + '</label>'
       + (canC ? '<input type="search" id="ccOrderQ" class="cc-in" placeholder="🔍 수가표 검색 (시술명·분류·코드)" autocomplete="off"><div id="ccOrderRes" class="cc-oresults"></div>' : '')
       + '<div id="ccOrders"></div></div>';
@@ -712,14 +735,18 @@
       + '<div class="cc-field"><label class="cc-lbl" for="ccStaffMemo">스텝 메모' + lock(canSt) + '</label>'
       + '<textarea id="ccStaffMemo" class="cc-in" rows="2" placeholder="준비·진행 관련 메모"' + (canSt ? '' : ' readonly') + '>' + esc((d.staffSection && d.staffSection.generalMemo) || '') + '</textarea></div>'
       + '</section>';
-    h += '<div class="cc-actions">'
+    h += '<div class="cc-stickybar" id="ccStickyBar"><div class="cc-barsum"><span>합계 <b id="ccBarSub">0</b></span><span>잔금 <b id="ccBarDue">0</b></span></div>'
+      + '<div class="cc-actions">'
       + '<button type="button" class="cc-btn pri" data-act="save">💾 저장</button>'
       + '<button type="button" class="cc-btn" data-act="copyDraft">📋 베가스 복사</button>'
       + '<button type="button" class="cc-btn warn" data-act="payWaiting">⏳ 수납대기</button>'
       + '<button type="button" class="cc-btn ok" data-act="payPaid">✅ 수납완료</button>'
       + '</div>'
-      + '<div class="cc-muted" style="margin-top:6px">수납 결제는 베가스에서 합니다. 수납완료 = 베가스 수납 확인 표시.</div>';
+      + '<div class="cc-muted" style="margin-top:6px">수납 결제는 베가스에서 합니다. 수납완료 = 베가스 수납 확인 표시.</div></div>';
     el.innerHTML = h;
+    // 세트 레일: 매번 새 mount 로 갈아 끼운다(render 가 el 에 리스너를 붙이므로 같은 요소 재사용 금지)
+    var rail = $('ccSetsRail');
+    if (rail) rail.innerHTML = ((canC || canD) && window.ConsultSetsTab) ? '<div id="ccSetsMount"></div>' : '';
     if ($('ccSetsMount')) window.ConsultSetsTab.render($('ccSetsMount'), setsHost());
     renderTags(); renderOrders(); renderBadges(); renderPrep();
   }
@@ -783,6 +810,8 @@
     var c = currentCalc();
     if ($('ccSub')) $('ccSub').textContent = Lib.won(c.subtotal) + '원';
     if ($('ccDue')) $('ccDue').textContent = Lib.won(c.amountDue) + '원';
+    if ($('ccBarSub')) $('ccBarSub').textContent = Lib.won(c.subtotal) + '원';
+    if ($('ccBarDue')) $('ccBarDue').textContent = Lib.won(c.amountDue) + '원';
     if ($('ccTaxLine')) $('ccTaxLine').textContent = '과세 ' + Lib.won(c.taxable) + ' (부가세 참고 ' + Lib.won(c.vat) + ') · 비과세 ' + Lib.won(c.nonTaxable);
     var pl = $('ccPendLine');
     if (pl) { pl.style.display = c.pendingCount ? '' : 'none'; pl.textContent = c.pendingCount ? '⚠ 가격 확인 필요 ' + c.pendingCount + '건 — 합계에서 빠져 있어요. 단가를 입력해야 저장됩니다.' : ''; }
@@ -802,8 +831,18 @@
     var r = SLib.setToOrders(set, { newId: G('_uid'), procs: G('_procCache') || [], displayName: procName });
     r.orders.forEach(function (o) { orders().push(o); });
     if (r.texts.length) {
-      S.draft.consultSection.consultNote = SLib.appendNoteText(S.draft.consultSection.consultNote, r.texts);
-      if ($('ccNote')) $('ccNote').value = S.draft.consultSection.consultNote;
+      // 텍스트 항목 → 마지막으로 쓰던 창(원장·스텝 메모), 기본은 실장 상담 노트
+      var ar = S.activeRole, d = S.draft;
+      if (ar === 'doctor' && d.doctorSection && can('doctor')) {
+        d.doctorSection.freeNote = SLib.appendNoteText(d.doctorSection.freeNote, r.texts);
+        if ($('ccDocMemo')) $('ccDocMemo').value = d.doctorSection.freeNote;
+      } else if (ar === 'staff' && d.staffSection && can('staff')) {
+        d.staffSection.generalMemo = SLib.appendNoteText(d.staffSection.generalMemo, r.texts);
+        if ($('ccStaffMemo')) $('ccStaffMemo').value = d.staffSection.generalMemo;
+      } else {
+        d.consultSection.consultNote = SLib.appendNoteText(d.consultSection.consultNote, r.texts);
+        if ($('ccNote')) $('ccNote').value = d.consultSection.consultNote;
+      }
     }
     if (r.tags.length && can('doctor')) {
       r.tags.forEach(function (tg) { S.draft.doctorSection.diagnosis = Lib.addDiagTag(S.draft.doctorSection.diagnosis, tg); });
@@ -992,7 +1031,7 @@
         if (S.currentId) { var cur = findVisit(S.currentId); if (cur) loadVisitDraft(cur); else newVisitDraft(); }
         break;
       case 'seg': setSeg(id); break;
-      case 'roleJump': { var rs = $({ doctor: 'ccRoleDoctor', consult: 'ccRoleConsult', staff: 'ccRoleStaff' }[id]); if (rs && rs.scrollIntoView) rs.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
+      case 'roleJump': { S.activeRole = id; var rs = $({ doctor: 'ccRoleDoctor', consult: 'ccRoleConsult', staff: 'ccRoleStaff' }[id]); if (rs && rs.scrollIntoView) rs.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
       case 'openPrep': await openPrep(); break;
       case 'ftype': S.filter.type = id; renderTimeline(); break;
       case 'pick': {

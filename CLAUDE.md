@@ -763,3 +763,12 @@
 - 옛 `tab-consult`·`renderConsult`·`_consultBack` 코드와 데이터는 그대로 — `showTop('consult',{legacyConsult:true})` 로만 열린다.
 - 상담 차트 헤더: ← 홈 · 📝 설문(`consultChartSurveyBtn`) · 💬 CRM(`consultChartCrmBtn`, `CrmTab.syncButtons` 가 `canSee` 기준으로 켬 · `crm-tab.js?v=20261224a`).
 - 테스트: `node --test test/ui` (`staff-consult-unify.test.mjs`).
+
+## 🖥️ 상담 차트 데스크톱 4단 레이아웃 (2026-12-24 · 원장님 12:55/13:05 베가스형 동선)
+
+- `.cc-grid` ≥1100px = `minmax(0,27fr) minmax(0,22fr) minmax(0,36fr) minmax(0,15fr)` — ① 컨텍스트 `#ccCtx` ② 타임라인(`#ccTimeline` max-height calc(100vh-200px) 내부 스크롤)
+  ③ 메인 편집창 `#ccInput`(3창 textarea 확대 + 하단 sticky 바 `#ccStickyBar` = 합계 `#ccBarSub`·잔금 `#ccBarDue`·4버튼) ④ 📦 세트 레일 `#ccSetsRail`(sticky).
+  768~1099 은 예전 2열(레일은 오른쪽 열 아래), 모바일은 세그먼트 '오늘 입력'에 레일이 같이 보인다.
+- 세트 mount `#ccSetsMount` 는 renderInput 때마다 레일 안에 **새로 만든다**(ConsultSetsTab.render 가 el 에 리스너를 붙이므로 같은 요소 재사용 금지). render 계약·applySet·권한(canC||canD) 그대로.
+  세트 텍스트 항목은 `S.activeRole`(focusin·roleJump) 창에 붙는다 — 원장 메모·스텝 메모, 기본은 실장 상담 노트. 오더·진단 태그는 예전과 같다.
+- 헤더 좌측 정렬은 별도 작업(44032afe). 테스트 `test/consult/consult-chart-layout.test.mjs`.
