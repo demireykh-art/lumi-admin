@@ -928,7 +928,7 @@
     var o = SLib.orderFromTreatmentSet(ts, G('_uid')());
     orders().push(o);
     renderOrders(); markDirty();
-    toast('📦 ' + o.procName + (o.pricePending ? ' (가격 확인)' : ''));
+    toast('📦 ' + o.procName + ' · 추가' + (o.pricePending ? ' (가격 확인)' : ''));
   }
   function applySet(set) {
     var SLib = window.ConsultSetsLib;

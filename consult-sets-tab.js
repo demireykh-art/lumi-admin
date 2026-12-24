@@ -71,13 +71,19 @@
       + '.cs-tree .cs-cat{font-size:12px;font-weight:800;padding:6px 2px;border-top:1px solid #f1eee9;color:var(--text,#2c2c2c);font-family:inherit}'
       + '.cs-tree .cs-cat:first-child{border-top:0}'
       + '.cs-tree .cs-sub{font-size:12px;font-weight:600;padding:4px 2px 4px 10px;color:var(--text,#2c2c2c);font-family:inherit}'
+      + '.cs-tree .cs-cat,.cs-tree .cs-sub{justify-content:flex-start;gap:5px}'
+      + '.cs-car{flex:0 0 auto;width:10px;color:var(--text-muted,#9a9a9a);font-size:10px}'
+      + '.cs-lb{flex:1;min-width:0;text-align:left}'
+      + '.cs-cn{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:21px;height:21px;box-sizing:border-box;padding:0 6px;border-radius:999px;background:#f1eee9;color:var(--text,#2c2c2c);font-size:11.5px;font-weight:800;font-variant-numeric:tabular-nums}'
+      + '.cs-pn{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 4px;color:var(--text-muted,#9a9a9a);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}'
       + '.cs-n{color:var(--text-muted,#9a9a9a);font-size:10px;font-weight:600;margin-left:4px;font-variant-numeric:tabular-nums}'
       + '.cs-ts{display:flex;align-items:center;gap:6px;min-height:26px;padding:1px 2px 1px 10px}'
       + '.cs-ts.leaf{padding-left:22px}'
+      + '.cs-ts.leaf .nm{font-size:11px}'
       + '.cs-ts .nm{flex:1;min-width:0;font-size:12px;line-height:1.3;word-break:keep-all;overflow-wrap:anywhere}'
       + '.cs-ts .nm .rg{color:var(--text-secondary,#6b6b6b);font-size:11px;margin-left:3px}'
       + '.cs-ts .nm .path{display:block;color:var(--text-muted,#9a9a9a);font-size:10px}'
-      + '.cs-price{color:var(--text-secondary,#6b6b6b);font-size:10.5px;white-space:nowrap;font-variant-numeric:tabular-nums}'
+      + '.cs-price{color:var(--text-secondary,#6b6b6b);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}'
       + '.cs-pp{color:var(--orange,#c4956a);font-size:10px;font-weight:700;white-space:nowrap}'
       + '.cs-int{display:inline-block;background:#f1ede7;color:var(--primary-dark,#7a6b5a);border-radius:4px;padding:0 4px;font-size:9.5px;font-weight:700;margin-left:4px;vertical-align:1px}'
       + '.cs-plus{flex:0 0 auto;width:20px;height:20px;padding:0;border:1px solid var(--border,#e8e4df);border-radius:5px;background:#fff;color:var(--text,#2c2c2c);font-size:13px;line-height:1;font-weight:700;cursor:pointer;font-family:inherit}'
@@ -251,7 +257,7 @@
       + (o.visibility === '숨김' ? '<span class="cs-int" title="홈페이지 숨김 · 내부 오더">숨김</span>' : '');
   }
   function tsAddBtn(o) {
-    return H().canOrder ? '<button type="button" class="cs-plus" data-cs="tsAdd" data-id="' + esc(o.id) + '" title="오더에 추가" aria-label="' + esc(SL.tsLabel(o)) + ' 오더 추가">＋</button>' : '';
+    return H().canOrder ? '<button type="button" class="cs-plus" data-cs="tsAdd" data-id="' + esc(o.id) + '" title="' + esc(SL.tsLabel(o)) + ' 오더 추가" aria-label="추가">＋</button>' : '';
   }
   /** 한 줄: 이름(+범위) · 배지 · 가격 · ＋ */
   function tsLine(o, nameHtml, cls) {
@@ -278,7 +284,7 @@
     h += '<div class="cs-tree">';
     SL.buildOrderTree(S.ts).forEach(function (c) {
       var open = !!S.tsOpen[c.cat];
-      h += '<button type="button" class="cs-cat" data-cs="tsToggle" data-id="' + esc(c.cat) + '" aria-expanded="' + (open ? 'true' : 'false') + '"><span>' + esc(c.cat) + '<span class="cs-n">' + c.count + '</span></span><span class="cs-n">' + (open ? '▾' : '▸') + '</span></button>';
+      h += '<button type="button" class="cs-cat" data-cs="tsToggle" data-id="' + esc(c.cat) + '" aria-expanded="' + (open ? 'true' : 'false') + '"><span class="cs-car" aria-hidden="true">' + (open ? '▾' : '▸') + '</span><span class="cs-lb">' + esc(c.cat) + '</span><span class="cs-cn">' + c.count + '</span></button>';
       if (!open) return;
       c.names.forEach(function (n) {
         if (n.leaves.length === 1) {                   // 범위 1개 = 시술명 줄에서 바로 ＋
@@ -287,7 +293,7 @@
           return;
         }
         var key = c.cat + '|' + n.name, no = !!S.tsOpen[key];
-        h += '<button type="button" class="cs-sub" data-cs="tsToggle" data-id="' + esc(key) + '" aria-expanded="' + (no ? 'true' : 'false') + '"><span>' + esc(n.name) + '<span class="cs-n">' + n.count + '</span></span><span class="cs-n">' + (no ? '▾' : '▸') + '</span></button>';
+        h += '<button type="button" class="cs-sub" data-cs="tsToggle" data-id="' + esc(key) + '" aria-expanded="' + (no ? 'true' : 'false') + '"><span class="cs-car" aria-hidden="true">' + (no ? '▾' : '▸') + '</span><span class="cs-lb">' + esc(n.name) + '</span><span class="cs-pn">' + n.count + '</span></button>';
         if (no) n.leaves.forEach(function (o) { h += tsLeafRow(o, SL.tsLeaf(o)); });
       });
     });

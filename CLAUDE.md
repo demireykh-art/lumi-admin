@@ -815,5 +815,7 @@
   · 편집창 = 슬림 바 2줄(날짜·역할 세그먼트·배지 / 방문유형·구분) + `#ccEditBody` 스크롤 + 하단 바. ≥1100px 에서 `#ccInput` 은 flex 열(높이 100vh−150) → 하단 바가 원장 메모를 덮지 않는다.
     스텝 창은 기본 접힘(`staffToggle`, 스텝 계정·roleJump 'staff' 는 펼침 — DOM 은 늘 있어 absorbInputs 그대로).
   · 하단 바: 합계·잔금 + `할인 · 예약금 ▾`(#ccPayAdj 안 #ccDisc·#ccDep) → 가격 확인 줄 #ccPendLine → 저장(Primary)·베가스 복사(Outline)·수납대기(Ghost)·수납완료(☐ 토글, paid 일 때만 초록 ✅).
+  · 트리 줄(B-2/2 · 12/24): `▾/▸` 이 앞 · 카테고리 오더 수 배지 `.cs-cn`(11.5px 800 · 21px) · 시술명 옵션 수 `.cs-pn`(11px 700 회색 · 20px) · leaf 범위·가격 11px ·
+    ＋ 는 `aria-label="추가"`(title 에 오더명) · 추가 토스트 `📦 {오더} · 추가`. 캐시 `consult-sets-tab.js`·`consult-chart-tab.js` `?v=20261224w`.
   · 오더 줄의 `원내`/`숨김` 태그는 `sourceSetId` 로 패널 문서(`ConsultSetsTab._state.ts`)를 찾아 표시(오더 필드 추가 없음).
 - 테스트: `node --test test/consult`(`consult-chart-hierarchy.test.mjs` 6 · `treatment-sets-*` · `sync-treatment-sets`) · 규칙 `test/rules/treatment-sets.rules.test.mjs`(에뮬레이터).

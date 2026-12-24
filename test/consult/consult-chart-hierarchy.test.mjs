@@ -85,3 +85,14 @@ test('⑤ 세트 트리 하네스: footer 노출·내부 개수 · 원내/숨김
   assert.match(body.innerHTML, /class="cs-plus" data-cs="tsAdd"/);
   assert.doesNotMatch(body.innerHTML, /data-cs="manage"|data-cs="import"/);
 });
+
+test('⑥ 트리 3단 마커 (B-2/2): ▾/▸ 앞 · 카테고리 배지 11.5px 800 21px · 시술명 수 11px 700 20px · leaf 11px · ＋ aria-label="추가" · 토스트 · 추가', () => {
+  const tree = slice(sets, 'function tsTreeHtml()', 'function tsBodyHtml()');
+  assert.ok(/class="cs-cat"[^\n]*<span class="cs-car"[^\n]*<span class="cs-lb">' \+ esc\(c\.cat\)[^\n]*<span class="cs-cn">' \+ c\.count/.test(tree), '카테고리: 화살표 → 이름 → 배지');
+  assert.ok(/class="cs-sub"[^\n]*<span class="cs-car"[^\n]*<span class="cs-lb">' \+ esc\(n\.name\)[^\n]*<span class="cs-pn">' \+ n\.count/.test(tree), '시술명: 화살표 → 이름 → 수');
+  assert.ok(/\.cs-cn\{[^}]*height:21px;[^}]*font-size:11\.5px;font-weight:800/.test(sets));
+  assert.ok(/\.cs-pn\{[^}]*height:20px;[^}]*font-size:11px;font-weight:700/.test(sets));
+  assert.ok(sets.includes('.cs-ts.leaf .nm{font-size:11px}') && /\.cs-price\{[^}]*font-size:11px/.test(sets));
+  assert.ok(sets.includes('aria-label="추가">＋</button>'));
+  assert.ok(tab.includes("toast('📦 ' + o.procName + ' · 추가'"));
+});
