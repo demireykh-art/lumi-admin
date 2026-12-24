@@ -784,5 +784,7 @@
   트랙 유경훈 → yoo · 김민정 → kim · 피부관리/항노화주사(공용 7033917)·모르는 상품 → `track:''` + `naver.needsTrack`(확정이어도 requested → 데스크가 [예약 잡기]).
 - 멱등 = `naver.events[received|confirmed|cancelled]` + `naverMailMessages/{gmailId}`. 상태는 앞으로만(늦게 온 접수·취소 뒤 확정은 기록만), 데스크가 채운 칸·내원 이후 상태는 덮지 않는다.
 - 쓰기 조건: `--apply` **그리고** `naverMailSync/state.allowApply === true`(콘솔에서 켬). 기본 dry-run = Firestore 쓰기 0건. 콘솔은 예약번호 끝 4자리·가린 이름만. bookingSyncQueue·bookingConfig 안 건드림.
-- 미결: 네이버 접수(requested)를 점유로 볼지(지금은 점유 아님) · 7033917 트랙 자동 판정.
-- 테스트: `node --test test/booking/naver-mail.test.mjs` (합성 픽스처 `fixtures/sample-mails.json` 7건 · 24케이스).
+- 🔒 네이버 접수 점유(원장님 12/24 16:10): `channel 'naver'` + `requested` + 트랙·날짜·시작 있음 = 점유(`BookingLib.isNaverHold`). 판정은 `isBlockingAppt`(= blockingStatuses ∪ isNaverHold) 한 곳 —
+  예약판 마감·[예약 잡기](옛 잠금 해제)·되돌리기(네이버 접수로 가면 잠금 유지)·슬롯 동기화·섀도우 계산기·메일 워커. **다른 채널 requested 와 `blockingStatuses` 설정은 그대로.** 트랙 미정(7033917)은 점유 아님.
+- 미결: 7033917 트랙 자동 판정.
+- 테스트: `node --test test/booking/naver-mail.test.mjs` (합성 픽스처 `fixtures/sample-mails.json` 7건 · 24케이스) · `naver-hold.test.mjs`(점유 7) · `booking-board.test.mjs`(점유 트랜잭션 2).

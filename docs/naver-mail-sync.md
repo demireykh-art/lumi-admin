@@ -26,7 +26,7 @@
 
 | 제목(정확히) | 이벤트 | 예약판 상태 |
 |---|---|---|
-| `[네이버 예약] 루미의원 새로운 예약이 접수 되었습니다.` | `received` | `requested`(예약대기 · 슬롯 미점유) |
+| `[네이버 예약] 루미의원 새로운 예약이 접수 되었습니다.` | `received` | `requested`(예약대기 · **트랙 있으면 슬롯 점유** · slotLocks 생성 — 12/24 16:10) |
 | `… 새로운 예약이 확정 되었습니다.` | `confirmed` | `confirmed`(점유 · slotLocks 생성) — **트랙 미정이면 `requested`** |
 | `… 고객님이 예약을 변경 하셨습니다.` | 2개: 예약취소내역 → `cancelled`, 신규예약내역 → `received` | 기존 `cancelled` + 새 번호 `requested` |
 | `… 고객님이 예약을 취소하셨습니다.` | `cancelled` | `cancelled`(잠금 해제) |
@@ -53,7 +53,7 @@
 ## 5. slotLocks · 예약판과 맞물림 (--apply)
 
 - 이벤트 1건 = `db.runTransaction` 1번, 예약판 `changeStatus` 와 같은 순서: appointments 문서 읽기 → 계획 → 필요한 slotLocks 읽기 → 쓰기.
-- 점유 상태가 되면(`confirmed`) 슬롯 잠금 `slotLocks/{track}_{YYYYMMDD}_{HHMM}_{n}` 을 예약판 `pickLock` 과 같은 규칙으로 잡는다(내 잠금 → 그대로, 빈 칸 → 생성).
+- 점유가 되면(`confirmed`, 또는 **네이버 접수 `requested` + 트랙·시간 있음**) 슬롯 잠금 `slotLocks/{track}_{YYYYMMDD}_{HHMM}_{n}` 을 예약판 `pickLock` 과 같은 규칙으로 잡는다(내 잠금 → 그대로, 빈 칸 → 생성).
   **꽉 찼으면 거절하지 않는다**(네이버가 이미 받은 예약) → `conflict:true`(예약판 ⚠ 표시) + `naver.reviewReasons:['slot_full']`, 잠금 없음.
 - 점유에서 빠지면(`cancelled`) `appointmentId` 가 자기인 잠금만 지운다. 남의 잠금은 건드리지 않는다.
 - 트랙 미정 확정은 `requested` 라 예약판 **예약대기 목록**에 날짜·시간과 함께 뜬다 → 데스크가 [예약 잡기]로 skin/iv 를 고르면 예약판 트랜잭션이 잠금을 잡고 `confirmed` 가 된다. 이후 확정 메일은 기록만.
@@ -61,9 +61,10 @@
 
 ## 6. 결정이 남은 것
 
-1. **네이버 접수(`requested`)를 점유로 볼지** — 지금은 기존 규칙(점유 = deposit_waiting·confirmed·arrived) 그대로 **점유 아님**.
-   접수 상태인 네이버 예약 슬롯에 데스크가 다른 예약을 넣을 수 있다(네이버 쪽은 그 슬롯이 이미 막혀 있음). 점유로 바꾸려면 `EVENT_STATUS.received` 를 `deposit_waiting` 으로 바꾸는 것보다
-   예약판 점유 규칙에 "channel naver + requested + start 있음"을 더하는 쪽이 안전 — 원장님 결정 필요.
+1. ~~네이버 접수(`requested`)를 점유로 볼지~~ → **결정(원장님 12/24 16:10): 점유.** `BookingLib.isNaverHold(a)` = `channel 'naver'` · `status 'requested'` · track·date·start 모두 있음.
+   점유 판정은 `BookingLib.isBlockingAppt(a)` = blockingStatuses(공통 설정, 그대로) ∪ isNaverHold — 예약판 마감·슬롯 동기화(openSlotsForDay)·섀도우 계산기·메일 워커가 같이 쓴다.
+   다른 채널(desk·phone070·talktalk·kakao·line·walkin)의 requested 는 예전처럼 점유 아님. 트랙 미정(7033917)은 점유 아님 → 데스크 [예약 잡기] 때 잠금(옛 잠금이 있으면 해제).
+   슬롯이 이미 찼으면 확정과 같이 `conflict` + `slot_full` 검토, 확정 메일이 오면 잠금을 다시 시도한다.
 2. 7033917(피부관리·항노화주사) 트랙 — 지금은 데스크 지정. 선택메뉴로 가를 수 있으면 `ITEM_TRACKS` 에 규칙 추가.
 3. 변경 메일의 새 예약 상태 — 지시대로 `requested`. 실제 메일에서 변경이 곧바로 확정이면 `received` → `confirmed` 로 바꾼다.
 

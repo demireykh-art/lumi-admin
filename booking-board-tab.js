@@ -450,7 +450,7 @@
     var html = '<div class="bb-strip">';
     for (var i = 0; i < 7; i++) {
       var d = Lib.addDays(first, i);
-      var cnt = d === S.date ? S.appts.filter(function (a) { return Lib.isBlockingStatus(a.status, S.config); }).length : 0;
+      var cnt = d === S.date ? S.appts.filter(function (a) { return Lib.isBlockingAppt(a, S.config); }).length : 0;
       html += '<button type="button" class="bb-day' + (d === S.date ? ' on' : '') + '" data-act="setDate" data-v="' + d + '">'
         + (cnt ? '<span class="dot">' + cnt + '</span>' : '')
         + '<span>' + (d === today ? '오늘' : wd[Lib.dowOf(d)]) + '</span><b>' + Number(d.slice(8, 10)) + '</b></button>';
@@ -508,7 +508,7 @@
       if (edit) html += mobile
         ? '<button type="button" class="bb-mplus" data-act="plus" data-track="' + trackId + '" data-start="' + slot.start + '">＋ ' + esc(slot.start) + ' ' + esc(trackName(trackId)) + ' 빈 시간</button>'
         : '<button type="button" class="bb-plus" data-act="plus" data-track="' + trackId + '" data-start="' + slot.start + '" aria-label="' + esc(slot.start + ' 새 예약') + '">＋</button>';
-    } else if (slot.full && !chips.some(function (a) { return Lib.isBlockingStatus(a.status, S.config); })) {
+    } else if (slot.full && !chips.some(function (a) { return Lib.isBlockingAppt(a, S.config); })) {
       html += '<div class="bb-full">마감</div>';
     }
     return html;
@@ -744,7 +744,7 @@
         var cur = snap.data() || {};
         if (cur.status === to) throw bbErr('SAME', '이미 ' + stLabel(to) + ' 상태입니다.');
         var ctx = nowCtx();
-        var toB = Lib.isBlockingStatus(to, S.config);
+        var toB = Lib.isBlockingAppt(Object.assign({}, cur, { status: to }), S.config);   // 네이버 접수로 되돌리면 잠금 유지
         var locks, lockId = '';
         if (toB) {
           if (!cur.start || !cur.track || !cur.date) throw bbErr('NOSLOT', '시간이 정해지지 않은 예약입니다 — [예약 잡기]로 시간을 먼저 고르세요.');
@@ -787,11 +787,14 @@
         if (!snap.exists) throw bbErr('NOTFOUND', '예약을 찾을 수 없습니다.');
         var cur = snap.data() || {};
         if (Lib.isBlockingStatus(cur.status, S.config)) throw bbErr('ALREADY', '이미 시간이 잡힌 예약입니다.');
+        // 네이버 접수 점유(requested·channel naver)는 이미 잠금이 있을 수 있다 → 다른 칸으로 잡으면 옛 잠금을 지운다
+        var oldLocks = Lib.isBlockingAppt(cur, S.config) ? await readMyLocks(tx, cur) : [];
         var locks = await readLocks(tx, track, date, start);
         var pick = pickLock(locks, apptId);
         if (!pick) throw bbErr('FULL');
         var ctx = nowCtx();
         var to = cur.depositRequired ? 'deposit_waiting' : 'confirmed';
+        oldLocks.forEach(function (l) { if (l.exists && l.data.appointmentId === apptId && l.id !== pick.lock.id) tx.delete(l.ref); });
         if (pick.isNew) tx.set(pick.lock.ref, lockDoc(apptId, track, date, start, ctx.now));
         tx.update(ref, {
           date: date, start: start, end: Lib.timeRangeOf(start, S.config.slotMin), track: track,
@@ -820,7 +823,7 @@
         var snap = await tx.get(ref);
         if (!snap.exists) throw bbErr('NOTFOUND', '예약을 찾을 수 없습니다.');
         var cur = snap.data() || {};
-        if (!Lib.isBlockingStatus(cur.status, S.config)) throw bbErr('NOTBLOCK', stLabel(cur.status) + ' 상태는 시간을 바꿀 수 없습니다.');
+        if (!Lib.isBlockingAppt(cur, S.config)) throw bbErr('NOTBLOCK', stLabel(cur.status) + ' 상태는 시간을 바꿀 수 없습니다.');
         if (cur.date === date && cur.start === start) throw bbErr('SAME', '같은 시간입니다.');
         var oldLocks = await readMyLocks(tx, cur);
         var newLocks = await readLocks(tx, cur.track, date, start);
@@ -1051,7 +1054,7 @@
     var next = S.nextCache[a.id];
     var acts = Lib.statusActions(a.status);
     var rev = Lib.revertTarget(a.history);
-    var blocking = Lib.isBlockingStatus(a.status, S.config);
+    var blocking = Lib.isBlockingAppt(a, S.config);
     var kv = function (k, v) { return '<div class="bb-kv"><span>' + esc(k) + '</span><div>' + v + '</div></div>'; };
     var html = ''
       + '<div class="bb-row" style="margin:.3rem 0 .5rem"><span style="font-size:1.05rem;font-weight:700">' + esc(a.name || '(이름 없음)') + '</span>'

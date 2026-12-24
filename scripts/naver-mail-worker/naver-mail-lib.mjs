@@ -302,7 +302,7 @@ export function planAppointment(existing, ev, opts) {
     a.history[0].note = historyNote(ev);
     if (want === 'cancelled' && ev.cancelReason) a.cancelReason = ev.cancelReason;
     a.naver = naverMeta(null, ev, { needsTrack: !ev.track });
-    const blocking = BookingLib.isBlockingStatus(want);
+    const blocking = BookingLib.isBlockingAppt(a);   // 확정 + 네이버 접수(requested·트랙 있음) 점유
     return {
       op: 'create', id, reason: 'new', doc: a, from: '', to: want, statusChanged: true,
       lock: { need: blocking && ev.track ? { track: ev.track, date: ev.date, start: ev.start } : null, release: false }
@@ -345,12 +345,14 @@ export function planAppointment(existing, ev, opts) {
     patch.history = (existing.history || []).concat([BookingLib.historyEntry({ from: cur, to, note: historyNote(ev) }, ctx)]);
     if (to === 'cancelled' && ev.cancelReason) patch.cancelReason = ev.cancelReason;
   }
-  const wasB = BookingLib.isBlockingStatus(cur), isB = BookingLib.isBlockingStatus(to);
   const date = fill.date || existing.date, start = fill.start || existing.start;
+  // 점유 = 확정 계열 ∪ 네이버 접수(requested·트랙 있음). 트랙 미정(7033917)은 점유 아님 → 데스크가 트랙을 정할 때 잠금
+  const wasB = BookingLib.isBlockingAppt(existing), isB = BookingLib.isBlockingAppt(Object.assign({}, existing, { status: to, track, date, start }));
   return {
     op: 'update', id, reason, patch, from: cur, to, statusChanged,
     lock: {
-      need: isB && !wasB && track && date && start ? { track, date, start } : null,
+      // 점유로 바뀌거나, 점유인데 잠금이 없으면(예전 conflict) 다시 잡아 본다. resolveLocks 가 내 잠금이면 그대로 둔다
+      need: isB && (!wasB || !existing.lockId) && track && date && start ? { track, date, start } : null,
       release: wasB && !isB
     }
   };

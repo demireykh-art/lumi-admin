@@ -202,12 +202,14 @@
     if (placed.room) { var total = segmentsOf(recipe).total; for (var t = start; t < start + total && t < DAY; t++) occ.room[placed.room][t]++; }
   }
 
+  /** 네이버 접수 점유 — booking-lib isNaverHold 와 같은 기준(channel 'naver' · requested · 트랙·날짜·시작 있음) */
+  function isNaverHoldAppt(a) { return !!(a && a.channel === 'naver' && a.status === 'requested' && a.track && a.date && a.start); }
   /** 같은 날 기존 예약(점유 상태만)을 시작 순으로 점유표에 올린다. 못 붙인 예약도 강제로 올리고 conflicts 에 남긴다. */
   function buildOccupancy(o) {
     var occ = newOcc(), pools = o.pools, placed = [], conflicts = [];
     var blocking = BLOCKING;
     try { var B = BL(o); if (B && B.normalizeConfig) blocking = B.normalizeConfig(o.config || null).blockingStatuses || BLOCKING; } catch (_) {}
-    (o.appointments || []).filter(function (a) { return a && a.start && blocking.indexOf(a.status) >= 0 && (!o.date || !a.date || a.date === o.date); })
+    (o.appointments || []).filter(function (a) { return a && a.start && (blocking.indexOf(a.status) >= 0 || isNaverHoldAppt(a)) && (!o.date || !a.date || a.date === o.date); })
       .slice().sort(function (a, b) { return mins(a.start) - mins(b.start); })
       .forEach(function (a) {
         var rec = matchRecipe(a.treatment || a.procName || '') || RR.FALLBACK[a.track] || RR.FALLBACK.yoo;

@@ -374,3 +374,47 @@ test('콜백 화면 마커: 드로어 영역·버튼·배지·스크립트 순�
   const i1 = html.indexOf('<script src="booking-callback-lib.js'), i2 = html.indexOf('<script src="booking-board-tab.js');
   assert.ok(i1 > 0 && i1 < i2, '콜백 lib 가 예약판 탭보다 먼저');
 });
+
+// ── 🔒 네이버 접수(requested) 점유 (2026-12-24) ─────────────────
+function seedNaverHold(store, o = {}) {
+  const a = { date: D, track: 'yoo', start: '10:00', end: '10:30', status: 'requested', channel: 'naver', name: '홍*동', lockId: 'yoo_20991222_1000_1', history: [], ...o };
+  store['appointments/naver_1'] = a;
+  if (a.lockId) store['slotLocks/' + a.lockId] = { appointmentId: 'naver_1', date: D, track: a.track, start: a.start, dateKey: D };
+  return 'naver_1';
+}
+
+test('네이버 접수 점유: 확정 = 같은 잠금 유지 · 취소 = 해제 · 데스크 새 예약은 FULL', async () => {
+  const { B, store, alerts } = load();
+  const id = seedNaverHold(store);
+  fillForm(B, {});
+  await B._tx.createAppt();
+  assert.match(alerts.at(-1), /이미 예약이 있습니다/, '네이버 접수 슬롯에 겹쳐 넣기 차단');
+  assert.equal(appts(store).length, 1);
+  assert.equal(await B._tx.changeStatus(id, 'confirmed'), true);
+  assert.deepEqual(locks(store).map(l => l.id), ['yoo_20991222_1000_1']);
+  assert.equal(await B._tx.changeStatus(id, 'requested', '되돌리기'), true);
+  assert.deepEqual(locks(store).map(l => l.id), ['yoo_20991222_1000_1'], '네이버 접수로 되돌려도 점유 유지');
+  assert.equal(store['appointments/naver_1'].lockId, 'yoo_20991222_1000_1');
+  assert.equal(await B._tx.changeStatus(id, 'cancelled', '고객 취소'), true);
+  assert.equal(locks(store).length, 0);
+});
+
+test('네이버 접수 점유: [예약 잡기]로 다른 칸 → 옛 잠금 해제 · 데스크 requested 되돌리기는 예전처럼 해제', async () => {
+  const { B, store } = load();
+  const id = seedNaverHold(store);
+  assert.equal(await B._tx.assignSlot(id, D, 'kim', '14:00'), true);
+  assert.deepEqual(locks(store).map(l => l.id), ['kim_20991222_1400_1']);
+  assert.equal(store['appointments/naver_1'].status, 'confirmed');
+  // 트랙 미정(7033917) 네이버 접수 → 잠금 없이 대기, 예약 잡기 때 처음 잠금
+  const t = load();
+  t.store['appointments/naver_2'] = { date: D, track: '', start: '10:00', status: 'requested', channel: 'naver', lockId: '', history: [] };
+  assert.equal(await t.B._tx.assignSlot('naver_2', D, 'skin', '10:00'), true);
+  assert.deepEqual(locks(t.store).map(l => l.id), ['skin_20991222_1000_1']);
+  // 데스크 채널: 확정 → requested 되돌리기 = 해제(기존 동작)
+  const k = load();
+  fillForm(k.B, {});
+  await k.B._tx.createAppt();
+  const did = appts(k.store)[0].id;
+  assert.equal(await k.B._tx.changeStatus(did, 'requested', '되돌리기'), true);
+  assert.equal(locks(k.store).length, 0);
+});

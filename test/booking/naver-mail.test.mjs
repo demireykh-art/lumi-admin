@@ -113,7 +113,7 @@ test('신규 생성 문서: newAppointment 스키마 + channel naver + sourceRef
   assert.equal(p.doc.createdBy.name, L.WORKER_NAME);
   assert.equal(p.doc.history.length, 1); assert.match(p.doc.history[0].note, /네이버 메일: 접수/);
   assert.ok(p.doc.naver.events.received);
-  assert.equal(p.lock.need, null, 'requested 는 점유 안 함');
+  assert.deepEqual(p.lock.need, { track: 'yoo', date: '2099-01-16', start: '10:00' }, '네이버 접수(requested)도 점유 (12/24 16:10)');
   const c = L.planAppointment(null, E('confirmed'), { now: NOW });
   assert.equal(c.doc.status, 'confirmed'); assert.deepEqual(c.lock.need, { track: 'yoo', date: '2099-01-16', start: '10:00' });
 });
@@ -159,7 +159,8 @@ test('변경 메일 시뮬레이션: 기존 확정 취소(잠금 해제) + 새 �
   const s = L.simulate(conf.concat(chg), {}, { now: NOW });
   assert.equal(s.docs.naver_123456780.status, 'cancelled');
   assert.equal(s.docs.naver_123456782.status, 'requested');
-  assert.deepEqual(s.locks, {});
+  assert.deepEqual(Object.keys(s.locks), ['kim_20990119_1400_1'], '옛 예약 잠금은 해제 · 새 접수는 점유');
+  assert.equal(s.locks.kim_20990119_1400_1.appointmentId, 'naver_123456782');
   const only = L.simulate(chg, {}, { now: NOW });
   assert.equal(only.plans[0].plan.op, 'create'); assert.equal(only.docs.naver_123456780.status, 'cancelled');
 });
@@ -237,7 +238,8 @@ test('워커 --apply(가짜 Firestore · allowApply true): 문서·잠금·처�
   assert.equal(db.data['appointments/naver_123456780'].status, 'cancelled');
   assert.equal(db.data['appointments/naver_123456782'].status, 'requested');
   assert.equal(db.data['appointments/naver_123456781'].naver.needsTrack, true);
-  assert.equal(Object.keys(db.data).filter(k => k.startsWith('slotLocks/')).length, 0, '확정 후 취소된 잠금은 모두 해제');
+  const lockKeys = Object.keys(db.data).filter(k => k.startsWith('slotLocks/'));
+  assert.deepEqual(lockKeys.map(k => db.data[k].appointmentId), ['naver_123456782'], '취소된 잠금은 해제 · 남은 건 변경 후 새 접수 점유 1건');
   assert.equal(Object.keys(db.data).filter(k => k.startsWith('naverMailMessages/')).length, 7);
   assert.equal(db.data['naverMailMessages/fx-m07'].ignored, true);
   assert.doesNotMatch(JSON.stringify(db.data['naverMailMessages/fx-m01']), /홍\*동|주차/, '처리 기록에 환자 정보 없음');

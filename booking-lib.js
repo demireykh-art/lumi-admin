@@ -403,6 +403,15 @@
   }
 
   function isBlockingStatus(status, config) { return cfgOf(config).blockingStatuses.indexOf(status) >= 0; }
+  /** 🔒 네이버 접수 점유(2026-12-24 원장님 16:10) — 네이버 메일로 들어온(channel 'naver') 예약대기(requested)는
+   *  네이버가 이미 그 슬롯을 막고 있으므로 예약판에서도 점유로 친다. 트랙·날짜·시작 시각이 모두 있을 때만
+   *  (공용 상품 7033917 처럼 트랙 미정 needsTrack 이면 점유 아님 → 데스크가 [예약 잡기]로 트랙을 고를 때 잠금).
+   *  전화·직접·CRM 등 다른 채널의 requested 는 예전처럼 점유 아님. */
+  function isNaverHold(a) {
+    return !!(a && a.channel === 'naver' && a.status === 'requested' && a.track && a.date && a.start);
+  }
+  /** 예약 문서 기준 점유 판정 = 점유 상태(blockingStatuses) ∪ 네이버 접수 점유 */
+  function isBlockingAppt(a, config) { return !!a && (isBlockingStatus(a.status, config) || isNaverHold(a)); }
 
   function sortAppts(list) {
     return list.slice().sort(function (a, b) {
@@ -424,7 +433,7 @@
     var starts = day.open ? expandHours(day.hours, c.slotMin) : [];
     var slots = starts.map(function (s) {
       var here = sortAppts(appts.filter(function (a) { return a.start === s; }));
-      var blocking = here.filter(function (a) { return isBlockingStatus(a.status, c); }).length;
+      var blocking = here.filter(function (a) { return isBlockingAppt(a, c); }).length;
       var past = false;
       if (np) {
         if (o.date < np.date) past = true;
@@ -573,7 +582,7 @@
     resolveDayHours: resolveDayHours, staffingForDay: staffingForDay, leavePart: leavePart, leaveStatusOn: leaveStatusOn,
     isActiveEmployee: isActiveEmployee, clipRanges: clipRanges, isLegacyTrack: function (id, cfg) { var t = trackOf(id, cfg); return !!(t && t.legacy); }, slotsForDay: slotsForDay, isSlotAvailable: isSlotAvailable,
     slotLockId: slotLockId, slotLockIds: slotLockIds,
-    isBlockingStatus: isBlockingStatus, statusActions: statusActions, revertTarget: revertTarget, historyEntry: historyEntry,
+    isBlockingStatus: isBlockingStatus, isNaverHold: isNaverHold, isBlockingAppt: isBlockingAppt, statusActions: statusActions, revertTarget: revertTarget, historyEntry: historyEntry,
     requiresDeposit: requiresDeposit, depositInfo: depositInfo,
     normalizePhone: normalizePhone, maskPhone: maskPhone, inferCategory: inferCategory,
     newAppointment: newAppointment, summaryCounts: summaryCounts
